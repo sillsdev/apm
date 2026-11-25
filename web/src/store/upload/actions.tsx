@@ -725,6 +725,11 @@ export const nextUpload =
             API_CONFIG.host + '/api/mediafiles',
             postBody,
             {
+              // No X-FP on purpose (TT-7907): the row's origin is then "noFP",
+              // so the data-changes pull (?origin=<fingerprint>) still brings
+              // it back to this device and DeleteLocalCopy can remove the
+              // local copy if the drain's own removal did not run. Adding
+              // X-FP here would leave only that immediate removal.
               headers: {
                 'Content-Type': 'application/vnd.api+json',
                 Authorization: 'Bearer ' + token,
