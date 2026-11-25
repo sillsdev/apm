@@ -362,6 +362,22 @@ _Avoid_: Assignment; Publish permission
 Keeping APM project data consistent with the cloud API (and local storage on desktop). Background coordination of teams, projects, passages, media metadata, and related records. Distinct from Paratext Sync and from Akuo publishing.
 _Avoid_: Sync (unqualified); Paratext Sync; Data Sync (prefer Cloud Sync)
 
+**ITF**:
+One file holding a device's offline changes — changed records and new **Audio Files** with their audio — sent to the cloud in a single upload. The cloud imports it and answers with a report of changes teammates made online. Carries only some record types. On web it covers only projects with local changes; on desktop, every **Offline Available** project.
+_Avoid_: Export (unqualified); backup; Project Download; zip
+
+**Catch-up path**:
+Sending a backlog of offline work as one **ITF**, on web or desktop, once queued edits plus **Upload Pending** takes reach a set threshold. Below it, the per-item path sends each edit and take on its own as soon as the connection returns.
+_Avoid_: ITF sync (when meaning the choice of path, not the file); offline sync (unqualified); Cloud Sync (the broader background sync)
+
+**Offline-id**:
+The device's id for a record created offline, stored on the matching cloud record. The one way a local record is matched to its cloud record: when the cloud record arrives, the local copy with that id is replaced. Sending a record whose offline-id the cloud already has does not create a second one.
+_Avoid_: Linking local-only media; temp id or blob key (the device id itself, not the match); id mapping (unqualified)
+
+**Held-back operation**:
+On the **catch-up path**, a queued edit to a record type the **ITF** does not carry that points at a record existing only on the device. Sent after the ITF import, once that record has its cloud id. If it still cannot be sent, it stays queued and is logged, never dropped.
+_Avoid_: Failed or skipped operation; dropped edit
+
 **Paratext Sync**:
 Transferring approved **transcriptions** (text content) to Paratext when the Paratext Sync workflow step is run. Supports cloud Paratext sync (web and desktop) and offline Paratext sync (desktop only — copies into the local Paratext folder on the same machine). Distinct from Cloud Sync and from Akuo publishing of oral content.
 _Avoid_: Cloud Sync; Enable publishing; Publish a section to Akuo; Sync (unqualified)
@@ -405,7 +421,7 @@ Durable bytes of an **Audio File** kept on the device for local-first playback a
 _Avoid_: Cache (unqualified); synced file; Audio File (when meaning only the record); IndexedDB / filesystem path (implementation)
 
 **Upload Pending**:
-A **Local Media Blob** whose Audio File is not yet confirmed in the cloud. At risk of loss if the device copy is cleared or discarded on project switch.
+A **Local Media Blob** whose Audio File is not yet confirmed in the cloud. Sent on its own or inside an **ITF** on the **catch-up path**; it stays Upload Pending until the cloud confirms it (for an ITF, until the import succeeds). At risk of loss if the device copy is cleared or discarded on project switch.
 _Avoid_: Pending (unqualified); Cloud-backed; unsynced; “pending data that has been synced” (that means Cloud-backed)
 
 **Cloud-backed**:
