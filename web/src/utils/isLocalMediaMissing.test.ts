@@ -36,7 +36,7 @@ afterEach(async () => {
 
 describe('isLocalMediaMissing', () => {
   it('is missing when IndexedDB has no Local Media Blob', async () => {
-    expect(await isLocalMediaMissing('mf-absent', reporter)).toBe(true);
+    expect(await isLocalMediaMissing(['mf-absent'], reporter)).toBe(true);
   });
 
   it('is not missing when a Local Media Blob is present', async () => {
@@ -46,18 +46,30 @@ describe('isLocalMediaMissing', () => {
       status: 'cloudBacked',
       blob: new Blob(['x'], { type: 'audio/mpeg' }),
     });
-    expect(await isLocalMediaMissing('mf-1', reporter)).toBe(false);
+    expect(await isLocalMediaMissing(['mf-1'], reporter)).toBe(false);
   });
 
-  it('treats an empty id as missing', async () => {
-    expect(await isLocalMediaMissing('', reporter)).toBe(true);
+  it('is not missing when the blob is under a later id', async () => {
+    await putLocalMediaBlob({
+      clientTempId: 'key-1',
+      projectId: 'p1',
+      status: 'uploadPending',
+      blob: new Blob(['x'], { type: 'audio/webm' }),
+    });
+    expect(await isLocalMediaMissing(['orbit-1', 'key-1'], reporter)).toBe(
+      false
+    );
+  });
+
+  it('treats no ids as missing', async () => {
+    expect(await isLocalMediaMissing([], reporter)).toBe(true);
   });
 
   it('logs a failed read and treats it as missing', async () => {
     jest
       .spyOn(store, 'getLocalMediaBlob')
       .mockRejectedValue(new Error('blocked'));
-    expect(await isLocalMediaMissing('mf-1', reporter)).toBe(true);
+    expect(await isLocalMediaMissing(['mf-1'], reporter)).toBe(true);
     expect(mockLogError).toHaveBeenCalledWith(
       0,
       reporter,

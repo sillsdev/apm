@@ -34,6 +34,7 @@ import {
   remoteIdGuid,
 } from '../crud';
 import { mediaFileName } from '../crud/media';
+import { localMediaBlobIds } from '../crud/localMediaBlobIds';
 import { isElectron } from '../../api-variable';
 import { useOrbitData } from '../hoc/useOrbitData';
 import { projectDownloadSelector, sharedSelector } from '../selector';
@@ -180,7 +181,10 @@ export const ProjectDownloadAlert = (props: IProps) => {
     if (!isElectron) {
       return {
         fileKey: mediaKey,
-        missing: await isLocalMediaMissing(m.media.id, errorReporter),
+        missing: await isLocalMediaMissing(
+          localMediaBlobIds(memory, m.media.id),
+          errorReporter
+        ),
       };
     }
     const local = { localname: '' };
