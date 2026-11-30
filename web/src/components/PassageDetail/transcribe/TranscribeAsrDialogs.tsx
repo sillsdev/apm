@@ -27,6 +27,8 @@ export interface TranscribeAsrDialogsProps {
   onLanguageClose: (cancel: boolean, asrState?: IAsrState) => void;
   onProgressOpen: (open: boolean) => void;
   onAsrResult: (result: AsrResult) => void;
+  /** The editor's text, checked before a run (it may not be saved yet). */
+  getCurrentText?: () => string;
   /** A result waiting for Replace or Insert; shows the prompt. */
   asrPrompt?: AsrPrompt;
   bp: BigDialogBp;
@@ -46,6 +48,7 @@ export function TranscribeAsrDialogs({
   onLanguageClose,
   onProgressOpen,
   onAsrResult,
+  getCurrentText,
   asrPrompt,
   bp,
   isMobile = false,
@@ -93,6 +96,7 @@ export function TranscribeAsrDialogs({
             asrState={asrOverride}
             force={forceAsr}
             onAsrResult={onAsrResult}
+            getCurrentText={getCurrentText}
             forceRefresh={forceRefresh}
             onClose={() => onProgressOpen(false)}
           />

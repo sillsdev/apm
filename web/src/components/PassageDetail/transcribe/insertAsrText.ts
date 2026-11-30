@@ -62,6 +62,11 @@ function verseParts(text: string): {
   return { lead: text.slice(0, hits[0]?.index ?? text.length).trim(), verses };
 }
 
+/** The text has at least one `\v N` verse marker. */
+export function hasVerseMarker(text: string): boolean {
+  return verseParts(text).verses.length > 0;
+}
+
 /** Each `\v verse` marker in the pane: where it ends and the text up to the next marker. */
 function* verseMarkers(
   value: string,
@@ -89,7 +94,7 @@ function emptyMarkerEnd(value: string, verse: string): number {
 }
 
 /** The pane has words after a `\v verse` marker. */
-function verseHasWords(value: string, verse: string): boolean {
+export function verseHasWords(value: string, verse: string): boolean {
   for (const { gap } of verseMarkers(value, verse)) {
     if (gap.trim()) return true;
   }
