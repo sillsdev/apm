@@ -1,0 +1,229 @@
+/**
+ * TT-7913: on web the reconnect edge runs the catch-up path through the
+ * TT-7911 runner when the backlog reaches N, and keeps the per-item replay
+ * below it. The queue steps (webCatchUp) run around the ITF in order.
+ */
+jest.mock('../../api-variable', () => ({
+  API_CONFIG: { host: 'https://api.test', snagId: '' },
+  OrbitNetworkErrorRetries: 5,
+  isElectron: false,
+}));
+jest.mock('./logErrorService', () => ({
+  __esModule: true,
+  default: jest.fn(),
+  Severity: { error: 'error' },
+}));
+jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
+
+import type JSONAPISource from '@orbit/jsonapi';
+import {
+  cancelItfReconnect,
+  dismissItfReconnect,
+  getItfReconnectStatus,
+  setItfReconnectRunner,
+  startItfOnReconnect,
+  subscribeItfReconnect,
+  whenItfReconnectSettled,
+  type ItfReconnectRunner,
+  type ItfReconnectStatus,
+} from './itfReconnect';
+import { isRemoteQueueHeld } from './itfQueue';
+import { markNeedItfSync } from './needItfSync';
+import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
+
+const remote = {
+  requestQueue: { autoProcess: true },
+} as unknown as JSONAPISource;
+
+const itfFile = (): ItfSyncFile => ({
+  buffer: new Uint8Array([1]),
+  fileName: 'sync.itf',
+  records: [{ type: 'comment', id: 'c1' }],
+  uploadPendingKeys: ['take-key'],
+});
+
+const deferred = <T>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+};
+
+type MockRunner = ItfReconnectRunner & {
+  [K in keyof ItfReconnectRunner]-?: jest.Mock;
+};
+
+const makeRunner = (calls: string[], overrides = {}): MockRunner => {
+  const log =
+    (name: string, result?: unknown) =>
+    async (...args: unknown[]) => {
+      calls.push(name);
+      void args;
+      return result;
+    };
+  const runner = {
+    canStart: jest.fn(() => true),
+    getRemote: jest.fn(() => remote),
+    checkDue: jest.fn(log('checkDue', true)),
+    prepareQueue: jest.fn(log('prepareQueue')),
+    exportItf: jest.fn(log('exportItf', itfFile())),
+    uploadItf: jest.fn(log('uploadItf', '[{"type":"passage"}]')),
+    settleQueue: jest.fn(log('settleQueue')),
+    restoreQueue: jest.fn(log('restoreQueue')),
+    replay: jest.fn(log('replay')),
+    afterSent: jest.fn(log('afterSent')),
+    setBusy: jest.fn(),
+    reportError: jest.fn(),
+    ...overrides,
+  } as unknown as MockRunner;
+  setItfReconnectRunner(runner);
+  return runner;
+};
+
+describe('web catch-up on reconnect (TT-7913)', () => {
+  let statuses: ItfReconnectStatus[];
+  let unsubscribe: () => void;
+
+  beforeEach(() => {
+    localStorage.clear();
+    statuses = [];
+    unsubscribe = subscribeItfReconnect(() =>
+      statuses.push(getItfReconnectStatus())
+    );
+  });
+  afterEach(async () => {
+    cancelItfReconnect();
+    await whenItfReconnectSettled();
+    dismissItfReconnect();
+    setItfReconnectRunner(undefined);
+    unsubscribe();
+  });
+
+  it('below N keeps the per-item replay and shows no ITF progress', async () => {
+    const calls: string[] = [];
+    const runner = makeRunner(calls, {
+      checkDue: jest.fn(async () => {
+        calls.push('checkDue');
+        return false;
+      }),
+    });
+
+    expect(startItfOnReconnect({ offline: false })).toBe(true);
+    await whenItfReconnectSettled();
+
+    expect(calls).toEqual(['checkDue', 'restoreQueue', 'replay']);
+    expect(runner.exportItf).not.toHaveBeenCalled();
+    expect(statuses).toEqual([]);
+    expect(isRemoteQueueHeld()).toBe(false);
+  });
+
+  it('at N replays plain edits, sends the ITF, settles, then replays the rest', async () => {
+    const calls: string[] = [];
+    const runner = makeRunner(calls);
+
+    expect(startItfOnReconnect({ offline: false })).toBe(true);
+    await whenItfReconnectSettled();
+
+    expect(calls).toEqual([
+      'checkDue',
+      'prepareQueue',
+      'exportItf',
+      'uploadItf',
+      'settleQueue',
+      'replay',
+      'afterSent',
+    ]);
+    // The import's change report and the takes it carried reach the settle step.
+    expect(runner.settleQueue).toHaveBeenCalledWith(
+      remote,
+      expect.objectContaining({ uploadPendingKeys: ['take-key'] }),
+      '[{"type":"passage"}]'
+    );
+    expect(runner.restoreQueue).not.toHaveBeenCalled();
+    expect(getItfReconnectStatus()).toBe('sent');
+  });
+
+  it('holds the queue until the held-back edits are queued again', async () => {
+    const calls: string[] = [];
+    let heldDuringSettle = false;
+    makeRunner(calls, {
+      settleQueue: jest.fn(async () => {
+        heldDuringSettle = isRemoteQueueHeld();
+      }),
+    });
+    startItfOnReconnect({ offline: false });
+    await whenItfReconnectSettled();
+    expect(heldDuringSettle).toBe(true);
+    expect(isRemoteQueueHeld()).toBe(false);
+  });
+
+  it('cancel restores the queue and marks nothing Cloud-backed', async () => {
+    const calls: string[] = [];
+    const upload = deferred<string>();
+    const runner = makeRunner(calls, {
+      uploadItf: jest.fn(() => upload.promise),
+    });
+    startItfOnReconnect({ offline: false });
+    await new Promise((r) => setTimeout(r, 0));
+    cancelItfReconnect();
+    await whenItfReconnectSettled();
+
+    expect(runner.settleQueue).not.toHaveBeenCalled();
+    expect(calls.slice(-2)).toEqual(['restoreQueue', 'replay']);
+    expect(getItfReconnectStatus()).toBe('cancelled');
+  });
+
+  it('a failed plain replay restores the queue and replays per item', async () => {
+    const calls: string[] = [];
+    const runner = makeRunner(calls, {
+      prepareQueue: jest.fn(async () => {
+        throw new Error('network');
+      }),
+    });
+    startItfOnReconnect({ offline: false });
+    await whenItfReconnectSettled();
+
+    expect(runner.exportItf).not.toHaveBeenCalled();
+    expect(runner.settleQueue).not.toHaveBeenCalled();
+    expect(calls.slice(-2)).toEqual(['restoreQueue', 'replay']);
+    expect(getItfReconnectStatus()).toBe('failed');
+    expect(runner.reportError).toHaveBeenCalled();
+  });
+
+  it('an empty export restores the queue without settling', async () => {
+    const calls: string[] = [];
+    const runner = makeRunner(calls, {
+      exportItf: jest.fn(async () => undefined),
+    });
+    startItfOnReconnect({ offline: false });
+    await whenItfReconnectSettled();
+    expect(runner.uploadItf).not.toHaveBeenCalled();
+    expect(calls.slice(-2)).toEqual(['restoreQueue', 'replay']);
+  });
+
+  it('a failed backlog count falls back to the per-item replay', async () => {
+    const calls: string[] = [];
+    const runner = makeRunner(calls, {
+      checkDue: jest.fn(async () => {
+        throw new Error('IndexedDB blocked');
+      }),
+    });
+    startItfOnReconnect({ offline: false });
+    await whenItfReconnectSettled();
+    expect(runner.exportItf).not.toHaveBeenCalled();
+    expect(calls).toContain('replay');
+    expect(runner.reportError).toHaveBeenCalled();
+  });
+
+  it('needs no needItfSync flag on web, and never runs in offline mode', () => {
+    makeRunner([]);
+    expect(startItfOnReconnect({ offline: true })).toBe(false);
+    markNeedItfSync();
+    expect(startItfOnReconnect({ offline: true })).toBe(false);
+  });
+
+  it('keeps the old replay on web when no catch-up runner is registered', () => {
+    expect(startItfOnReconnect({ offline: false })).toBe(false);
+  });
+});

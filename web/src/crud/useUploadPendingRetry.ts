@@ -14,6 +14,7 @@ import {
   type UploadPendingDrainResult,
 } from '../store/upload/uploadPendingBackgroundSync';
 import { infoMsg } from '../utils/infoMsg';
+import { getItfReconnectStatus, isItfRunning } from '../utils/itfReconnect';
 import { logError, Severity } from '../utils/logErrorService';
 import { useUploadPendingBlobUpload } from './useUploadPendingBlobUpload';
 
@@ -77,6 +78,10 @@ export function useUploadPendingRetry(): UploadPendingRetryApi {
       // Read on every pass: the project may have changed mid-drain.
       const projectId = projectRef.current;
       if (!projectId || !tokenRef.current) return 'skipped';
+      // TT-7913: a running catch-up ITF carries these takes and settles them
+      // when the import is done. The pull afterwards (DataChanges) requests
+      // the next drain for any it did not carry.
+      if (isItfRunning(getItfReconnectStatus())) return 'pending';
       if (!navigator.onLine) {
         // The tab may close before connectivity returns; the browser fires
         // the sync then. Never rejects (catches inside).

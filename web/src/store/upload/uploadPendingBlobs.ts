@@ -10,6 +10,7 @@ import bugsnagClient from '../../auth/bugsnagClient';
 import { UploadType } from '../../components/UploadType';
 import {
   deleteLocalMediaBlob,
+  getLocalMediaBlob,
   incrementLocalMediaBlobRetry,
   listLocalMediaBlobsByProject,
   listLocalMediaBlobsByStatus,
@@ -289,6 +290,38 @@ export const settleUploadPending = async (args: {
     for (const e of superseded) await deleteLocalMediaBlob(e.key);
   }
   notifyUploadPendingChanged();
+};
+
+/** Scopes no passage, so settling removes no other blob. */
+const NO_IDENTITY: PendingUploadIdentity = {
+  planId: '',
+  passageId: '',
+  artifactTypeId: '',
+  originalFile: '',
+};
+
+/**
+ * TT-7913 (Q9): a catch-up ITF carried these takes and the server confirmed
+ * the import, so each still Upload Pending is settled as a drained upload is.
+ * `serverIdFor` gives the mediafile's server id once the pull has brought the
+ * row carrying the key as `offlineId`; until then the blob keeps its key.
+ */
+export const settleUploadPendingFromItf = async (
+  keys: readonly string[],
+  serverIdFor: (key: string) => string | undefined
+): Promise<void> => {
+  for (const key of keys) {
+    const row = await getLocalMediaBlob(key);
+    if (row?.status !== 'uploadPending') continue;
+    await settleUploadPending({
+      key,
+      mediafileId: serverIdFor(key),
+      projectId: row.projectId,
+      identity: isUploadPendingRequest(row.uploadRequest)
+        ? row.uploadRequest.record
+        : NO_IDENTITY,
+    });
+  }
 };
 
 /**

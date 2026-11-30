@@ -23,16 +23,21 @@ export const clearNeedItfSync = () => {
  *  coming back online: at an online start, or when a running session gets
  *  its connection back (TT-7911). Callers still skip the upload when the export finds
  *  no records changed since snapshotDate. The flag stays set until that upload
- *  succeeds (or the export finds nothing) so a crash or failed send retries. */
+ *  succeeds (or the export finds nothing) so a crash or failed send retries.
+ *  TT-7913: web keeps no flag. With a catch-up runner registered
+ *  (`webCatchUp`) every web reconnect asks that runner, which sends an ITF
+ *  only for a backlog of N or more. */
 export const shouldRunItfSync = ({
   isElectron,
   offline,
   needItf,
+  webCatchUp = false,
 }: {
   isElectron: boolean;
   offline: boolean;
   needItf: boolean;
-}) => isElectron && !offline && needItf;
+  webCatchUp?: boolean;
+}) => !offline && (isElectron ? needItf : webCatchUp);
 
 /** A dropped network with queued edits is an offline session too, not only a
  *  manual switch to offline mode. Mark it so the next online start sends an

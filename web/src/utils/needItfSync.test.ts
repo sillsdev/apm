@@ -53,6 +53,17 @@ describe('needItfSync', () => {
     ).toBe(false);
   });
 
+  // TT-7913: the web catch-up runner decides on the backlog itself.
+  it('asks the web catch-up runner on every web reconnect, never in offline mode', () => {
+    const web = { isElectron: false, needItf: false, webCatchUp: true };
+    expect(shouldRunItfSync({ ...web, offline: false })).toBe(true);
+    expect(shouldRunItfSync({ ...web, offline: true })).toBe(false);
+    // Desktop still goes by its flag alone.
+    expect(shouldRunItfSync({ ...web, isElectron: true, offline: false })).toBe(
+      false
+    );
+  });
+
   it('clears the flag when there is nothing to send or after a confirmed upload', () => {
     markNeedItfSync();
     clearNeedItfSync();
@@ -74,7 +85,11 @@ describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
     data: {
       id: 't1',
       operations: [
-        { op: 'replaceAttribute', record: { type: 'passage', id: 'p1' } },
+        {
+          op: 'replaceAttribute',
+          record: { type: 'passage', id: 'p1' },
+          attribute: 'stepComplete',
+        },
       ],
     },
   };

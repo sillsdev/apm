@@ -11,6 +11,7 @@ import type IndexedDBSource from '@orbit/indexeddb';
 import type JSONAPISource from '@orbit/jsonapi';
 import type Memory from '@orbit/memory';
 import { isElectron } from '../../api-variable';
+import { ImportTab } from '../components/ImportTab';
 import { ItfReconnectLeaveDialog } from '../components/ItfReconnect/ItfReconnectLeaveDialog';
 import { ItfReconnectStatus } from '../components/ItfReconnect/ItfReconnectStatus';
 import { orbitReset } from '../crud/orbitReset';
@@ -38,13 +39,16 @@ import {
   type GuardItfLeave,
 } from './itfReconnectLeave';
 import { useGetGlobal, useGlobal } from './useGlobal';
+import { webCatchUpRunnerParts } from './webCatchUpRunner';
 
 /**
  * TT-7911: owns the ITF sent when a running desktop session gets its
  * connection back (started by useCheckOnline). Registers the export/upload
  * the run needs, shows its progress with a cancel, and holds a project switch
  * or logout until it finishes, like the Upload Pending leave gate.
- * Web registers nothing yet (TT-7912), so reconnect keeps replaying the queue.
+ * TT-7913: on web the runner is the catch-up path (webCatchUpRunner): it
+ * sends an ITF only for a backlog of N or more, and afterwards shows the
+ * import's change report in ImportTab (Q11).
  */
 export function ItfReconnectProvider({
   children,
@@ -62,6 +66,8 @@ export function ItfReconnectProvider({
     getItfReconnectStatus
   );
   const [leaveWaiting, setLeaveWaiting] = useState(false);
+  /** Change report of the last web catch-up, until the user closes it. */
+  const [catchUpReport, setCatchUpReport] = useState<string>();
   /** The leave waiting for the ITF; cleared when the user stays. */
   const pendingLeave = useRef<(() => void) | undefined>(undefined);
 
@@ -85,7 +91,8 @@ export function ItfReconnectProvider({
   });
 
   useEffect(() => {
-    if (!isElectron) return;
+    // The run outlives a remount; drop a report that arrives after unmount.
+    let mounted = true;
     const runner: ItfReconnectRunner = {
       // The startup sync (ImportTab) and other imports set importexportBusy.
       canStart: () => {
@@ -135,8 +142,27 @@ export function ItfReconnectProvider({
           )
         ),
     };
-    setItfReconnectRunner(runner);
-    return () => setItfReconnectRunner(undefined);
+    const webParts = () =>
+      webCatchUpRunnerParts({
+        env: () => {
+          const { coordinator, getOfflineProject, forceDataChanges } =
+            latest.current;
+          return {
+            memory: coordinator.getSource('memory') as Memory,
+            backup: coordinator.getSource('backup') as IndexedDBSource,
+            getOfflineProject,
+            pull: () => forceDataChanges(),
+          };
+        },
+        showReport: (report) => {
+          if (mounted) setCatchUpReport(report);
+        },
+      });
+    setItfReconnectRunner(isElectron ? runner : { ...runner, ...webParts() });
+    return () => {
+      mounted = false;
+      setItfReconnectRunner(undefined);
+    };
   }, []);
 
   const guardLeave = useCallback<GuardItfLeave>((proceed) => {
@@ -175,6 +201,16 @@ export function ItfReconnectProvider({
           onCancel={cancelItfReconnect}
           onRetry={handleRetry}
           onClose={dismissItfReconnect}
+        />
+      )}
+      {catchUpReport && (
+        <ImportTab
+          isOpen
+          report={catchUpReport}
+          offerPtf={false}
+          onOpen={(open) => {
+            if (!open) setCatchUpReport(undefined);
+          }}
         />
       )}
       {leaveWaiting && (

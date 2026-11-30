@@ -60,6 +60,8 @@ import { orbitReset } from './crud/orbitReset';
 import { findRecords } from './crud/tryFindRecord';
 import { RecordIdentity, RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
+import { createMemoryResolver } from './utils/catchUpQueue';
+import { resumeParkedTasks } from './utils/webCatchUp';
 type StategyError = (...args: unknown[]) => unknown;
 
 const addRemoteLinkStrategies = (coordinator: Coordinator) => {
@@ -459,6 +461,10 @@ const sourcesImpl = async (
     localStorage.setItem(LocalKey.onlineUserId, user.id);
     if (errorReporter && localStorage.getItem(LocalKey.connected) !== 'false')
       Bugsnag.setUser(user.keys?.remoteId ?? user.id);
+    // TT-7913: edits a web catch-up parked and never put back (tab closed
+    // mid-run) rejoin the queue, unless they still need a device-only record.
+    if (!isElectron)
+      await resumeParkedTasks(remote, createMemoryResolver(memory));
     if (remote.requestQueue?.length > 0) {
       console.log(
         'Remote request queue is not empty',

@@ -47,6 +47,13 @@ jest.mock('../store/upload/uploadPendingBlobs', () => ({
   isUploadPendingInFlight: () => false,
 }));
 
+let mockItfStatus = 'idle';
+jest.mock('../utils/itfReconnect', () => ({
+  getItfReconnectStatus: () => mockItfStatus,
+  isItfRunning: (status: string) =>
+    ['exporting', 'uploading', 'applying'].includes(status),
+}));
+
 jest.mock('../utils/infoMsg', () => ({
   infoMsg: (err: Error, msg: string) => Object.assign(err, { message: msg }),
 }));
@@ -128,6 +135,7 @@ describe('useUploadPendingRetry', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsElectron = false;
+    mockItfStatus = 'idle';
     setOnline(true);
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
@@ -158,6 +166,21 @@ describe('useUploadPendingRetry', () => {
     expect(mockCompletePendingUploadRetry).toHaveBeenCalledWith(
       expect.objectContaining({ stringId: 'mf-a' })
     );
+  });
+
+  // TT-7913: the catch-up ITF carries these takes; the drain must not race it.
+  it('waits while a catch-up ITF runs, and drains once it is done', async () => {
+    mockItfStatus = 'uploading';
+    mockListUploadPendingEntries.mockResolvedValue([entry('a')]);
+    const { result } = renderHook(() => useUploadPendingRetry());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(uploadedKeys()).toEqual([]);
+
+    mockItfStatus = 'sent';
+    act(() => result.current.requestDrain());
+    await waitFor(() => expect(uploadedKeys()).toEqual(['a']));
   });
 
   it('requestDrain returns while an upload is still in flight', async () => {

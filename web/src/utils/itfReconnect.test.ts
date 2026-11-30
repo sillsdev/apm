@@ -43,7 +43,11 @@ const editPassage: Task = {
   data: {
     id: 't-passage',
     operations: [
-      { op: 'replaceAttribute', record: { type: 'passage', id: 'p1' } },
+      {
+        op: 'replaceAttribute',
+        record: { type: 'passage', id: 'p1' },
+        attribute: 'stepComplete',
+      },
     ],
   },
 };
