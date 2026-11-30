@@ -371,3 +371,52 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
     expect(saveUploadPendingBlob).not.toHaveBeenCalled();
   });
 });
+
+describe('nextUpload keeps date-created stable across retries (TT-7922)', () => {
+  const postedDateCreated = (call: number): unknown =>
+    (
+      mockedAxios.post.mock.calls[call]?.[1] as {
+        data: { attributes: Record<string, unknown> };
+      }
+    ).data.attributes['date-created'];
+
+  const savedRecord = (): typeof record =>
+    (
+      saveUploadPendingBlob.mock.calls[0]?.[0] as {
+        request: { record: typeof record };
+      }
+    ).request.record;
+
+  let now: jest.SpyInstance<number, []>;
+  beforeEach(() => {
+    now = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 1, 8));
+  });
+
+  it('stores the date-created it posts on the Upload Pending snapshot', async () => {
+    putStatus = 500;
+    run();
+    await settle();
+
+    expect(postedDateCreated(0)).toEqual(expect.any(String));
+    expect(savedRecord().dateCreated).toBe(postedDateCreated(0));
+  });
+
+  it('posts the original date-created when the Upload Pending drain retries later', async () => {
+    putStatus = 500;
+    run();
+    await settle();
+    const first = postedDateCreated(0);
+
+    // Drain an hour later from the saved snapshot, as useUploadPendingBlobUpload does.
+    now.mockReturnValue(Date.UTC(2026, 10, 1, 9));
+    putStatus = 200;
+    run({
+      record: savedRecord(),
+      pendingUploadIdToClearOnSuccess: 'new-key',
+    });
+    await settle();
+
+    const posts = mockedAxios.post.mock.calls.length;
+    expect(postedDateCreated(posts - 1)).toBe(first);
+  });
+});
