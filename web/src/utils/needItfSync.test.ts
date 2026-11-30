@@ -1,4 +1,5 @@
 import JSONAPISource from '@orbit/jsonapi';
+import type { RecordIdentity } from '@orbit/records';
 import {
   clearNeedItfSync,
   markNeedItfSync,
@@ -124,9 +125,42 @@ describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
     };
   };
 
+  /** Every record is on the server: nothing is held back. */
+  const onServer = { resolve: (ref: RecordIdentity) => ref };
+
+  // TT-7913: an edit pointing at a record only the ITF creates must wait
+  // for the startup import and its pull, not replay ahead of them.
+  it('parks an edit that points at a record the ITF creates', async () => {
+    const link = {
+      type: 'update',
+      data: {
+        id: 't3',
+        operations: [
+          {
+            op: 'addRecord',
+            record: {
+              type: 'sectionresource',
+              id: 'sr1',
+              relationships: {
+                mediafile: { data: { type: 'mediafile', id: 'm-offline' } },
+              },
+            },
+          },
+        ],
+      },
+    };
+    const remote = makeRemote([teamRename, link]);
+    await prepareRemoteQueueForStartup(
+      remote,
+      [{ type: 'mediafile', id: 'm-offline' }],
+      { resolve: (ref) => (ref.id === 'm-offline' ? undefined : ref) }
+    );
+    expect(remote.requestQueue.entries).toEqual([teamRename]);
+  });
+
   it('keeps every queued offline edit when no ITF is being sent', async () => {
     const remote = makeRemote([passageEdit, teamRename]);
-    await prepareRemoteQueueForStartup(remote, undefined);
+    await prepareRemoteQueueForStartup(remote, undefined, onServer);
     expect(remote.requestQueue.skip).not.toHaveBeenCalled();
     expect(remote.requestQueue.clear).not.toHaveBeenCalled();
     expect(remote.requestQueue.entries).toHaveLength(2);
@@ -134,7 +168,11 @@ describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
 
   it('drops the edits the ITF carries so they are not replayed on top of it', async () => {
     const remote = makeRemote([passageEdit]);
-    await prepareRemoteQueueForStartup(remote, [{ type: 'passage', id: 'p1' }]);
+    await prepareRemoteQueueForStartup(
+      remote,
+      [{ type: 'passage', id: 'p1' }],
+      onServer
+    );
     expect(remote.requestQueue.entries).toEqual([]);
     // skip() drops only the first task; the rest would replay on top of the ITF.
     expect(remote.requestQueue.skip).not.toHaveBeenCalled();
@@ -142,7 +180,11 @@ describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
 
   it('keeps an edit the ITF does not carry, so it is replayed, not lost', async () => {
     const remote = makeRemote([passageEdit, teamRename]);
-    await prepareRemoteQueueForStartup(remote, [{ type: 'passage', id: 'p1' }]);
+    await prepareRemoteQueueForStartup(
+      remote,
+      [{ type: 'passage', id: 'p1' }],
+      onServer
+    );
     expect(remote.requestQueue.entries).toEqual([teamRename]);
   });
 
@@ -150,14 +192,22 @@ describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
     const remote = makeRemote([passageEdit, teamRename]);
     remote.requestQueue.clear.mockRejectedValueOnce(new Error('settling'));
     await expect(
-      prepareRemoteQueueForStartup(remote, [{ type: 'passage', id: 'p1' }])
+      prepareRemoteQueueForStartup(
+        remote,
+        [{ type: 'passage', id: 'p1' }],
+        onServer
+      )
     ).resolves.toBeUndefined();
     expect(mockLogError).toHaveBeenCalled();
   });
 
   it('does nothing without a remote', async () => {
     await expect(
-      prepareRemoteQueueForStartup(undefined, [{ type: 'passage', id: 'p1' }])
+      prepareRemoteQueueForStartup(
+        undefined,
+        [{ type: 'passage', id: 'p1' }],
+        onServer
+      )
     ).resolves.toBeUndefined();
   });
 });

@@ -1,7 +1,7 @@
 /**
  * TT-7913: on web the reconnect edge runs the catch-up path through the
  * TT-7911 runner when the backlog reaches N, and keeps the per-item replay
- * below it. The queue steps (webCatchUp) run around the ITF in order.
+ * below it. The queue steps (catchUpSteps) run around the ITF in order.
  */
 jest.mock('../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', snagId: '' },
