@@ -59,6 +59,13 @@ jest.mock('../store/importexport/uploadItfSync', () => ({
   uploadItfSync: () => mockUpload(),
 }));
 
+// TT-7913: web-only parts; desktop never builds them.
+const mockWebParts = jest.fn();
+jest.mock('./webCatchUpRunner', () => ({
+  webCatchUpRunnerParts: (...args: unknown[]) => mockWebParts(...args),
+}));
+jest.mock('../components/ImportTab', () => ({ ImportTab: () => null }));
+
 const mockQueue = {
   autoProcess: true,
   reified: Promise.resolve(),
@@ -225,5 +232,11 @@ describe('ItfReconnectProvider (TT-7911)', () => {
     });
     expect(proceed).toHaveBeenCalledTimes(1);
     expect(needItfSync()).toBe(true);
+  });
+
+  it('registers the desktop runner without the web catch-up steps', async () => {
+    renderProvider();
+    await startRun();
+    expect(mockWebParts).not.toHaveBeenCalled();
   });
 });

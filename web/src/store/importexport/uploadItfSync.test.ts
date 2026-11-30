@@ -74,6 +74,27 @@ describe('uploadItfSync (TT-7911)', () => {
     expect(onApplying).toHaveBeenCalledTimes(1);
   });
 
+  // TT-7913 (Q11): web catch-up shows the ImportTab change report afterwards.
+  it('resolves with the change report the import sent', async () => {
+    const report = '[{"type":"passage","online":{},"imported":{}}]';
+    mockProcessImportFile.mockImplementation(async (p) => {
+      p.dispatch({
+        type: IMPORT_SUCCESS,
+        payload: { status: 'ok', msg: report },
+      });
+      return {};
+    });
+    await expect(
+      uploadItfSync({
+        file: { ...file, buffer: new Uint8Array([1, 2]) },
+        token: 'tok',
+        errorReporter: undefined,
+        signal: new AbortController().signal,
+        onApplying: jest.fn(),
+      })
+    ).resolves.toBe(report);
+  });
+
   it('rejects when the import reports an error without throwing', async () => {
     mockProcessImportFile.mockImplementation(async (p) => {
       p.dispatch({

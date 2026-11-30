@@ -9,13 +9,19 @@ import { clearNeedItfSync } from '../../utils/needItfSync';
 import logError, { Severity } from '../../utils/logErrorService';
 import { infoMsg } from '../../utils/infoMsg';
 
-/** An ITF ready to send, and the records it carries. */
+/** An ITF ready to send, and the records it carries. Desktop (after IPC) and
+ *  web (jszip, TT-7912) both hand over a Uint8Array. */
 export interface ItfSyncFile {
-  buffer: Buffer;
+  buffer: Uint8Array;
   fileName: string;
   /** Queued offline edits to these records must not also be replayed. */
   records: RecordIdentity[];
+  /** Web: Upload Pending takes inside, marked Cloud-backed after import (Q9). */
+  uploadPendingKeys?: string[];
 }
+
+/** The startup sync (Sources → ImportTab) still hands a Buffer on. */
+export type DesktopItfSyncFile = ItfSyncFile & { buffer: Buffer };
 
 export interface ExportItfSyncArgs {
   memory: Memory;
@@ -36,7 +42,7 @@ export async function exportItfSync({
   backup,
   getOfflineProject,
   errorReporter,
-}: ExportItfSyncArgs): Promise<ItfSyncFile | undefined> {
+}: ExportItfSyncArgs): Promise<DesktopItfSyncFile | undefined> {
   try {
     const fr = await electronExport(
       ExportType.ITFSYNC,

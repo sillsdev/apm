@@ -37,14 +37,19 @@ const renameTeam = update('t-org', [
   },
 ]);
 const editPassage = update('t-passage', [
-  { op: 'replaceAttribute', record: { type: 'passage', id: 'p1' } },
+  {
+    op: 'replaceAttribute',
+    record: { type: 'passage', id: 'p1' },
+    attribute: 'stepComplete',
+  },
 ]);
 const addSection = update('t-section', [
-  { op: 'addRecord', record: { type: 'section', id: 's1' } },
+  { op: 'addRecord', record: { type: 'discussion', id: 's1' } },
 ]);
 const carried = [
   { type: 'passage', id: 'p1' },
-  { type: 'section', id: 's1' },
+  { type: 'discussion', id: 's1' },
+  { type: 'project', id: 'pr1' },
 ];
 
 class FakeQueue {
@@ -98,7 +103,11 @@ describe('isTaskCarriedByItf (TT-7911)', () => {
 
   it('is false when only some operations are carried', () => {
     const mixed = update('t-mixed', [
-      { op: 'replaceAttribute', record: { type: 'passage', id: 'p1' } },
+      {
+        op: 'replaceAttribute',
+        record: { type: 'passage', id: 'p1' },
+        attribute: 'stepComplete',
+      },
       { op: 'replaceAttribute', record: { type: 'organization', id: 'o1' } },
     ]);
     expect(isTaskCarriedByItf(mixed, keys)).toBe(false);
@@ -144,6 +153,52 @@ describe('dropQueuedEditsCarriedByItf (TT-7911)', () => {
     await dropQueuedEditsCarriedByItf(remoteWith(queue), carried);
     expect(queue.entries).toEqual([]);
     expect(queue.push).not.toHaveBeenCalled();
+  });
+
+  // TT-7913: the server import skips these, so dropping them lost the edit.
+  it('keeps edits the server import does not apply, though the ITF lists the record', async () => {
+    const renameProject = update('t-project', [
+      {
+        op: 'replaceAttribute',
+        record: { type: 'project', id: 'pr1' },
+        attribute: 'name',
+      },
+    ]);
+    const retitle = update('t-title', [
+      {
+        op: 'replaceAttribute',
+        record: { type: 'passage', id: 'p1' },
+        attribute: 'title',
+      },
+    ]);
+    const newSection = update('t-new-section', [
+      { op: 'addRecord', record: { type: 'section', id: 's1' } },
+    ]);
+    const queue = new FakeQueue([renameProject, retitle, newSection]);
+    await dropQueuedEditsCarriedByItf(remoteWith(queue), [
+      ...carried,
+      { type: 'section', id: 's1' },
+    ]);
+    expect(queue.entries).toEqual([renameProject, retitle, newSection]);
+  });
+
+  it('replays only the uncarried part of a mixed edit', async () => {
+    const team = {
+      op: 'replaceAttribute',
+      record: { type: 'organization', id: 'o1' },
+      attribute: 'name',
+    };
+    const mixed = update('t-mixed', [
+      {
+        op: 'replaceAttribute',
+        record: { type: 'passage', id: 'p1' },
+        attribute: 'stepComplete',
+      },
+      team,
+    ]);
+    const queue = new FakeQueue([mixed]);
+    await dropQueuedEditsCarriedByItf(remoteWith(queue), carried);
+    expect(queue.entries).toEqual([update('t-mixed', [team])]);
   });
 
   it('leaves the queue alone when the ITF carries none of it', async () => {
