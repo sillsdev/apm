@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { shallowEqual, useSelector } from 'react-redux';
 import { BlobStatus, useFetchMediaBlob } from '../crud/useFetchMediaBlob';
 import { useGlobal } from '../context/useGlobal';
@@ -60,19 +54,13 @@ export function useLazyAudio({
   const [status, setStatus] = useState(LazyAudioStatus.Idle);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  // For a play that is waiting for the download
-  const placeholderAudioHandleRef = useRef<AudioHandle | null>(null);
-  const elRef = useRef<HTMLAudioElement | null>(null);
-  const handleRef = useRef<AudioHandle | null>(null);
-
-  // reset if media id changed
-  const [prevMediaId, setPrevMediaId] = useState(mediaId);
-  if (prevMediaId !== mediaId) {
-    setPrevMediaId(mediaId);
-    setStatus(LazyAudioStatus.Idle);
-    setTime(0);
-    setDuration(0);
-  }
+  const [audioEle] = useState(() => {
+    const audio = new Audio();
+    audio.preload = 'auto';
+    return audio;
+  });
+  // This player's entry in audioManager; rebuilt when the media or clip changes.
+  const handleRef = useRef<Required<AudioHandle> | null>(null);
 
   const start = clip?.start ?? 0;
   const end = clip?.end ?? 0;
@@ -81,65 +69,36 @@ export function useLazyAudio({
     logError(Severity.error, errorReporter, error);
     showMessage(ts.mediaError);
   });
+  const playIfWaiting = useEffectEvent(() => {
+    if (status === LazyAudioStatus.Loading) handleRef.current?.play();
+  });
 
-  const requestPlay = useCallback(() => {
-    if (!mediaId) return;
+  const requestPlay = () => {
     const handle = handleRef.current;
-    if (handle) {
-      audioManager.play(handle);
-      return;
+    if (!mediaId || !handle) return;
+    if (!audioEle.src) {
+      setStatus(LazyAudioStatus.Loading);
+      fetchBlob(mediaId);
     }
-    if (placeholderAudioHandleRef.current)
-      audioManager.release(placeholderAudioHandleRef.current);
-    const placeholderAudioHandle: AudioHandle = {
-      play: () => {},
-      stop: () => {},
-    };
-    placeholderAudioHandleRef.current = placeholderAudioHandle;
-    // register with audioManager right away so other audio stops, and anything
-    // that pauses it during loading will cancel the play
-    audioManager.play(placeholderAudioHandle);
-    setStatus(LazyAudioStatus.Loading);
-    fetchBlob(mediaId);
-  }, [mediaId, fetchBlob]);
+    // Registering right away stops other audio now, and anything that pauses
+    // this player before the download finishes cancels the play.
+    audioManager.play(handle);
+  };
 
-  /** the download continues, but it will not play. */
-  const cancelPlaceholder = useCallback(() => {
-    if (placeholderAudioHandleRef.current)
-      audioManager.release(placeholderAudioHandleRef.current);
-    placeholderAudioHandleRef.current = null;
-  }, []);
-
-  // A tap on other media, or on an unmounted player, must not play later.
-  useEffect(() => cancelPlaceholder, [mediaId, cancelPlaceholder]);
-
-  // Build the element once this media's blob is fetched. A new clip rebuilds it
-  // from the same blob (no refetch), stopped at the new clip start.
+  // The handle and the clip's rules. A new media or clip starts over, stopped
+  // at the clip start.
   useEffect(() => {
-    if (blobState.id !== mediaId) return;
-    if (blobState.blobStat === BlobStatus.ERROR) {
-      cancelPlaceholder();
-      setStatus(LazyAudioStatus.Idle);
-      reportError(blobState.error || 'media fetch failed');
-      return;
-    }
-    if (blobState.blobStat !== BlobStatus.FETCHED) return;
-
-    const url = URL.createObjectURL(blobState.blob);
-    const el = new Audio(url);
-    el.preload = 'auto';
-    elRef.current = el;
-
     const rewind = () => {
-      el.currentTime = start;
+      audioEle.currentTime = start;
       setTime(start);
     };
-    const handle: AudioHandle = {
+    const handle: Required<AudioHandle> = {
       play: () => {
-        const t = el.currentTime;
-        const stopAt = end > 0 ? end : el.duration || 0;
+        if (!audioEle.src) return; // still downloading; the download effect plays it
+        const t = audioEle.currentTime;
+        const stopAt = end > 0 ? end : audioEle.duration || 0;
         if (t < start || (stopAt > 0 && t >= stopAt)) rewind();
-        Promise.resolve(el.play()).catch((err: unknown) => {
+        Promise.resolve(audioEle.play()).catch((err: unknown) => {
           setStatus(LazyAudioStatus.Idle);
           audioManager.release(handle);
           // Note if we get a DOMException 'NotAllowedError' here on safari,
@@ -149,10 +108,16 @@ export function useLazyAudio({
           reportError(err instanceof Error ? err : String(err));
         });
       },
-      pause: () => el.pause(),
+      // While downloading, el.pause() does nothing; setting Idle is what
+      // cancels the waiting play.
+      pause: () => {
+        audioEle.pause();
+        setStatus(LazyAudioStatus.Idle);
+      },
       stop: () => {
-        el.pause();
+        audioEle.pause();
         rewind();
+        setStatus(LazyAudioStatus.Idle);
       },
     };
     handleRef.current = handle;
@@ -160,16 +125,16 @@ export function useLazyAudio({
     // WebM isn't supported right now (see TT-7899): MediaRecorder WebM reports an
     // Infinity duration, which is ignored here.
     const onDuration = () => {
-      if (Number.isFinite(el.duration)) setDuration(el.duration);
+      if (Number.isFinite(audioEle.duration)) setDuration(audioEle.duration);
     };
     const finish = () => {
-      el.pause();
+      audioEle.pause();
       rewind();
       audioManager.release(handle);
       notifyFinish();
     };
     const onTime = () => {
-      const t = el.currentTime;
+      const t = audioEle.currentTime;
       if (end > 0 && t >= end) finish();
       else setTime(t);
     };
@@ -178,58 +143,69 @@ export function useLazyAudio({
       setStatus(LazyAudioStatus.Idle);
       audioManager.release(handle);
     };
-    el.addEventListener('loadedmetadata', onDuration);
-    el.addEventListener('durationchange', onDuration);
-    el.addEventListener('timeupdate', onTime);
-    el.addEventListener('play', onPlay);
-    el.addEventListener('pause', onPause);
-    el.addEventListener('ended', finish);
+    audioEle.addEventListener('loadedmetadata', onDuration);
+    audioEle.addEventListener('durationchange', onDuration);
+    audioEle.addEventListener('timeupdate', onTime);
+    audioEle.addEventListener('play', onPlay);
+    audioEle.addEventListener('pause', onPause);
+    audioEle.addEventListener('ended', finish);
 
     rewind();
-    setStatus(LazyAudioStatus.Idle);
-    // Plays only if the placeholder for the audio the user requested is still active.
-    if (placeholderAudioHandleRef.current)
-      audioManager.replace(placeholderAudioHandleRef.current, handle);
-    placeholderAudioHandleRef.current = null;
 
     return () => {
-      el.removeEventListener('loadedmetadata', onDuration);
-      el.removeEventListener('durationchange', onDuration);
-      el.removeEventListener('timeupdate', onTime);
-      el.removeEventListener('play', onPlay);
-      el.removeEventListener('pause', onPause);
-      el.removeEventListener('ended', finish);
-      el.pause();
+      audioEle.removeEventListener('loadedmetadata', onDuration);
+      audioEle.removeEventListener('durationchange', onDuration);
+      audioEle.removeEventListener('timeupdate', onTime);
+      audioEle.removeEventListener('play', onPlay);
+      audioEle.removeEventListener('pause', onPause);
+      audioEle.removeEventListener('ended', finish);
+      audioEle.pause();
       audioManager.release(handle);
-      el.removeAttribute('src');
-      URL.revokeObjectURL(url);
-      if (elRef.current === el) elRef.current = null;
-      if (handleRef.current === handle) handleRef.current = null;
       setStatus(LazyAudioStatus.Idle);
     };
-  }, [blobState, mediaId, start, end, cancelPlaceholder]);
+  }, [audioEle, mediaId, start, end]);
 
-  const pause = useCallback(() => {
+  // Once this media is downloaded, give the element its source,
+  // and play it if nothing paused the player while it waited.
+  useEffect(() => {
+    if (blobState.id !== mediaId) return;
+    if (blobState.blobStat === BlobStatus.ERROR) {
+      setStatus(LazyAudioStatus.Idle);
+      if (handleRef.current) audioManager.release(handleRef.current);
+      reportError(blobState.error || 'media fetch failed');
+      return;
+    }
+    if (blobState.blobStat !== BlobStatus.FETCHED) return;
+
+    const url = URL.createObjectURL(blobState.blob);
+    audioEle.src = url;
+    playIfWaiting();
+
+    return () => {
+      audioEle.pause();
+      audioEle.removeAttribute('src');
+      URL.revokeObjectURL(url);
+      setDuration(0);
+    };
+  }, [audioEle, blobState, mediaId]);
+
+  const pause = () => {
     const handle = handleRef.current;
-    if (handle && !elRef.current?.paused) handle.pause?.();
-    cancelPlaceholder();
-  }, [cancelPlaceholder]);
+    if (!handle) return;
+    handle.pause();
+    audioManager.release(handle);
+  };
 
-  const toggle = useCallback(() => {
-    if (status === LazyAudioStatus.Playing || placeholderAudioHandleRef.current)
-      pause();
-    else requestPlay();
-  }, [status, pause, requestPlay]);
+  const toggle = () => {
+    if (status === LazyAudioStatus.Idle) requestPlay();
+    else pause();
+  };
 
-  const seek = useCallback(
-    (position: number) => {
-      const el = elRef.current;
-      const t = start + Math.max(0, position);
-      if (el) el.currentTime = t;
-      setTime(t);
-    },
-    [start]
-  );
+  const seek = (position: number) => {
+    const t = start + Math.max(0, position);
+    audioEle.currentTime = t;
+    setTime(t);
+  };
 
   const stopAt = end > 0 ? end : duration;
   return {
