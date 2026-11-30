@@ -257,6 +257,63 @@ describe('AsrProgress estimated time', () => {
     );
   });
 
+  it('keeps the time remaining when the poll reports clip progress', async () => {
+    jest.useFakeTimers();
+    try {
+      orbitMedia = [mediaWith(60)];
+      mockAxiosPost.mockResolvedValue({
+        data: {
+          data: {
+            id: 'm1',
+            type: 'mediafile',
+            attributes: {
+              duration: 60,
+              transcription: '',
+              segments: trTaskSegments('task-pending'),
+            },
+          },
+        },
+      });
+      mockAxiosGet.mockResolvedValue({
+        state: 'PENDING',
+        result: {
+          items: [
+            {
+              clip: 'a.wav',
+              state: 'PENDING',
+              progress: { completed: 0, total: 1 },
+              segments: [],
+            },
+          ],
+        },
+      });
+      render(
+        <AsrProgress
+          mediaId="m1"
+          phonetic={false}
+          onAsrResult={jest.fn()}
+          onClose={jest.fn()}
+        />
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
+
+      expect(document.getElementById('asr-progress-count')).toHaveTextContent(
+        '0/1'
+      );
+      expect(document.getElementById('asr-time-estimate')).toHaveTextContent(
+        /remaining/
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('times phonetic runs apart from script runs', async () => {
     const samples = [10, 20, 40, 80, 160].map((d) => ({
       durationSec: d,
