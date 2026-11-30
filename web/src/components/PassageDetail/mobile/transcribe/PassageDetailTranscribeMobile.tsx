@@ -745,6 +745,7 @@ export function PassageDetailTranscribeMobileContent() {
         onLanguageClose={asr.handleAsrLanguageClose}
         onProgressOpen={asr.setAsrProgressVisible}
         onAsrResult={asr.handleAutoTranscribe}
+        getCurrentText={getTextValue}
         asrPrompt={asr.asrPrompt}
         bp={BigDialogBp.mobile}
         isMobile

@@ -43,7 +43,8 @@ import { useTranscribeAsr } from './useTranscribeAsr';
 import { Severity } from '../../../utils/logErrorService';
 import { applyAsrText, type AsrTextMode } from './insertAsrText';
 
-const asrResult = (full: string) => ({ full });
+/** A run's result; changed unless a test says the settings were the same. */
+const asrResult = (full: string, changed = true) => ({ full, changed });
 
 describe('useTranscribeAsr', () => {
   beforeEach(() => {
@@ -329,24 +330,24 @@ describe('useTranscribeAsr', () => {
         return hook;
       };
 
-      it('leaves out a verse filled by hand after the dismiss', async () => {
+      it('adds the whole result after a verse filled by hand', async () => {
         const { result, pane } = await dismissedOn('\\v 1 old \\v 2 ');
 
         pane.text = '\\v 1 old \\v 2 typed';
         act(() => result.current.handleTranscribe());
         act(() => result.current.asrPrompt?.onInsert());
 
-        expect(pane.text).toBe('\\v 1 old \\v 2 typed');
+        expect(pane.text).toBe('\\v 1 old \\v 2 typed \\v 1 one \\v 2 two');
       });
 
-      it('adds a verse emptied by hand after the dismiss', async () => {
+      it('fills a verse emptied by hand after the dismiss', async () => {
         const { result, pane } = await dismissedOn('\\v 1 old \\v 2 ');
 
         pane.text = '\\v 1 \\v 2 kept';
         act(() => result.current.handleTranscribe());
         act(() => result.current.asrPrompt?.onInsert());
 
-        expect(pane.text).toBe('\\v 1 one \\v 2 kept');
+        expect(pane.text).toBe('\\v 1 one \\v 2 kept \\v 2 two');
       });
     });
 
@@ -439,7 +440,7 @@ describe('useTranscribeAsr', () => {
       expect(result.current.asrPrompt).toBeUndefined();
     });
 
-    it('inserts only unfilled verses at the caret when the user picks Insert', async () => {
+    it('inserts the whole result at the caret when the user picks Insert', async () => {
       const { result, onTextAdd } = await renderWith('\\v 1 old words');
 
       act(() =>
@@ -447,17 +448,83 @@ describe('useTranscribeAsr', () => {
       );
       act(() => result.current.asrPrompt?.onInsert());
 
-      expect(onTextAdd).toHaveBeenCalledWith('\\v 2 two', 'cursor');
+      expect(onTextAdd).toHaveBeenCalledWith('\\v 1 one \\v 2 two', 'cursor');
       expect(result.current.asrPrompt).toBeUndefined();
     });
 
-    it('adds nothing on Insert when every verse already has text', async () => {
+    // Story 5: another model's result goes in even when every verse has text.
+    it('inserts on Insert when every verse already has text', async () => {
       const { result, onTextAdd } = await renderWith('\\v 1 old words');
 
       act(() => result.current.handleAutoTranscribe(asrResult('\\v 1 one')));
       act(() => result.current.asrPrompt?.onInsert());
 
-      expect(onTextAdd).not.toHaveBeenCalled();
+      expect(onTextAdd).toHaveBeenCalledWith('\\v 1 one', 'cursor');
+    });
+
+    // Story 4: a run with the same settings fills in only the empty verses.
+    describe('a result from unchanged settings', () => {
+      it('fills only the verses with no words, without asking', async () => {
+        const { result, pane } = await renderPane('\\v 1 kept \\v 2 \\v 3 ');
+
+        act(() =>
+          result.current.handleAutoTranscribe(
+            asrResult('\\v 1 one \\v 2 two \\v 3 three', false)
+          )
+        );
+
+        expect(result.current.asrPrompt).toBeUndefined();
+        // The pane's own trailing space stays.
+        expect(pane.text).toBe('\\v 1 kept \\v 2 two \\v 3 three ');
+      });
+
+      it('adds a verse the pane has no marker for at the end', async () => {
+        const { result, pane } = await renderPane('\\v 1 kept');
+
+        act(() =>
+          result.current.handleAutoTranscribe(
+            asrResult('\\v 1 one \\v 2 two', false)
+          )
+        );
+
+        expect(result.current.asrPrompt).toBeUndefined();
+        expect(pane.text).toBe('\\v 1 kept \\v 2 two');
+      });
+
+      it('adds nothing when every verse has words', async () => {
+        const { result, onTextAdd } = await renderWith('\\v 1 kept');
+
+        act(() =>
+          result.current.handleAutoTranscribe(asrResult('\\v 1 one', false))
+        );
+
+        expect(result.current.asrPrompt).toBeUndefined();
+        expect(onTextAdd).not.toHaveBeenCalled();
+      });
+
+      it('asks when the pane has words but no verse markers', async () => {
+        const { result, onTextAdd } = await renderWith('old unmarked words');
+
+        act(() =>
+          result.current.handleAutoTranscribe(
+            asrResult('\\v 1 one \\v 2 two', false)
+          )
+        );
+
+        expect(result.current.asrPrompt).toBeDefined();
+        expect(onTextAdd).not.toHaveBeenCalled();
+      });
+
+      it('asks when the result has no verses', async () => {
+        const { result, onTextAdd } = await renderWith('typed words');
+
+        act(() =>
+          result.current.handleAutoTranscribe(asrResult('new words', false))
+        );
+
+        expect(result.current.asrPrompt).toBeDefined();
+        expect(onTextAdd).not.toHaveBeenCalled();
+      });
     });
 
     it('does not ask when the result is already in the pane', async () => {

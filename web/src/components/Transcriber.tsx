@@ -1115,6 +1115,9 @@ export function Transcriber(props: Readonly<IProps>) {
     return hasTranscriptionTask(mediaRec?.attributes?.segments);
   }, [playerMediafile, mediarecs]);
 
+  const getPaneText = (): string =>
+    transcriptionRef.current?.firstChild?.value ?? '';
+
   // The same ASR flow as mobile transcribe; ASR text replaces the pane, goes
   // at the end, or at the caret (the user's choice), and marks the tool changed.
   const {
@@ -1149,7 +1152,7 @@ export function Transcriber(props: Readonly<IProps>) {
       textArea.setSelectionRange(caret, caret);
       toolChanged(toolId, true);
     },
-    getCurrentText: () => transcriptionRef.current?.firstChild?.value ?? '',
+    getCurrentText: getPaneText,
     hasActiveTask: hasAiTasks,
     mediaId: playerMediafile?.id,
   });
@@ -1485,6 +1488,7 @@ export function Transcriber(props: Readonly<IProps>) {
           onLanguageClose={handleAsrLanguageClose}
           onProgressOpen={handleAsrProgressVisible}
           onAsrResult={handleAutoTranscribe}
+          getCurrentText={getPaneText}
           asrPrompt={asrPrompt}
           bp={isMobile ? BigDialogBp.mobile : BigDialogBp.sm}
           isMobile={isMobile}

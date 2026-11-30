@@ -65,7 +65,7 @@ const renderDialogs = (result?: AsrResult) => {
   return { onAsrReplace, onAsrInsert, onAsrDismiss };
 };
 
-const pending: AsrResult = { full: '\\v 1 new' };
+const pending: AsrResult = { full: '\\v 1 new', changed: true };
 
 describe('TranscribeAsrDialogs replace prompt', () => {
   it('does not ask when no result is waiting', () => {

@@ -39,6 +39,8 @@ interface AsrProgressProps {
   /** Step/primary language when not the project vernacular (e.g. LWC). */
   primaryBcp47?: string;
   onAsrResult: (result: AsrResult) => void;
+  /** The editor's text, which may be newer than the saved transcription. */
+  getCurrentText?: () => string;
   /** Bump passage-detail context after the mediafile pull (optional). */
   forceRefresh?: () => void;
   onClose: () => void;
@@ -51,6 +53,7 @@ export default function AsrProgress({
   force,
   primaryBcp47,
   onAsrResult,
+  getCurrentText,
   forceRefresh,
   onClose,
 }: Readonly<AsrProgressProps>) {
@@ -75,6 +78,7 @@ export default function AsrProgress({
       asrState,
       force,
       onAsrResult,
+      getCurrentText,
       forceRefresh,
       onClose,
     });

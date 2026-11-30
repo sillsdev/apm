@@ -21,7 +21,11 @@ import { cleanAsrTranscription } from './cleanAsrTranscription';
 import { useAsrForceRun } from './useAsrForceRun';
 import { ignoreVs } from '../../../utils/ignoreVs';
 import type { AsrResult } from '../../../business/asr/useAsrTaskLifecycle';
-import { withoutFilledVerses, type AsrTextMode } from './insertAsrText';
+import {
+  hasVerseMarker,
+  withoutFilledVerses,
+  type AsrTextMode,
+} from './insertAsrText';
 
 export interface UseTranscribeAsrProps {
   team: OrganizationD | undefined;
@@ -155,8 +159,10 @@ export function useTranscribeAsr({
 
   /**
    * Apply an ASR result. Onto an empty pane (verse markers alone don't count)
-   * it is added; onto text the user already has, ask Replace or Insert
-   * (TT-7856) instead of silently duplicating or overwriting it.
+   * it is added. A run with unchanged settings fills in only the verses the
+   * pane has no words for (when both have verse markers). Otherwise (changed settings, or text with no
+   * verses) ask Replace or Insert instead of silently duplicating or
+   * overwriting the user's text (TT-7856).
    */
   const applyAsrResult = useCallback(
     (result: AsrResult, asr: IAsrState | undefined) => {
@@ -169,7 +175,14 @@ export function useTranscribeAsr({
         onTextAdd(full, 'end');
         return;
       }
-      setPendingAsr({ result: { full }, asr });
+      // Both need verse markers: unmarked words in the pane can't be matched
+      // to verses, so they'd all look empty and get a second copy.
+      if (!result.changed && hasVerseMarker(full) && hasVerseMarker(current)) {
+        const missing = withoutFilledVerses(full, current);
+        if (missing) onTextAdd(missing, 'end');
+        return;
+      }
+      setPendingAsr({ result: { ...result, full }, asr });
     },
     [getCurrentText, onTextAdd]
   );
@@ -252,9 +265,9 @@ export function useTranscribeAsr({
         setPendingAsr(undefined);
       },
       onInsert: () => {
-        // Against the pane now: it may have changed since a dismiss.
-        const text = withoutFilledVerses(result.full, getCurrentText());
-        if (text) onTextAdd(text, 'cursor');
+        // The whole result, so the user can compare it with the text they
+        // have; an empty marker in the pane still gets its verse's words.
+        onTextAdd(result.full, 'cursor');
         setPendingAsr(undefined);
       },
       onDismiss: () => {
@@ -262,7 +275,7 @@ export function useTranscribeAsr({
         setPendingAsr(undefined);
       },
     };
-  }, [pendingAsr, onTextAdd, getCurrentText, mediaId]);
+  }, [pendingAsr, onTextAdd, mediaId]);
 
   return {
     asrSettings,
