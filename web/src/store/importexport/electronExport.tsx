@@ -40,12 +40,14 @@ import {
 } from '../../utils';
 import IndexedDBSource from '@orbit/indexeddb';
 import { backupToMemory } from '../../crud/syncToMemory';
-import { MainAPI } from '@model/main-api';
 import { createExportCollector } from './exportTableRecs';
 import { isAttachedMediaFile } from './isAttachedMediaFile';
 import { findRecords } from '../../crud/tryFindRecord';
-
-const ipc = window?.api as MainAPI;
+import {
+  desktopApi,
+  desktopExportBackend,
+  type ExportBackend,
+} from './exportBackend';
 
 // If burrito export needs to work offline again, do NOT rebuild it here.
 // useCreateBurrito already writes the package locally; it just takes its
@@ -67,9 +69,12 @@ export async function electronExport(
   target?: string,
   orgWorkflowSteps?: OrgWorkflowStep[],
   sendProgress?: (progress: number | string) => void,
-  writingmsg?: string
+  writingmsg?: string,
+  /** TT-7912: web passes its jszip / blob-store backend for ITFSYNC. */
+  backend: ExportBackend = desktopExportBackend()
 ): Promise<FileResponse | null> {
   const ser = getSerializer(memory);
+  const zipApi = backend.zip;
   const BuildFileResponse = (
     fullpath: string,
     fileName: string,
@@ -140,7 +145,7 @@ export async function electronExport(
     const written: RecordIdentity[] = [];
     const AddCheckEntry = async (): Promise<string> => {
       const dt = currentDateTime();
-      await ipc?.zipAddFile(
+      await zipApi.zipAddFile(
         zip,
         'SILTranscriberOffline',
         dt,
@@ -150,15 +155,15 @@ export async function electronExport(
     };
 
     const AddSourceEntry = async (dt: string): Promise<string> => {
-      await ipc?.zipAddFile(zip, 'SILTranscriber', dt, 'Imported Date');
+      await zipApi.zipAddFile(zip, 'SILTranscriber', dt, 'Imported Date');
       return dt;
     };
     const AddVersionEntry = async (ver: string): Promise<string> => {
-      await ipc?.zipAddFile(zip, 'Version', ver, 'IndexedDB Version');
+      await zipApi.zipAddFile(zip, 'Version', ver, 'IndexedDB Version');
       return ver;
     };
     const AddOfflineEntry = async (): Promise<void> => {
-      await ipc?.zipAddFile(zip, 'Offline', '', 'Present if Offline project');
+      await zipApi.zipAddFile(zip, 'Offline', '', 'Present if Offline project');
     };
     const AddJsonEntry = async (
       table: string,
@@ -178,7 +183,7 @@ export async function electronExport(
       const json = ![ExportType.AUDIO, ExportType.ELAN].includes(expType)
         ? '{"data":' + JSON.stringify(resources) + '}'
         : JSON.stringify(resources, null, 2);
-      await ipc?.zipAddJson(
+      await zipApi.zipAddJson(
         zip,
         'data/' + sort + '_' + table + '.json',
         JSON.stringify(json),
@@ -187,10 +192,10 @@ export async function electronExport(
     };
     const AddStreamEntry = async (local: string, name: string) => {
       if (
-        (await ipc?.exists(local)) &&
+        (await backend.exists(local)) &&
         path.dirname(name) !== path.basename(name)
       ) {
-        await ipc?.zipAddLocal(
+        await zipApi.zipAddLocal(
           zip,
           local,
           path.dirname(name),
@@ -248,16 +253,16 @@ export async function electronExport(
       for (let mx = 0; mx < recs.length; mx++) {
         const mf = recs[mx] as MediaFileD;
         if (mf.attributes?.audioUrl && isAttachedMediaFile(mf)) {
-          const mp = await dataPath(mf.attributes.audioUrl, PathType.MEDIA);
+          const { local: mp, name } = await backend.mediaSource(mf);
           if (rename) newname = mediapath + nameFromTemplate(mf, memory, false);
-          else newname = mediapath + path.basename(mp);
+          else newname = mediapath + name;
           await AddStreamEntry(mp, newname);
           if (sendProgress && mx % 50 === 0)
             sendProgress(Math.round((mx * 100) / recs.length));
           if (expType === ExportType.ELAN) {
             const eafCode = getMediaEaf(mf, memory);
             const name = path.basename(newname, path.extname(newname)) + '.eaf';
-            await ipc?.zipAddFile(zip, mediapath + name, eafCode, 'EAF');
+            await zipApi.zipAddFile(zip, mediapath + name, eafCode, 'EAF');
           }
         }
       }
@@ -266,11 +271,12 @@ export async function electronExport(
     const AddFonts = async () => {
       const dir = await dataPath(PathType.FONTS);
       await createFolder(dir);
-      const items = await ipc?.readDir(dir);
+      const ipc = desktopApi();
+      const items = (await ipc?.readDir(dir)) ?? [];
       for (let i = 0; i < items.length; i++) {
         const fontfile = path.join(dir, items[i]);
         if (await ipc?.exists(fontfile))
-          await ipc?.zipAddLocal(zip, fontfile, PathType.FONTS, items[i]);
+          await zipApi.zipAddLocal(zip, fontfile, PathType.FONTS, items[i]);
       }
     };
     const needsRemoteIds = Boolean(projRec?.keys?.remoteId);
@@ -475,8 +481,9 @@ export async function electronExport(
     const ids = offlineprojects
       .filter((o) => o?.attributes?.offlineAvailable)
       .map((o) => related(o, 'project')) as string[];
-    projects = projects.filter((p) => ids.includes(p.id));
-    backupZip = await ipc?.zipOpen();
+    if (!backend.syncAllProjects)
+      projects = projects.filter((p) => ids.includes(p.id));
+    backupZip = await zipApi.zipOpen();
     if (exportType === ExportType.FULLBACKUP) {
       exportType = ExportType.PTF;
     } else {
@@ -496,7 +503,7 @@ export async function electronExport(
     let changedRecs = 0;
     const exportedRecords: RecordIdentity[] = [];
     for (let ix: number = 0; ix < projects.length; ix++) {
-      const zip = await ipc?.zipOpen();
+      const zip = await zipApi.zipOpen();
       try {
         const { numRecs, numFiltered, written } = await createZip(
           zip,
@@ -524,7 +531,7 @@ export async function electronExport(
         changedRecs += numRecs;
         if (backupZip) {
           if (numRecs) {
-            await ipc?.zipAddZip(
+            await zipApi.zipAddZip(
               backupZip,
               filename,
               zip,
@@ -533,10 +540,10 @@ export async function electronExport(
             exportedRecords.push(...written);
           }
           if (numFiltered) {
-            const itfZip = await ipc?.zipOpen();
+            const itfZip = await zipApi.zipOpen();
             try {
               await createZip(itfZip, projects[ix], ExportType.ITF);
-              await ipc?.zipAddZip(
+              await zipApi.zipAddZip(
                 backupZip,
                 fileName(
                   projects[ix],
@@ -548,7 +555,7 @@ export async function electronExport(
                 projects[ix].attributes.name
               );
             } finally {
-              if (itfZip) await ipc?.zipClose(itfZip);
+              if (itfZip) await zipApi.zipClose(itfZip);
             }
           }
         } else {
@@ -556,7 +563,7 @@ export async function electronExport(
             const where = await dataPath(filename);
             await createPathFolder(where);
             if (sendProgress && writingmsg) sendProgress(writingmsg);
-            await ipc?.zipWrite(zip, where);
+            await zipApi.zipWrite(zip, where);
             return BuildFileResponse(
               where,
               filename,
@@ -568,18 +575,18 @@ export async function electronExport(
             throw new Error(nodatamsg);
         }
       } finally {
-        if (zip) await ipc?.zipClose(zip);
+        if (zip) await zipApi.zipClose(zip);
       }
     }
     const backupWhere = await dataPath(backupName);
     await createPathFolder(backupWhere);
     if (backupZip) {
       if (sendProgress && writingmsg) sendProgress(writingmsg);
-      await ipc?.zipWrite(backupZip, backupWhere);
+      await zipApi.zipWrite(backupZip, backupWhere);
     }
     const buffer =
       exportType === ExportType.ITF && backupZip
-        ? await ipc?.zipToBuffer(backupZip)
+        ? await zipApi.zipToBuffer(backupZip)
         : undefined;
     return {
       ...BuildFileResponse(
@@ -592,6 +599,6 @@ export async function electronExport(
       records: exportedRecords,
     };
   } finally {
-    if (backupZip) await ipc?.zipClose(backupZip);
+    if (backupZip) await zipApi.zipClose(backupZip);
   }
 }
