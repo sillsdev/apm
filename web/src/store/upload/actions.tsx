@@ -433,8 +433,8 @@ export const nextUpload =
             'original-file': mediaA.originalFile,
             'content-type': mediaA.contentType,
             'eaf-url': mediaA.eafUrl,
-            // Using ISO 8601 UTC timestamp via luxon
-            'date-created': DateTime.utc().toISO(),
+            // Stamped once per recording (see `stamped`) so retries resend it (TT-7922)
+            'date-created': mediaA.dateCreated,
             'source-segments': mediaA.sourceSegments,
             'performed-by': mediaA.performedBy,
             topic: mediaA.topic,
@@ -483,12 +483,18 @@ export const nextUpload =
       return json;
     };
 
-    const vndRecord = toVnd(record);
+    // TT-7922: keep the first attempt's ISO 8601 UTC date-created. A drain or
+    // Retry passes the Upload Pending snapshot back in, which carries it.
+    const stamped: MediaFileAttributes = {
+      ...record,
+      dateCreated: record.dateCreated || (DateTime.utc().toISO() as string),
+    };
+    const vndRecord = toVnd(stamped);
     const ct = record.contentType as string;
     const skipUpload = isNotDownloadable(ct) || ct.includes('s3link');
 
     const snapshotForPending = (): PendingUploadMediaRecord => {
-      const r = record as MediaFileAttributes & Record<string, string>;
+      const r = stamped as MediaFileAttributes & Record<string, string>;
       return JSON.parse(JSON.stringify(r)) as PendingUploadMediaRecord;
     };
 
