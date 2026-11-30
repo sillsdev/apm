@@ -17,7 +17,7 @@ import {
  * runner with the export/upload it needs and renders the status; useCheckOnline
  * starts a run. Desktop registers a runner that runs whenever needItfSync is
  * set. TT-7913: web registers one with the catch-up steps (checkDue and the
- * queue hooks, see webCatchUp); it runs on every web reconnect, and below the
+ * queue hooks, see catchUpSteps); it runs on every web reconnect, and below the
  * catch-up threshold it only does the per-item replay.
  */
 export type ItfReconnectStatus =

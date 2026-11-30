@@ -140,8 +140,9 @@ test.describe('TT-7911 desktop sends an ITF when the connection comes back', () 
       const browserOnLine = await page.evaluate(() => navigator.onLine);
       console.log(`navigator.onLine while emulated offline: ${browserOnLine}`);
 
-      // 3. Edit while the network is down: a team rename (not carried by an
-      //    ITF) and a project rename (carried by an ITF).
+      // 3. Edit while the network is down: a team rename and a project
+      //    rename. Neither is carried by an ITF: the server's ITF import
+      //    skips organizations and projects (TT-7913), so both replay.
       await renameTeam(page, TEAM, TEAM_RENAMED);
       await renameProject(page, PROJECT_RENAMED);
       await expect
@@ -203,12 +204,13 @@ test.describe('TT-7911 desktop sends an ITF when the connection comes back', () 
       expect(sent.some((s) => /^PUT \/api\/offlineData\/sync\//.test(s))).toBe(
         true
       );
-      // ... the team rename it does not carry was replayed ...
+      // ... and the renames it does not carry were replayed. TT-7913: the
+      // project rename used to be dropped as "carried", though the server
+      // import never applies projects.
       expect(sent.some((s) => /^PATCH \/api\/organizations\//.test(s))).toBe(
         true
       );
-      // ... and the project rename it carries was not sent a second time.
-      expect(sent.some((s) => /^PATCH \/api\/projects\//.test(s))).toBe(false);
+      expect(sent.some((s) => /^PATCH \/api\/projects\//.test(s))).toBe(true);
     } finally {
       await closeApp(launched);
     }

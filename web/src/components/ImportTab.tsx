@@ -100,6 +100,8 @@ import { preprocessTextTranslationBurritoToUsfm } from '../burrito/preprocessTex
 import { readItfEmbeddedProject } from '../utils/readItfEmbeddedProject';
 import { importMountAction } from './shouldStartItfSyncUpload';
 import { findRecords } from '../crud/tryFindRecord';
+import { createMemoryResolver } from '../utils/catchUpQueue';
+import { resumeParkedTasks } from '../utils/catchUpSteps';
 
 const ipc = window?.api as MainAPI;
 
@@ -1079,7 +1081,16 @@ export function ImportTab(props: IProps) {
               ? t.onlineChangeReport
               : t.importSyncDown + ' ' + syncExtra
           );
-          if (remote) forceDataChanges().then(() => setImporting(false));
+          if (remote)
+            forceDataChanges()
+              // TT-7913: edits parked at startup for this ITF's records
+              // (parkHeldBackForStartup) can go now; never rejects.
+              .then(() =>
+                syncFile
+                  ? resumeParkedTasks(remote, createMemoryResolver(memory))
+                  : undefined
+              )
+              .then(() => setImporting(false));
           else {
             SetUserLanguage(memory, user, setLanguage);
             setImporting(false);

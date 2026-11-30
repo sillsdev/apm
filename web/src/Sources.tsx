@@ -61,7 +61,7 @@ import { findRecords } from './crud/tryFindRecord';
 import { RecordIdentity, RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
 import { createMemoryResolver } from './utils/catchUpQueue';
-import { resumeParkedTasks } from './utils/webCatchUp';
+import { resumeParkedTasks } from './utils/catchUpSteps';
 type StategyError = (...args: unknown[]) => unknown;
 
 const addRemoteLinkStrategies = (coordinator: Coordinator) => {
@@ -447,7 +447,12 @@ const sourcesImpl = async (
     // oldest queued offline edit on every online start. Drop only the queued
     // edits the ITF being sent already holds (TT-7911); orbitReset replays
     // the rest.
-    if (isElectron) await prepareRemoteQueueForStartup(remote, syncRecords);
+    if (isElectron)
+      await prepareRemoteQueueForStartup(
+        remote,
+        syncRecords,
+        createMemoryResolver(memory)
+      );
     await remote.activated;
     console.log(`Activated remote for user: ${tokData.sub}`);
     let uRecs = (await remote.query((q) =>
@@ -461,10 +466,9 @@ const sourcesImpl = async (
     localStorage.setItem(LocalKey.onlineUserId, user.id);
     if (errorReporter && localStorage.getItem(LocalKey.connected) !== 'false')
       Bugsnag.setUser(user.keys?.remoteId ?? user.id);
-    // TT-7913: edits a web catch-up parked and never put back (tab closed
+    // TT-7913: edits a catch-up parked and never put back (tab or app closed
     // mid-run) rejoin the queue, unless they still need a device-only record.
-    if (!isElectron)
-      await resumeParkedTasks(remote, createMemoryResolver(memory));
+    await resumeParkedTasks(remote, createMemoryResolver(memory));
     if (remote.requestQueue?.length > 0) {
       console.log(
         'Remote request queue is not empty',
