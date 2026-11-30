@@ -75,6 +75,27 @@ describe('localMediaBlobStore', () => {
     expect(await getLocalMediaBlob('missing')).toBeUndefined();
   });
 
+  it('given several ids, returns the first row any of them names', async () => {
+    await putLocalMediaBlob({
+      clientTempId: 'tmp-1',
+      mediafileId: 'mf-1',
+      projectId: 'p1',
+      status: 'cloudBacked',
+      blob: audio('first'),
+    });
+    await putLocalMediaBlob({
+      mediafileId: 'mf-2',
+      projectId: 'p1',
+      status: 'cloudBacked',
+      blob: audio('second'),
+    });
+
+    expect((await getLocalMediaBlob('missing', 'tmp-1'))?.key).toBe('mf-1');
+    expect((await getLocalMediaBlob('mf-2', 'mf-1'))?.key).toBe('mf-2');
+    expect(await getLocalMediaBlob('missing', 'other')).toBeUndefined();
+    expect(await getLocalMediaBlob()).toBeUndefined();
+  });
+
   it('marks Cloud-backed, keeps the bytes, and re-keys to the mediafile id', async () => {
     await putLocalMediaBlob({
       clientTempId: 'tmp-1',

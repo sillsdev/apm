@@ -16,6 +16,7 @@ import { errStatus } from '../store/AxiosStatus';
 import { axiosGet } from '../utils/axios';
 import { AxiosError } from 'axios';
 import { resolveMediafileProject } from './mediafileProject';
+import { localMediaBlobIds } from './localMediaBlobIds';
 
 export interface IFetchNowProps {
   id: string;
@@ -60,7 +61,8 @@ export const useFetchUrlNow = () => {
       return audioUrl && !cancelled() ? audioUrl : '';
     }
     // Check the device before the server: no round trip for stored media.
-    if (!(await isLocalMediaMissing(target.mediafileId, errorReporter)))
+    const blobIds = localMediaBlobIds(memory, target.mediafileId);
+    if (!(await isLocalMediaMissing(blobIds, errorReporter)))
       return localMediaPath(target.mediafileId);
     const audioUrl = await fetchCloudUrl(id);
     if (!audioUrl || cancelled()) return '';
