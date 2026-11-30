@@ -704,13 +704,32 @@ export const nextUpload =
         await completeCB(false, savedOnDevice, statusNum, statusText);
       };
 
+      // The Upload Pending key is the offline id (TT-7907): the server answers
+      // a retried POST whose first response was lost with the row it already
+      // made, and a take's local-only record gives way to that row.
+      const postBody: MediaUpload = uploadPendingKey
+        ? {
+            data: {
+              ...vndRecord.data,
+              attributes: {
+                ...vndRecord.data.attributes,
+                'offline-id': uploadPendingKey,
+              },
+            },
+          }
+        : vndRecord;
       let json: unknown;
       for (let attempt = 0; attempt < UPLOAD_MAX_ATTEMPTS; attempt++) {
         try {
           const response = await Axios.post(
             API_CONFIG.host + '/api/mediafiles',
-            vndRecord,
+            postBody,
             {
+              // No X-FP on purpose (TT-7907): the row's origin is then "noFP",
+              // so the data-changes pull (?origin=<fingerprint>) still brings
+              // it back to this device and DeleteLocalCopy can remove the
+              // local copy if the drain's own removal did not run. Adding
+              // X-FP here would leave only that immediate removal.
               headers: {
                 'Content-Type': 'application/vnd.api+json',
                 Authorization: 'Bearer ' + token,

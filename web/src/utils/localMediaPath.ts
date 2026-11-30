@@ -10,3 +10,11 @@ export const localMediaPath = (mediafileId: string): string =>
 
 export const isLocalMediaPath = (path: string | undefined | null): boolean =>
   typeof path === 'string' && path.startsWith(LOCAL_MEDIA_PATH_PREFIX);
+
+/** The mediafile id (or Upload Pending key) a `local-media:` path names. */
+export const localMediaIdFromPath = (
+  path: string | undefined | null
+): string | undefined =>
+  isLocalMediaPath(path)
+    ? path?.slice(LOCAL_MEDIA_PATH_PREFIX.length) || undefined
+    : undefined;

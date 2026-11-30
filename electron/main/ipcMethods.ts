@@ -8,6 +8,7 @@ import StreamZip from 'node-stream-zip';
 import AdmZip from 'adm-zip';
 import { downloadFile, downloadStatus, downloadClose } from './downloadFile.js';
 import { generateUUID } from './generateUUID.js';
+import { createZipStore } from './zipStore';
 import convert from 'xml-js';
 import { exec, fork } from 'child_process';
 // execa is an ESM module so we included source to make it work
@@ -239,58 +240,44 @@ export function ipcMethods(): void {
     return JSON.stringify(await execa.call(cmd, opts));
   });
 
-  const admZip = new Map();
-  ipcMain.handle('zipOpen', async (_event, fullPath) => {
-    const index = generateUUID();
-    admZip.set(index, fullPath ? new AdmZip(fullPath) : new AdmZip());
-    return index;
-  });
+  const zips = createZipStore();
+  ipcMain.handle('zipOpen', async (_event, fullPath) => zips.zipOpen(fullPath));
 
-  ipcMain.handle('zipGetEntries', async (_event, zip) => {
-    return JSON.stringify(admZip.get(zip).getEntries());
-  });
+  ipcMain.handle('zipGetEntries', async (_event, zip) =>
+    zips.zipGetEntries(zip)
+  );
 
-  ipcMain.handle('zipReadText', async (_event, zip, name) => {
-    return admZip.get(zip).readAsText(name);
-  });
+  ipcMain.handle('zipReadText', async (_event, zip, name) =>
+    zips.zipReadText(zip, name)
+  );
 
-  ipcMain.handle('zipAddFile', async (_event, zip, name, data, comment) => {
-    admZip.get(zip).addFile(name, Buffer.alloc(data.length, data), comment);
-    return true;
-  });
+  ipcMain.handle('zipAddFile', async (_event, zip, name, data, comment) =>
+    zips.zipAddFile(zip, name, data, comment)
+  );
 
-  ipcMain.handle('zipAddJson', async (_event, zip, name, data, comment) => {
-    admZip.get(zip).addFile(name, Buffer.from(JSON.parse(data)), comment);
-    return true;
-  });
+  ipcMain.handle('zipAddJson', async (_event, zip, name, data, comment) =>
+    zips.zipAddJson(zip, name, data, comment)
+  );
 
-  ipcMain.handle('zipAddZip', async (_event, zip, name, addZip, comment) => {
-    admZip.get(zip).addFile(name, admZip.get(addZip).toBuffer(), comment);
-    return true;
-  });
+  ipcMain.handle('zipAddZip', async (_event, zip, name, addZip, comment) =>
+    zips.zipAddZip(zip, name, addZip, comment)
+  );
 
-  ipcMain.handle('zipAddLocal', async (_event, zip, full, folder, base) => {
-    admZip.get(zip).addLocalFile(full, folder, base);
-    return true;
-  });
+  ipcMain.handle('zipAddLocal', async (_event, zip, full, folder, base) =>
+    zips.zipAddLocal(zip, full, folder, base)
+  );
 
-  ipcMain.handle('zipToBuffer', async (_event, zip) => {
-    return admZip.get(zip).toBuffer();
-  });
+  ipcMain.handle('zipToBuffer', async (_event, zip) => zips.zipToBuffer(zip));
 
-  ipcMain.handle('zipWrite', async (_event, zip, where) => {
-    admZip.get(zip).writeZip(where);
-    return true;
-  });
+  ipcMain.handle('zipWrite', async (_event, zip, where) =>
+    zips.zipWrite(zip, where)
+  );
 
-  ipcMain.handle('zipExtract', async (_event, zip, folder, replace) => {
-    admZip.get(zip).extractAllTo(folder, replace);
-    return true;
-  });
+  ipcMain.handle('zipExtract', async (_event, zip, folder, replace) =>
+    zips.zipExtract(zip, folder, replace)
+  );
 
-  ipcMain.handle('zipClose', async (_event, zip) => {
-    admZip.delete(zip);
-  });
+  ipcMain.handle('zipClose', async (_event, zip) => zips.zipClose(zip));
 
   ipcMain.handle('zipStreamExtract', async (_event, zip, folder) => {
     const zipStrm = new StreamZip.async({ file: zip });
