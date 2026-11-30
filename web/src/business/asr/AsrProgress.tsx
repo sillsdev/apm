@@ -106,7 +106,12 @@ export default function AsrProgress({
       }}
     >
       <Stack spacing={1} sx={{ width: '100%', maxWidth: '100%', minWidth: 0 }}>
-        {pollProgress && hasClipProgress ? (
+        <AiTimeProgress
+          estimateSec={estimateSec}
+          startedAt={run.startedAt}
+          textId="asr-time-estimate"
+        />
+        {pollProgress && hasClipProgress && (
           <>
             <LinearProgress
               id="asr-clip-progress"
@@ -117,12 +122,6 @@ export default function AsrProgress({
               {pollProgress.completed}/{pollProgress.total}
             </Typography>
           </>
-        ) : (
-          <AiTimeProgress
-            estimateSec={estimateSec}
-            startedAt={run.startedAt}
-            textId="asr-time-estimate"
-          />
         )}
         {(pollClip || taskId) && (
           <Box id="asr-clip-0">
