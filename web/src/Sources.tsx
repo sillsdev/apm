@@ -45,7 +45,10 @@ import {
   detachOrbitRemote,
   withCoordinatorLock,
 } from './utils/removeOrbitRemote';
-import { exportItfSync } from './store/importexport/itfSyncExport';
+import {
+  exportItfSync,
+  type ItfSyncFile,
+} from './store/importexport/itfSyncExport';
 import { restoreBackup } from './crud/restoreBackup';
 import { AlertSeverity } from './hoc/SnackBar';
 import { updateBackTranslationType } from './crud/updateBackTranslationType';
@@ -58,7 +61,7 @@ import { requestedSchema } from './schema';
 import { logLoginAnalytics } from './crud/logLoginAnalytics';
 import { orbitReset } from './crud/orbitReset';
 import { findRecords } from './crud/tryFindRecord';
-import { RecordIdentity, RecordTransform } from '@orbit/records';
+import { RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
 type StategyError = (...args: unknown[]) => unknown;
 
@@ -405,7 +408,7 @@ const sourcesImpl = async (
 
   let syncBuffer: Buffer | undefined = undefined;
   let syncFile = '';
-  let syncRecords: RecordIdentity[] | undefined;
+  let syncTasks: Pick<ItfSyncFile, 'taskIds'> | undefined;
   if (!offline && isElectron) {
     // Go Online clears authId so goRemote is usually true; that skips the
     // !goRemote restore path, while RestoreBackupOnMount is still racing.
@@ -431,7 +434,7 @@ const sourcesImpl = async (
       });
       syncBuffer = itf?.buffer;
       syncFile = itf?.fileName ?? '';
-      syncRecords = itf?.records;
+      syncTasks = itf;
     }
   }
   ensureOnline();
@@ -442,10 +445,10 @@ const sourcesImpl = async (
     // order); remote-update-fail is already attached and skips a task the
     // server rejects.
     // Desktop (TT-7905): this used to skip unconditionally, which dropped the
-    // oldest queued offline edit on every online start. Drop only the queued
-    // edits the ITF being sent already holds (TT-7911); orbitReset replays
-    // the rest.
-    if (isElectron) await prepareRemoteQueueForStartup(remote, syncRecords);
+    // oldest queued offline edit on every online start. The queued edits the
+    // ITF being sent holds leave the queue (TT-7913, R3); orbitReset replays
+    // any it does not.
+    if (isElectron) await prepareRemoteQueueForStartup(remote, syncTasks);
     await remote.activated;
     console.log(`Activated remote for user: ${tokData.sub}`);
     let uRecs = (await remote.query((q) =>

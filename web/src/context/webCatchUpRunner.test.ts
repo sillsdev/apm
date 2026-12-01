@@ -5,8 +5,8 @@
  */
 jest.mock('../../api-variable', () => ({ isElectron: false }));
 const mockExport = jest.fn();
-jest.mock('../store/importexport/webItfSync', () => ({
-  exportWebItfSync: (...args: unknown[]) => mockExport(...args),
+jest.mock('../store/importexport/reconnectItf', () => ({
+  exportReconnectItf: (...args: unknown[]) => mockExport(...args),
 }));
 const mockSettle = jest.fn(async (..._args: unknown[]) => undefined);
 const mockCount = jest.fn(async (..._args: unknown[]) => 0);
@@ -88,10 +88,11 @@ describe('web catch-up runner (TT-7913)', () => {
       localUserKey(LocalKey.time),
       '2026-11-30T10:00:00.000Z'
     );
-    await parts.exportItf();
-    expect(mockExport.mock.calls[0][0].since.toUTC().toISO()).toBe(
-      '2026-11-01T10:00:00.000Z'
-    );
+    await parts.exportItf(queueRemote);
+    const [args] = mockExport.mock.calls[0];
+    expect(args.since.toUTC().toISO()).toBe('2026-11-01T10:00:00.000Z');
+    // The queue-built ITF (TT-7913 part 2) reads the remote's queue.
+    expect(args.remote).toBe(queueRemote);
   });
 
   it('counts Upload Pending takes for the projects in memory', async () => {

@@ -2,10 +2,11 @@ import type IndexedDBSource from '@orbit/indexeddb';
 import type Memory from '@orbit/memory';
 import type { RecordKeyMap } from '@orbit/records';
 import { DateTime } from 'luxon';
+import type bugsnagClient from '../auth/bugsnagClient';
 import type { OfflineProject, Plan, VProject } from '../model';
 import { hasChangeReport } from '../components/shouldStartItfSyncUpload';
 import { offlineIdOf } from '../crud/offlineIdCopy';
-import { exportWebItfSync } from '../store/importexport/webItfSync';
+import { exportReconnectItf } from '../store/importexport/reconnectItf';
 import {
   settleUploadPendingFromItf,
   uploadPendingBlobCountForProjects,
@@ -19,6 +20,7 @@ export interface WebCatchUpEnv {
   memory: Memory;
   backup: IndexedDBSource | undefined;
   getOfflineProject: (plan: Plan | VProject | string) => OfflineProject;
+  errorReporter: typeof bugsnagClient;
   /** Data-changes pull (forceDataChanges). */
   pull: () => Promise<void>;
 }
@@ -61,8 +63,9 @@ type WebRunnerParts = Required<
 
 /**
  * TT-7913: the web parts of the reconnect ITF runner. The desktop runner
- * supplies the rest (upload, replay, busy, errors). The ITF is the web one
- * (TT-7912), cut off at the data-changes time read when the run starts.
+ * supplies the rest (upload, replay, busy, errors). The ITF comes from
+ * exportReconnectItf, cut off (while it is the snapshot export) at the
+ * data-changes time read when the run starts.
  */
 export function webCatchUpRunnerParts({
   env,
@@ -100,9 +103,16 @@ export function webCatchUpRunnerParts({
       return catchUp.checkDue(remote);
     },
     settleImport: catchUp.settleImport,
-    exportItf: () => {
-      const { memory, backup, getOfflineProject } = env();
-      return exportWebItfSync({ memory, backup, getOfflineProject, since });
+    exportItf: (remote) => {
+      const { memory, backup, getOfflineProject, errorReporter } = env();
+      return exportReconnectItf({
+        remote,
+        memory,
+        backup,
+        getOfflineProject,
+        errorReporter,
+        since,
+      });
     },
     // settleImport already pulled, before the takes were settled.
     afterSent: async () => undefined,

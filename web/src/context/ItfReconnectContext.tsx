@@ -16,7 +16,7 @@ import { ItfReconnectLeaveDialog } from '../components/ItfReconnect/ItfReconnect
 import { ItfReconnectStatus } from '../components/ItfReconnect/ItfReconnectStatus';
 import { orbitReset } from '../crud/orbitReset';
 import { useOfflnProjRead } from '../crud/useOfflnProjRead';
-import { exportItfSync } from '../store/importexport/itfSyncExport';
+import { exportReconnectItf } from '../store/importexport/reconnectItf';
 import { uploadItfSync } from '../store/importexport/uploadItfSync';
 import { infoMsg } from '../utils/infoMsg';
 import {
@@ -107,10 +107,11 @@ export function ItfReconnectProvider({
           ? (coordinator.getSource('remote') as JSONAPISource)
           : undefined;
       },
-      exportItf: () => {
+      exportItf: (remote) => {
         const { coordinator, getOfflineProject, errorReporter } =
           latest.current;
-        return exportItfSync({
+        return exportReconnectItf({
+          remote,
           memory: coordinator.getSource('memory') as Memory,
           backup: coordinator.getSource('backup') as IndexedDBSource,
           getOfflineProject,
@@ -145,12 +146,17 @@ export function ItfReconnectProvider({
     const webParts = () =>
       webCatchUpRunnerParts({
         env: () => {
-          const { coordinator, getOfflineProject, forceDataChanges } =
-            latest.current;
+          const {
+            coordinator,
+            getOfflineProject,
+            forceDataChanges,
+            errorReporter,
+          } = latest.current;
           return {
             memory: coordinator.getSource('memory') as Memory,
             backup: coordinator.getSource('backup') as IndexedDBSource,
             getOfflineProject,
+            errorReporter,
             pull: () => forceDataChanges(),
           };
         },

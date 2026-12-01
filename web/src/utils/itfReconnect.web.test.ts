@@ -16,6 +16,7 @@ jest.mock('./logErrorService', () => ({
 jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
 
 import type JSONAPISource from '@orbit/jsonapi';
+import type { Task } from '@orbit/core';
 import {
   cancelItfReconnect,
   dismissItfReconnect,
@@ -31,9 +32,33 @@ import { isRemoteQueueHeld } from './itfQueue';
 import { markNeedItfSync } from './needItfSync';
 import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
 
-const remote = {
-  requestQueue: { autoProcess: true },
-} as unknown as JSONAPISource;
+const update = (id: string): Task => ({
+  type: 'update',
+  data: { id, operations: [] },
+});
+
+/** Enough of Orbit's TaskQueue for the runner to hold and clear it. */
+class FakeQueue {
+  autoProcess = true;
+  tasks: Task[] = [];
+  reified = Promise.resolve();
+  get entries() {
+    return this.tasks;
+  }
+  get length() {
+    return this.tasks.length;
+  }
+  clear = jest.fn(async () => {
+    this.tasks = [];
+  });
+  push = jest.fn((task: Task) => {
+    this.tasks.push(task);
+    return new Promise<void>(() => undefined);
+  });
+}
+const queue = new FakeQueue();
+const remote = { requestQueue: queue } as unknown as JSONAPISource;
+const ids = () => queue.entries.map((t) => (t.data as { id: string }).id);
 
 const itfFile = (): ItfSyncFile => ({
   buffer: new Uint8Array([1]),
@@ -85,6 +110,7 @@ describe('web catch-up on reconnect (TT-7913)', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    queue.tasks = [update('t-1'), update('t-2')];
     statuses = [];
     unsubscribe = subscribeItfReconnect(() =>
       statuses.push(getItfReconnectStatus())
@@ -139,6 +165,27 @@ describe('web catch-up on reconnect (TT-7913)', () => {
     expect(getItfReconnectStatus()).toBe('sent');
   });
 
+  it('clears the queued edits after a confirmed import (R3)', async () => {
+    makeRunner([]);
+    startItfOnReconnect({ offline: false });
+    await whenItfReconnectSettled();
+    expect(queue.entries).toEqual([]);
+  });
+
+  it('removes only the tasks the ITF names and keeps an edit queued during the upload', async () => {
+    const upload = deferred<string>();
+    makeRunner([], {
+      exportItf: jest.fn(async () => ({ ...itfFile(), taskIds: ['t-1'] })),
+      uploadItf: jest.fn(() => upload.promise),
+    });
+    startItfOnReconnect({ offline: false });
+    await new Promise((r) => setTimeout(r, 0));
+    void queue.push(update('t-3'));
+    upload.resolve('[]');
+    await whenItfReconnectSettled();
+    expect(ids()).toEqual(['t-2', 't-3']);
+  });
+
   it('settles the import while the queue is held and the run still counts as running', async () => {
     const calls: string[] = [];
     let heldDuringSettle = false;
@@ -169,6 +216,8 @@ describe('web catch-up on reconnect (TT-7913)', () => {
     await whenItfReconnectSettled();
 
     expect(runner.settleImport).not.toHaveBeenCalled();
+    // TT-7911's rule: nothing is cleared; the queue replays per item.
+    expect(ids()).toEqual(['t-1', 't-2']);
     expect(calls.at(-1)).toBe('replay');
     expect(getItfReconnectStatus()).toBe('cancelled');
   });
@@ -184,6 +233,7 @@ describe('web catch-up on reconnect (TT-7913)', () => {
     await whenItfReconnectSettled();
 
     expect(runner.settleImport).not.toHaveBeenCalled();
+    expect(ids()).toEqual(['t-1', 't-2']);
     expect(calls.at(-1)).toBe('replay');
     expect(getItfReconnectStatus()).toBe('failed');
     expect(runner.reportError).toHaveBeenCalled();

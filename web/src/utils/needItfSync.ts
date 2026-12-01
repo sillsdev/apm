@@ -1,8 +1,8 @@
 import type JSONAPISource from '@orbit/jsonapi';
 import { LocalKey } from './localUserKey';
-import type { RecordIdentity } from '@orbit/records';
+import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
 import {
-  dropQueuedEditsCarriedByItf,
+  clearQueuedEditsSentByItf,
   holdRemoteQueueUntilReconnect,
 } from './itfQueue';
 
@@ -59,14 +59,15 @@ export const markNeedItfSyncOnDisconnect = ({
 };
 
 /** Decide what happens to the persisted remote queue at an online start.
- *  - An ITF is about to be sent: drop the queued edits it carries so they are
- *    not also replayed on top of the import, and keep the rest (TT-7911: a
- *    team rename or a delete is not in the ITF; clearing everything lost it).
+ *  - An ITF is about to be sent: the queued edits it holds leave the queue so
+ *    they are not also replayed on top of the import (TT-7913, R3): the ones
+ *    named by `taskIds`, or all of them when the export names none (the
+ *    snapshot export carries everything changed offline).
  *  - Otherwise leave every task in place for `orbitReset` to replay. */
 export const prepareRemoteQueueForStartup = async (
   remote: JSONAPISource | undefined,
-  itfRecords: readonly RecordIdentity[] | undefined
+  itf: Pick<ItfSyncFile, 'taskIds'> | undefined
 ) => {
-  if (!itfRecords) return;
-  await dropQueuedEditsCarriedByItf(remote, itfRecords);
+  if (!itf) return;
+  await clearQueuedEditsSentByItf(remote, itf.taskIds);
 };

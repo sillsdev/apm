@@ -79,7 +79,7 @@ describe('needItfSync', () => {
   });
 });
 
-describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
+describe('prepareRemoteQueueForStartup (TT-7905, TT-7911, TT-7913)', () => {
   const passageEdit = {
     type: 'update',
     data: {
@@ -128,32 +128,33 @@ describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
     expect(remote.requestQueue.entries).toHaveLength(2);
   });
 
-  it('drops the edits the ITF carries so they are not replayed on top of it', async () => {
-    const remote = makeRemote([passageEdit]);
-    await prepareRemoteQueueForStartup(remote, [{ type: 'passage', id: 'p1' }]);
+  // TT-7913 (R3): the server import applies every writable table.
+  it('clears the queue when the ITF names no tasks (snapshot export)', async () => {
+    const remote = makeRemote([passageEdit, teamRename]);
+    await prepareRemoteQueueForStartup(remote, {});
     expect(remote.requestQueue.entries).toEqual([]);
     // skip() drops only the first task; the rest would replay on top of the ITF.
     expect(remote.requestQueue.skip).not.toHaveBeenCalled();
   });
 
-  it('keeps an edit the ITF does not carry, so it is replayed, not lost', async () => {
+  it('removes only the tasks the ITF names, so the rest replay', async () => {
     const remote = makeRemote([passageEdit, teamRename]);
-    await prepareRemoteQueueForStartup(remote, [{ type: 'passage', id: 'p1' }]);
+    await prepareRemoteQueueForStartup(remote, { taskIds: ['t1'] });
     expect(remote.requestQueue.entries).toEqual([teamRename]);
   });
 
-  it('reports a failed rebuild instead of throwing', async () => {
+  it('reports a failed clear instead of throwing', async () => {
     const remote = makeRemote([passageEdit, teamRename]);
     remote.requestQueue.clear.mockRejectedValueOnce(new Error('settling'));
     await expect(
-      prepareRemoteQueueForStartup(remote, [{ type: 'passage', id: 'p1' }])
+      prepareRemoteQueueForStartup(remote, {})
     ).resolves.toBeUndefined();
     expect(mockLogError).toHaveBeenCalled();
   });
 
   it('does nothing without a remote', async () => {
     await expect(
-      prepareRemoteQueueForStartup(undefined, [{ type: 'passage', id: 'p1' }])
+      prepareRemoteQueueForStartup(undefined, {})
     ).resolves.toBeUndefined();
   });
 });
