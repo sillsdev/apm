@@ -30,7 +30,7 @@ export function ResourceCardEditActions({ row, onEdit, onDelete }: IProps) {
           <IconButton
             size="small"
             onClick={() => onEdit(row.id)}
-            aria-label={t.edit}
+            aria-label={`${t.edit} ${row.artifactName}`}
             sx={{ p: 0.25 }}
           >
             <EditIcon fontSize="medium" />
@@ -42,7 +42,7 @@ export function ResourceCardEditActions({ row, onEdit, onDelete }: IProps) {
           <IconButton
             size="small"
             onClick={() => onDelete(row.id)}
-            aria-label={t.delete}
+            aria-label={`${t.delete} ${row.artifactName}`}
             sx={{ p: 0.25 }}
           >
             <DeleteOutlineIcon fontSize="medium" />

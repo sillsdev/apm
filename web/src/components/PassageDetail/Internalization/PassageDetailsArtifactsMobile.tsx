@@ -481,8 +481,10 @@ export function PassageDetailArtifactsMobile() {
     if (!busy && !remoteBusy) {
       setSelectedRows(rowData.filter(listFilter));
     }
+    // listFilter is a new function every render; its inputs (allResources,
+    // passage.id) are listed instead.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowData, allResources, busy, remoteBusy]);
+  }, [rowData, allResources, passage.id, busy, remoteBusy]);
 
   // Remount the list (resetting the drag state) only when its order or members
   // change. Other row updates, like marking one complete, must not remount the
