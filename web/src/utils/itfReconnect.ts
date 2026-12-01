@@ -16,9 +16,9 @@ import {
  * see the same reconnect. The React side (ItfReconnectProvider) registers a
  * runner with the export/upload it needs and renders the status; useCheckOnline
  * starts a run. Desktop registers a runner that runs whenever needItfSync is
- * set. TT-7913: web registers one with the catch-up steps (checkDue and the
- * queue hooks, see webCatchUp); it runs on every web reconnect, and below the
- * catch-up threshold it only does the per-item replay.
+ * set. TT-7913: web registers one with the catch-up steps (checkDue and
+ * settleImport, see webCatchUp); it runs on every web reconnect, and below
+ * the catch-up threshold it only does the per-item replay.
  */
 export type ItfReconnectStatus =
   | 'idle'
@@ -51,19 +51,14 @@ export interface ItfReconnectRunner {
    * run whether the backlog takes the ITF (true) or the per-item replay.
    */
   checkDue?: (remote: JSONAPISource | undefined) => Promise<boolean>;
-  /** Before the export: park what waits for the ITF, replay the rest. */
-  prepareQueue?: (
-    remote: JSONAPISource | undefined,
-    signal: AbortSignal
-  ) => Promise<void>;
-  /** After a confirmed import, still holding the queue; replaces the drop. */
-  settleQueue?: (
-    remote: JSONAPISource | undefined,
+  /**
+   * After a confirmed import, while the queue is still held and the run still
+   * counts as running (so the Upload Pending drain keeps waiting).
+   */
+  settleImport?: (
     file: ItfSyncFile,
     report: string | undefined
   ) => Promise<void>;
-  /** No ITF went (not due, nothing to send, cancelled, failed). */
-  restoreQueue?: (remote: JSONAPISource | undefined) => Promise<void>;
 }
 
 /** The ITF is still running, so leaving a project waits for it. */
@@ -155,10 +150,8 @@ const runOnce = async (current: ItfReconnectRunner) => {
   const controller = new AbortController();
   abort = controller;
   current.setBusy(true);
-  /** No ITF went: put back what prepareQueue parked, replay as before. */
+  /** No ITF went: replay the queue as before. */
   const replayInstead = async () => {
-    const { restoreQueue } = current;
-    if (restoreQueue) await settleAfter(current, () => restoreQueue(remote));
     release();
     await settleAfter(current, () => current.replay(remote));
   };
@@ -169,9 +162,6 @@ const runOnce = async (current: ItfReconnectRunner) => {
       return;
     }
     setStatus('exporting');
-    // Not raced against the signal: it rejects on a cancel only once the
-    // queue it rebuilt is consistent, so the restore below can rely on it.
-    await current.prepareQueue?.(remote, controller.signal);
     const file = await unlessCancelled(current.exportItf(), controller.signal);
     if (!file) {
       // exportItf cleared the flag: nothing changed offline, so replay as
@@ -192,12 +182,10 @@ const runOnce = async (current: ItfReconnectRunner) => {
       controller.signal
     );
     // Confirmed sent: drop what it carried, keep and replay the rest.
-    const { settleQueue } = current;
-    if (settleQueue)
-      await settleAfter(current, () =>
-        settleQueue(remote, file, report || undefined)
-      );
-    else await dropQueuedEditsCarriedByItf(remote, file.records);
+    await dropQueuedEditsCarriedByItf(remote, file.records);
+    const { settleImport } = current;
+    if (settleImport)
+      await settleAfter(current, () => settleImport(file, report || undefined));
     clearNeedItfSync();
     release();
     setStatus('sent');

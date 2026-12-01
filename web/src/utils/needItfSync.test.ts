@@ -85,11 +85,7 @@ describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
     data: {
       id: 't1',
       operations: [
-        {
-          op: 'replaceAttribute',
-          record: { type: 'passage', id: 'p1' },
-          attribute: 'stepComplete',
-        },
+        { op: 'replaceAttribute', record: { type: 'passage', id: 'p1' } },
       ],
     },
   };

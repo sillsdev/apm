@@ -109,9 +109,9 @@ describe('web catch-up runner (TT-7913)', () => {
     const showReport = jest.fn();
     const parts = webCatchUpRunnerParts({ env, showReport });
     const file = { buffer: new Uint8Array(), fileName: 'f', records: [] };
-    await parts.settleQueue(queueRemote, file, '[]');
+    await parts.settleImport(file, '[]');
     expect(showReport).not.toHaveBeenCalled();
-    await parts.settleQueue(queueRemote, file, '[{"type":"passage"}]');
+    await parts.settleImport(file, '[{"type":"passage"}]');
     expect(showReport).toHaveBeenCalledWith('[{"type":"passage"}]');
   });
 });
