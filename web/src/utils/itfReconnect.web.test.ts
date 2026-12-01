@@ -1,7 +1,7 @@
 /**
  * TT-7913: on web the reconnect edge runs the catch-up path through the
  * TT-7911 runner when the backlog reaches N, and keeps the per-item replay
- * below it. The queue steps (webCatchUp) run around the ITF in order.
+ * below it. After a confirmed import the web steps (webCatchUp) settle it.
  */
 jest.mock('../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', snagId: '' },
@@ -66,11 +66,9 @@ const makeRunner = (calls: string[], overrides = {}): MockRunner => {
     canStart: jest.fn(() => true),
     getRemote: jest.fn(() => remote),
     checkDue: jest.fn(log('checkDue', true)),
-    prepareQueue: jest.fn(log('prepareQueue')),
     exportItf: jest.fn(log('exportItf', itfFile())),
     uploadItf: jest.fn(log('uploadItf', '[{"type":"passage"}]')),
-    settleQueue: jest.fn(log('settleQueue')),
-    restoreQueue: jest.fn(log('restoreQueue')),
+    settleImport: jest.fn(log('settleImport')),
     replay: jest.fn(log('replay')),
     afterSent: jest.fn(log('afterSent')),
     setBusy: jest.fn(),
@@ -112,13 +110,13 @@ describe('web catch-up on reconnect (TT-7913)', () => {
     expect(startItfOnReconnect({ offline: false })).toBe(true);
     await whenItfReconnectSettled();
 
-    expect(calls).toEqual(['checkDue', 'restoreQueue', 'replay']);
+    expect(calls).toEqual(['checkDue', 'replay']);
     expect(runner.exportItf).not.toHaveBeenCalled();
     expect(statuses).toEqual([]);
     expect(isRemoteQueueHeld()).toBe(false);
   });
 
-  it('at N replays plain edits, sends the ITF, settles, then replays the rest', async () => {
+  it('at N sends the ITF, settles the import, then replays the rest', async () => {
     const calls: string[] = [];
     const runner = makeRunner(calls);
 
@@ -127,38 +125,39 @@ describe('web catch-up on reconnect (TT-7913)', () => {
 
     expect(calls).toEqual([
       'checkDue',
-      'prepareQueue',
       'exportItf',
       'uploadItf',
-      'settleQueue',
+      'settleImport',
       'replay',
       'afterSent',
     ]);
     // The import's change report and the takes it carried reach the settle step.
-    expect(runner.settleQueue).toHaveBeenCalledWith(
-      remote,
+    expect(runner.settleImport).toHaveBeenCalledWith(
       expect.objectContaining({ uploadPendingKeys: ['take-key'] }),
       '[{"type":"passage"}]'
     );
-    expect(runner.restoreQueue).not.toHaveBeenCalled();
     expect(getItfReconnectStatus()).toBe('sent');
   });
 
-  it('holds the queue until the held-back edits are queued again', async () => {
+  it('settles the import while the queue is held and the run still counts as running', async () => {
     const calls: string[] = [];
     let heldDuringSettle = false;
+    let statusDuringSettle: ItfReconnectStatus | undefined;
     makeRunner(calls, {
-      settleQueue: jest.fn(async () => {
+      settleImport: jest.fn(async () => {
         heldDuringSettle = isRemoteQueueHeld();
+        statusDuringSettle = getItfReconnectStatus();
       }),
     });
     startItfOnReconnect({ offline: false });
     await whenItfReconnectSettled();
     expect(heldDuringSettle).toBe(true);
+    // The Upload Pending drain waits while the run is exporting/uploading/applying.
+    expect(statusDuringSettle).not.toBe('sent');
     expect(isRemoteQueueHeld()).toBe(false);
   });
 
-  it('cancel restores the queue and marks nothing Cloud-backed', async () => {
+  it('cancel replays the queue and marks nothing Cloud-backed', async () => {
     const calls: string[] = [];
     const upload = deferred<string>();
     const runner = makeRunner(calls, {
@@ -169,29 +168,28 @@ describe('web catch-up on reconnect (TT-7913)', () => {
     cancelItfReconnect();
     await whenItfReconnectSettled();
 
-    expect(runner.settleQueue).not.toHaveBeenCalled();
-    expect(calls.slice(-2)).toEqual(['restoreQueue', 'replay']);
+    expect(runner.settleImport).not.toHaveBeenCalled();
+    expect(calls.at(-1)).toBe('replay');
     expect(getItfReconnectStatus()).toBe('cancelled');
   });
 
-  it('a failed plain replay restores the queue and replays per item', async () => {
+  it('a failed upload replays per item and marks nothing Cloud-backed', async () => {
     const calls: string[] = [];
     const runner = makeRunner(calls, {
-      prepareQueue: jest.fn(async () => {
+      uploadItf: jest.fn(async () => {
         throw new Error('network');
       }),
     });
     startItfOnReconnect({ offline: false });
     await whenItfReconnectSettled();
 
-    expect(runner.exportItf).not.toHaveBeenCalled();
-    expect(runner.settleQueue).not.toHaveBeenCalled();
-    expect(calls.slice(-2)).toEqual(['restoreQueue', 'replay']);
+    expect(runner.settleImport).not.toHaveBeenCalled();
+    expect(calls.at(-1)).toBe('replay');
     expect(getItfReconnectStatus()).toBe('failed');
     expect(runner.reportError).toHaveBeenCalled();
   });
 
-  it('an empty export restores the queue without settling', async () => {
+  it('an empty export replays the queue without settling', async () => {
     const calls: string[] = [];
     const runner = makeRunner(calls, {
       exportItf: jest.fn(async () => undefined),
@@ -199,7 +197,8 @@ describe('web catch-up on reconnect (TT-7913)', () => {
     startItfOnReconnect({ offline: false });
     await whenItfReconnectSettled();
     expect(runner.uploadItf).not.toHaveBeenCalled();
-    expect(calls.slice(-2)).toEqual(['restoreQueue', 'replay']);
+    expect(runner.settleImport).not.toHaveBeenCalled();
+    expect(calls.at(-1)).toBe('replay');
   });
 
   it('a failed backlog count falls back to the per-item replay', async () => {

@@ -58,17 +58,14 @@ jest.mock('./webCatchUpRunner', () => ({
     showReport: (report: string) => void;
   }) => ({
     checkDue: jest.fn(async () => true),
-    prepareQueue: jest.fn(async () => undefined),
     exportItf: jest.fn(async () => ({
       buffer: new Uint8Array([1]),
       fileName: 'sync.itf',
       records: [],
     })),
-    settleQueue: jest.fn(
-      async (_remote: unknown, _file: unknown, report: string) =>
-        showReport(report)
+    settleImport: jest.fn(async (_file: unknown, report: string) =>
+      showReport(report)
     ),
-    restoreQueue: jest.fn(async () => undefined),
     afterSent: jest.fn(async () => undefined),
   }),
 }));

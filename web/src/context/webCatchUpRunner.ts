@@ -4,12 +4,12 @@ import type { RecordKeyMap } from '@orbit/records';
 import { DateTime } from 'luxon';
 import type { OfflineProject, Plan, VProject } from '../model';
 import { hasChangeReport } from '../components/shouldStartItfSyncUpload';
+import { offlineIdOf } from '../crud/offlineIdCopy';
 import { exportWebItfSync } from '../store/importexport/webItfSync';
 import {
   settleUploadPendingFromItf,
   uploadPendingBlobCountForProjects,
 } from '../store/upload/uploadPendingBlobs';
-import { createMemoryResolver } from '../utils/catchUpQueue';
 import type { ItfReconnectRunner } from '../utils/itfReconnect';
 import { LocalKey, localUserKey } from '../utils/localUserKey';
 import { createWebCatchUp } from '../utils/webCatchUp';
@@ -36,37 +36,33 @@ export const lastDataChangesTime = (): DateTime | undefined => {
   return time.isValid ? time : undefined;
 };
 
-/** Server id of the mediafile a take (Upload Pending key) became, once pulled. */
+/**
+ * Server id of the mediafile a take (Upload Pending key) became, once the
+ * pull has brought the row carrying the key as its offlineId.
+ */
 export const serverMediafileId = (
   memory: MemoryLookup,
   key: string
 ): string | undefined => {
-  const pulled = createMemoryResolver(memory).resolve({
-    type: 'mediafile',
-    id: key,
-  });
-  return pulled
-    ? memory.keyMap?.idToKey('mediafile', 'remoteId', pulled.id)
-    : undefined;
+  for (const mf of memory.cache.getRecordsSync('mediafile')) {
+    if (offlineIdOf(mf) !== key) continue;
+    const remoteId = memory.keyMap?.idToKey('mediafile', 'remoteId', mf.id);
+    if (remoteId) return remoteId;
+  }
+  return undefined;
 };
 
 type WebRunnerParts = Required<
   Pick<
     ItfReconnectRunner,
-    | 'checkDue'
-    | 'prepareQueue'
-    | 'settleQueue'
-    | 'restoreQueue'
-    | 'exportItf'
-    | 'afterSent'
+    'checkDue' | 'settleImport' | 'exportItf' | 'afterSent'
   >
 >;
 
 /**
  * TT-7913: the web parts of the reconnect ITF runner. The desktop runner
  * supplies the rest (upload, replay, busy, errors). The ITF is the web one
- * (TT-7912), cut off at the data-changes time read when the run starts, and
- * the queue steps are webCatchUp's.
+ * (TT-7912), cut off at the data-changes time read when the run starts.
  */
 export function webCatchUpRunnerParts({
   env,
@@ -77,7 +73,6 @@ export function webCatchUpRunnerParts({
 }): WebRunnerParts {
   let since: DateTime | undefined;
   const catchUp = createWebCatchUp({
-    getResolver: () => createMemoryResolver(env().memory),
     countUploadPending: () =>
       uploadPendingBlobCountForProjects(
         new Set(
@@ -104,14 +99,12 @@ export function webCatchUpRunnerParts({
       since = lastDataChangesTime();
       return catchUp.checkDue(remote);
     },
-    prepareQueue: catchUp.prepareQueue,
-    settleQueue: catchUp.settleQueue,
-    restoreQueue: catchUp.restoreQueue,
+    settleImport: catchUp.settleImport,
     exportItf: () => {
       const { memory, backup, getOfflineProject } = env();
       return exportWebItfSync({ memory, backup, getOfflineProject, since });
     },
-    // settleQueue already pulled, before the held-back edits went back in.
+    // settleImport already pulled, before the takes were settled.
     afterSent: async () => undefined,
   };
 }
