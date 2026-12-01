@@ -24,11 +24,10 @@ jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
 import type JSONAPISource from '@orbit/jsonapi';
 import { LocalKey, localUserKey } from '../utils/localUserKey';
 import {
-  desktopCatchUpRunnerParts,
   lastDataChangesTime,
   serverMediafileId,
   webCatchUpRunnerParts,
-} from './catchUpRunner';
+} from './webCatchUpRunner';
 
 const records: Record<string, unknown[]> = {
   project: [{ type: 'project', id: 'proj1' }],
@@ -114,18 +113,5 @@ describe('web catch-up runner (TT-7913)', () => {
     expect(showReport).not.toHaveBeenCalled();
     await parts.settleQueue(queueRemote, file, '[{"type":"passage"}]');
     expect(showReport).toHaveBeenCalledWith('[{"type":"passage"}]');
-  });
-
-  // TT-7913 desktop: same settle steps, pulled once; no takes, no report.
-  it('settles the desktop queue after one pull', async () => {
-    const pull = jest.fn(async () => undefined);
-    const parts = desktopCatchUpRunnerParts({
-      env: () => ({ ...env(), pull }),
-    });
-    const file = { buffer: new Uint8Array(), fileName: 'f', records: [] };
-    await parts.settleQueue(queueRemote, file, '[{"type":"passage"}]');
-    await parts.afterSent();
-    expect(pull).toHaveBeenCalledTimes(1);
-    expect(mockCount).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,10 @@
 import type JSONAPISource from '@orbit/jsonapi';
 import { LocalKey } from './localUserKey';
 import type { RecordIdentity } from '@orbit/records';
-import { holdRemoteQueueUntilReconnect } from './itfQueue';
-import type { RecordResolver } from './catchUpQueue';
-import { parkHeldBackForStartup } from './catchUpSteps';
+import {
+  dropQueuedEditsCarriedByItf,
+  holdRemoteQueueUntilReconnect,
+} from './itfQueue';
 
 /** True when an online-linked user has been working offline and we should
  *  consider sending an ITF on the next online Electron start. */
@@ -61,14 +62,11 @@ export const markNeedItfSyncOnDisconnect = ({
  *  - An ITF is about to be sent: drop the queued edits it carries so they are
  *    not also replayed on top of the import, and keep the rest (TT-7911: a
  *    team rename or a delete is not in the ITF; clearing everything lost it).
- *    TT-7913: an edit pointing at a record only the ITF creates is parked
- *    until ImportTab has imported the ITF and pulled its server copy.
  *  - Otherwise leave every task in place for `orbitReset` to replay. */
 export const prepareRemoteQueueForStartup = async (
   remote: JSONAPISource | undefined,
-  itfRecords: readonly RecordIdentity[] | undefined,
-  resolver: RecordResolver
+  itfRecords: readonly RecordIdentity[] | undefined
 ) => {
   if (!itfRecords) return;
-  await parkHeldBackForStartup(remote, itfRecords, resolver);
+  await dropQueuedEditsCarriedByItf(remote, itfRecords);
 };

@@ -19,11 +19,7 @@ import type { Task } from '@orbit/core';
 import type { RecordIdentity } from '@orbit/records';
 import type { RecordResolver } from './catchUpQueue';
 import { CATCH_UP_THRESHOLD } from './catchUpThreshold';
-import {
-  createCatchUpSteps,
-  parkHeldBackForStartup,
-  resumeParkedTasks,
-} from './catchUpSteps';
+import { createWebCatchUp, resumeParkedTasks } from './webCatchUp';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -124,30 +120,6 @@ const linkTake = update('t-link', [
 ]);
 const idOf = (t: Task) => (t.data as { id: string }).id;
 
-/** Desktop: a resource recorded offline (new mediafile, which the ITF
- *  creates) and the section resource that links to it (not in the ITF). */
-const addResourceMedia = update('t-media', [
-  { op: 'addRecord', record: { type: 'mediafile', id: 'm-offline' } },
-]);
-const linkResourceMedia = update('t-link-media', [
-  {
-    op: 'addRecord',
-    record: {
-      type: 'sectionresource',
-      id: 'sr2',
-      relationships: {
-        mediafile: { data: { type: 'mediafile', id: 'm-offline' } },
-      },
-    },
-  },
-]);
-const mediafileOf = (task: Task) =>
-  (
-    (task.data as { operations: unknown[] }).operations[0] as {
-      record: { relationships: { mediafile: { data: RecordIdentity } } };
-    }
-  ).record.relationships.mediafile.data.id;
-
 const resolverFor = (
   onServer: string[],
   replaced: Record<string, string> = {}
@@ -197,7 +169,7 @@ const setup = (tasks: Task[], overrides = {}) => {
     queue.tasks.push(task);
     return new Promise<void>(() => undefined);
   });
-  return { queue, steps, deps, catchUp: createCatchUpSteps(deps) };
+  return { queue, steps, deps, catchUp: createWebCatchUp(deps) };
 };
 
 const parkedIn = async (queue: FakeQueue) =>
@@ -337,106 +309,6 @@ describe('web catch-up (TT-7913)', () => {
       expect((await parkedIn(queue)).map(idOf)).toEqual(['t-link']);
       expect(steps.some((s) => s.startsWith('settle'))).toBe(false);
       expect(steps.some((s) => s.startsWith('pull'))).toBe(false);
-    });
-  });
-
-  // TT-7913 desktop: no prepareQueue; the queue still holds every edit when
-  // the ITF is confirmed.
-  describe('settleQueue on desktop (queue not prepared)', () => {
-    const pulledMedia = () => resolverFor(['o1'], { 'm-offline': 'm-server' });
-
-    it('sends the edit linking an offline-created record only after the pull, rewritten', async () => {
-      let pulled = false;
-      const { queue, steps, catchUp } = setup(
-        [addResourceMedia, linkResourceMedia, renameTeam],
-        {
-          getResolver: jest.fn(() =>
-            pulled ? pulledMedia() : resolverFor(['o1'])
-          ),
-          pull: jest.fn(async () => {
-            steps.push('pull');
-            pulled = true;
-          }),
-        }
-      );
-      const remote = remoteOf(queue);
-      await catchUp.settleQueue(
-        remote,
-        file([{ type: 'mediafile', id: 'm-offline' }]),
-        undefined
-      );
-
-      // The carried mediafile is dropped, the team rename stays queued, and
-      // the link goes back in only after the pull.
-      expect(steps).toEqual([
-        'queue:t-org',
-        'pull',
-        'settle:',
-        'queue:t-link-media',
-        'report:undefined',
-      ]);
-      expect(queue.entries.map(idOf)).toEqual(['t-org', 't-link-media']);
-      expect(mediafileOf(queue.entries[1])).toBe('m-server');
-      expect(await parkedIn(queue)).toEqual([]);
-    });
-
-    it('keeps the link parked and logged when the pull did not bring the record', async () => {
-      const { queue, catchUp } = setup([addResourceMedia, linkResourceMedia]);
-      await catchUp.settleQueue(
-        remoteOf(queue),
-        file([{ type: 'mediafile', id: 'm-offline' }]),
-        undefined
-      );
-      expect(queue.entries).toEqual([]);
-      expect((await parkedIn(queue)).map(idOf)).toEqual(['t-link-media']);
-      expect(mockLogError).toHaveBeenCalledWith(
-        'error',
-        expect.anything(),
-        expect.stringContaining('t-link-media')
-      );
-    });
-
-    it('a failed ITF leaves the queue in order, the link behind its record', async () => {
-      const { queue, catchUp } = setup([addResourceMedia, linkResourceMedia]);
-      await catchUp.restoreQueue(remoteOf(queue));
-      expect(queue.entries.map(idOf)).toEqual(['t-media', 't-link-media']);
-      expect(queue.clear).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('parkHeldBackForStartup (desktop start with an ITF to send)', () => {
-    it('drops carried edits, parks held-back ones, and keeps the rest queued', async () => {
-      const queue = new FakeQueue([
-        addResourceMedia,
-        linkResourceMedia,
-        renameTeam,
-      ]);
-      await parkHeldBackForStartup(
-        remoteOf(queue),
-        [{ type: 'mediafile', id: 'm-offline' }],
-        resolverFor(['o1'])
-      );
-      expect(queue.entries.map(idOf)).toEqual(['t-org']);
-      expect((await parkedIn(queue)).map(idOf)).toEqual(['t-link-media']);
-
-      // After the startup import and its pull, the link goes back rewritten.
-      await resumeParkedTasks(
-        remoteOf(queue),
-        resolverFor(['o1'], { 'm-offline': 'm-server' })
-      );
-      expect(queue.entries.map(idOf)).toEqual(['t-org', 't-link-media']);
-      expect(mediafileOf(queue.entries[1])).toBe('m-server');
-      expect(await parkedIn(queue)).toEqual([]);
-    });
-
-    it('reports a failure and changes nothing', async () => {
-      const queue = new FakeQueue([linkResourceMedia]);
-      queue.bucket.setItem.mockRejectedValueOnce(new Error('idb'));
-      await expect(
-        parkHeldBackForStartup(remoteOf(queue), [], resolverFor([]))
-      ).resolves.toBeUndefined();
-      expect(queue.entries).toEqual([linkResourceMedia]);
-      expect(mockLogError).toHaveBeenCalled();
     });
   });
 
