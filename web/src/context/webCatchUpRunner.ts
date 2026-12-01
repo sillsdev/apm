@@ -12,7 +12,7 @@ import {
 import { createMemoryResolver } from '../utils/catchUpQueue';
 import type { ItfReconnectRunner } from '../utils/itfReconnect';
 import { LocalKey, localUserKey } from '../utils/localUserKey';
-import { createCatchUpSteps } from '../utils/catchUpSteps';
+import { createWebCatchUp } from '../utils/webCatchUp';
 
 /** What the web runner reads from the provider when it runs. */
 export interface WebCatchUpEnv {
@@ -66,7 +66,7 @@ type WebRunnerParts = Required<
  * TT-7913: the web parts of the reconnect ITF runner. The desktop runner
  * supplies the rest (upload, replay, busy, errors). The ITF is the web one
  * (TT-7912), cut off at the data-changes time read when the run starts, and
- * the queue steps are catchUpSteps'.
+ * the queue steps are webCatchUp's.
  */
 export function webCatchUpRunnerParts({
   env,
@@ -76,7 +76,7 @@ export function webCatchUpRunnerParts({
   showReport: (report: string) => void;
 }): WebRunnerParts {
   let since: DateTime | undefined;
-  const catchUp = createCatchUpSteps({
+  const catchUp = createWebCatchUp({
     getResolver: () => createMemoryResolver(env().memory),
     countUploadPending: () =>
       uploadPendingBlobCountForProjects(
@@ -111,35 +111,6 @@ export function webCatchUpRunnerParts({
       const { memory, backup, getOfflineProject } = env();
       return exportWebItfSync({ memory, backup, getOfflineProject, since });
     },
-    // settleQueue already pulled, before the held-back edits went back in.
-    afterSent: async () => undefined,
-  };
-}
-
-/**
- * TT-7913: the desktop runner settles the queue with the same steps as web,
- * so an edit pointing at a record the ITF created (a section resource on a
- * resource recorded offline) waits for the pull and goes with the server
- * id. Desktop keeps its own trigger, export and report: it has no Upload
- * Pending takes, and its change report stays where TT-7911 left it.
- */
-export function desktopCatchUpRunnerParts({
-  env,
-}: {
-  env: () => Pick<WebCatchUpEnv, 'memory' | 'pull'>;
-}): Required<
-  Pick<ItfReconnectRunner, 'settleQueue' | 'restoreQueue' | 'afterSent'>
-> {
-  const catchUp = createCatchUpSteps({
-    getResolver: () => createMemoryResolver(env().memory),
-    countUploadPending: async () => 0,
-    pull: () => env().pull(),
-    settleUploadPending: async () => undefined,
-    showReport: () => undefined,
-  });
-  return {
-    settleQueue: catchUp.settleQueue,
-    restoreQueue: catchUp.restoreQueue,
     // settleQueue already pulled, before the held-back edits went back in.
     afterSent: async () => undefined,
   };

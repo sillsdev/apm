@@ -61,22 +61,8 @@ jest.mock('../store/importexport/uploadItfSync', () => ({
 
 // TT-7913: web-only parts; desktop never builds them.
 const mockWebParts = jest.fn();
-const mockDesktopSettle = jest.fn();
-jest.mock('./catchUpRunner', () => ({
+jest.mock('./webCatchUpRunner', () => ({
   webCatchUpRunnerParts: (...args: unknown[]) => mockWebParts(...args),
-  // TT-7913: desktop settles through the shared steps, which pull.
-  desktopCatchUpRunnerParts: ({
-    env,
-  }: {
-    env: () => { pull: () => Promise<void> };
-  }) => ({
-    settleQueue: async (...args: unknown[]) => {
-      mockDesktopSettle(...args);
-      await env().pull();
-    },
-    restoreQueue: async () => undefined,
-    afterSent: async () => undefined,
-  }),
 }));
 jest.mock('../components/ImportTab', () => ({ ImportTab: () => null }));
 
@@ -252,18 +238,5 @@ describe('ItfReconnectProvider (TT-7911)', () => {
     renderProvider();
     await startRun();
     expect(mockWebParts).not.toHaveBeenCalled();
-  });
-
-  it('settles the desktop queue through the shared steps once sent', async () => {
-    mockDesktopSettle.mockClear();
-    mockForceDataChanges.mockClear();
-    renderProvider();
-    await startRun();
-    await act(async () => {
-      upload.resolve();
-      await whenItfReconnectSettled();
-    });
-    expect(mockDesktopSettle).toHaveBeenCalledTimes(1);
-    expect(mockForceDataChanges).toHaveBeenCalledTimes(1);
   });
 });

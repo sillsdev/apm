@@ -14,32 +14,25 @@ import { rebuildRemoteQueue } from './itfQueue';
 import logError, { Severity } from './logErrorService';
 
 /**
- * TT-7913 (ADR 0018, Q8/Q15): the catch-up queue steps, shared by web and
- * desktop and run by the reconnect ITF runner (itfReconnect) while it holds
- * the remote queue:
+ * TT-7913 (ADR 0018, Q8/Q15): web catch-up's queue steps, run by the
+ * reconnect ITF runner (itfReconnect) while it holds the remote queue:
  *
- * 1. prepareQueue (web only): park every edit the ITF could carry and every
- *    held-back edit (one pointing at a record only this device has); replay
- *    the rest.
+ * 1. prepareQueue: park every edit the ITF could carry and every held-back
+ *    edit (one pointing at a record only this device has); replay the rest.
  * 2. The runner builds and sends the ITF.
- * 3. settleQueue: drop what the ITF carried (queued or parked), park the
- *    held-back edits still queued (desktop has queued everything until now),
- *    pull data changes so device-only records get their server copies
- *    (offline-id), mark the ITF's Upload Pending takes Cloud-backed (web),
- *    then queue the parked edits with their references rewritten. One still
- *    unresolved stays parked and is logged.
+ * 3. settleQueue: drop the parked edits the ITF carried, pull data changes so
+ *    device-only records get their server copies (offline-id), mark the
+ *    ITF's Upload Pending takes Cloud-backed, then queue the parked edits
+ *    with their references rewritten. One still unresolved stays parked.
  *
- * restoreQueue, when no ITF went, puts parked edits back in the queue,
- * except those still pointing at a device-only record.
- *
- * A desktop start with an ITF to send parks the same way
- * (parkHeldBackForStartup); ImportTab resumes them after its import.
+ * restoreQueue undoes step 1 when no ITF went: the parked edits go back in
+ * the queue, except those still pointing at a device-only record.
  *
  * Parked edits are kept in the remote queue's bucket (IndexedDB), so a closed
  * tab or crash mid-run loses nothing: the next start queues them again
  * (resumeParkedTasks).
  */
-export interface CatchUpStepsDeps {
+export interface WebCatchUpDeps {
   /** A resolver over the current memory (a new one after each pull). */
   getResolver: () => RecordResolver;
   countUploadPending: () => Promise<number>;
@@ -188,40 +181,6 @@ const resumeParked = async (
   }
 };
 
-const sameTasks = (a: readonly Task[], b: readonly Task[]) =>
-  a.length === b.length && a.every((t, i) => t === b[i]);
-
-/**
- * After an ITF (confirmed, or about to be sent at a desktop start): drops
- * every operation it carries, from the queue and from the parked edits, and
- * parks the queued edits that point at a record only this device has (the
- * ITF creates it; the pull brings its server copy). The rest stay queued.
- */
-const parkAfterItf = async (
-  queue: RemoteQueue,
-  records: readonly RecordIdentity[],
-  resolver: RecordResolver
-) => {
-  await queue.reified;
-  const carried = itfRecordKeys(records);
-  const entries = [...queue.entries];
-  const stored = dropCarriedOps(
-    notQueued(queue, await loadParked(queue)),
-    carried
-  );
-  const { ready, parked } = splitQueueForCatchUp(
-    dropCarriedOps(entries, carried),
-    resolver,
-    { parkItfOps: false }
-  );
-  // Parked edits from earlier came before what is queued now.
-  await saveParked(queue, [...stored, ...parked]);
-  if (sameTasks(ready, entries)) return;
-  // An edit made meanwhile is kept, after the others.
-  const added = queue.entries.filter((t) => !entries.includes(t));
-  await rebuildRemoteQueue(queue, [...ready, ...added]);
-};
-
 /** Reports a failed step without stopping the ones after it. */
 const step = async (work: () => Promise<void>) => {
   try {
@@ -231,7 +190,7 @@ const step = async (work: () => Promise<void>) => {
   }
 };
 
-export function createCatchUpSteps(deps: CatchUpStepsDeps) {
+export function createWebCatchUp(deps: WebCatchUpDeps) {
   return {
     /** Q7: queued edits (and parked ones) plus Upload Pending takes ≥ N. */
     checkDue: async (remote: JSONAPISource | undefined) => {
@@ -262,7 +221,9 @@ export function createCatchUpSteps(deps: CatchUpStepsDeps) {
       await saveParked(queue, parked);
       // Rebuilding rejects every queued task's pending result, so only when
       // the queue really changes.
-      if (!sameTasks(ready, tasks)) {
+      const same =
+        ready.length === tasks.length && ready.every((t, i) => t === tasks[i]);
+      if (!same) {
         // An edit made meanwhile is kept, after the ones being replayed.
         const added = queue.entries.filter((t) => !queued.includes(t));
         await rebuildRemoteQueue(queue, [...ready, ...added]);
@@ -276,7 +237,13 @@ export function createCatchUpSteps(deps: CatchUpStepsDeps) {
       report: string | undefined
     ) => {
       const queue = remote?.requestQueue;
-      if (queue) await parkAfterItf(queue, file.records, deps.getResolver());
+      if (queue) {
+        const carried = itfRecordKeys(file.records);
+        await saveParked(
+          queue,
+          dropCarriedOps(await loadParked(queue), carried)
+        );
+      }
       await step(deps.pull);
       await step(() => deps.settleUploadPending(file.uploadPendingKeys ?? []));
       if (queue) {
@@ -294,11 +261,11 @@ export function createCatchUpSteps(deps: CatchUpStepsDeps) {
   };
 }
 
-export type CatchUpSteps = ReturnType<typeof createCatchUpSteps>;
+export type WebCatchUp = ReturnType<typeof createWebCatchUp>;
 
 /**
- * Start (web and desktop), and after a desktop startup ITF is imported:
- * parked edits go back in the queue, unless they still point at a device-only record.
+ * Web start: edits parked by a catch-up that never finished go back in the
+ * queue before it replays, unless they still point at a device-only record.
  * Never throws: a failure is reported and the edits stay parked.
  */
 export const resumeParkedTasks = async (
@@ -308,22 +275,4 @@ export const resumeParkedTasks = async (
   const queue = remote?.requestQueue;
   if (!queue) return;
   await step(() => resumeParked(queue, resolver, Severity.info));
-};
-
-/**
- * Desktop start with an ITF to send (Sources, before the queue replays):
- * the ITF goes later, from ImportTab, so the edits it carries are dropped
- * now and the held-back ones parked until its import and pull are done
- * (ImportTab then calls resumeParkedTasks). Never throws: a failure is
- * reported, and the queue is left as it was if the parked edits could not
- * be saved.
- */
-export const parkHeldBackForStartup = async (
-  remote: JSONAPISource | undefined,
-  records: readonly RecordIdentity[],
-  resolver: RecordResolver
-) => {
-  const queue = remote?.requestQueue;
-  if (!queue) return;
-  await step(() => parkAfterItf(queue, records, resolver));
 };

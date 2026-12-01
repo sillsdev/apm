@@ -51,7 +51,7 @@ jest.mock('../store/importexport/itfSyncExport', () => ({
 jest.mock('../store/importexport/uploadItfSync', () => ({
   uploadItfSync: jest.fn(async () => '[{"type":"passage"}]'),
 }));
-jest.mock('./catchUpRunner', () => ({
+jest.mock('./webCatchUpRunner', () => ({
   webCatchUpRunnerParts: ({
     showReport,
   }: {
