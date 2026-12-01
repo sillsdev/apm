@@ -8,6 +8,7 @@ import {
   waitForOrbitQueueEmpty,
   getRemoteQueueLength,
   deleteTeamIfExists,
+  logImportResponses,
   isRenderer,
   LaunchedApp,
 } from './helpers';
@@ -58,6 +59,19 @@ async function reopenToTeamScreen(launched: LaunchedApp): Promise<Page> {
       if (onTeam) {
         p.on('dialog', (d) => d.dismiss().catch(() => {}));
         return p;
+      }
+      // TT-7913: the startup ITF's change report (ImportTab) waits for the
+      // user to close it before the team screen shows.
+      const report = p.locator('#importClose');
+      if (await report.isVisible().catch(() => false)) {
+        console.log(
+          `startup report: ${await p
+            .locator('#importDlg')
+            .innerText()
+            .catch(() => '')}`
+        );
+        await report.click().catch(() => {});
+        continue;
       }
       const onWelcome = await p
         .locator('#adminonline')
@@ -132,38 +146,43 @@ test.describe('TT-7905 desktop keeps queued offline edits across restart', () =>
         })
         .toBe(true);
 
-      // 3. Quit while still offline -- well inside updateError's ~75s retry
-      //    window, so the queued task is still persisted.
+      // 3. The app notices the drop itself (useCheckOnline polls while the
+      //    queue is not empty) and marks an ITF due (TT-7905). Quit while
+      //    still offline -- well inside updateError's ~75s retry window, so
+      //    the queued task is still persisted.
+      await expect
+        .poll(() => page.evaluate(() => localStorage.getItem('needItfSync')), {
+          timeout: 60_000,
+        })
+        .toBe('true');
     } finally {
       await closeApp(launched, { keepProfile: true });
     }
 
     // 4. Restart the same install online. Before TT-7905 this start skipped
-    //    the head of the queue, which here is the rename.
+    //    the head of the queue, which here is the rename. TT-7913: the
+    //    queued rename now goes in a queue-built ITF sent before anything is
+    //    replayed, and leaves the queue once the server confirms the import.
     launched = await launchApp(profileDir);
-    // The old startup skip only lost the edit when it landed before the head
-    // task was sent. Fail the first replayed PATCH once so the task sits in
-    // its retry delay while startup runs, which is that window.
-    let failedOnce = false;
-    await launched.app.context().route(`${API_HOST}/**`, (route) => {
-      const r = route.request();
-      if (
-        !failedOnce &&
-        r.method() === 'PATCH' &&
-        /organizations/.test(r.url())
-      ) {
-        failedOnce = true;
-        return route.abort('internetdisconnected');
-      }
-      return route.continue();
+    const sent: string[] = [];
+    launched.app.context().on('request', (r) => {
+      if (r.url().startsWith(API_HOST))
+        sent.push(`${r.method()} ${r.url().slice(API_HOST.length)}`);
     });
+    launched.app.context().on('response', logImportResponses(API_HOST));
     try {
       const page = await reopenToTeamScreen(launched);
       await waitForOrbitQueueEmpty(page, 'remote', 120_000);
       await waitForOrbitQueueEmpty(page, 'datachanges', 60_000);
-      expect(failedOnce, 'the queued rename should replay at startup').toBe(
+      console.log(`requests after restart:\n  ${sent.join('\n  ')}`);
+      expect(sent.some((r) => /^PUT \/api\/offlineData\/sync\//.test(r))).toBe(
         true
       );
+      // Carried by the ITF, so not replayed per item as well.
+      expect(sent.some((r) => /^PATCH .*organizations/.test(r))).toBe(false);
+      expect(
+        await page.evaluate(() => localStorage.getItem('needItfSync'))
+      ).toBeNull();
     } finally {
       await closeApp(launched);
     }
