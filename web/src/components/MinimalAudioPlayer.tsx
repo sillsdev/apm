@@ -34,7 +34,6 @@ interface IProps {
   // TODO cleanup after we switch PassageDetailArtifacts to the new design: its
   // toolbar player is the only user; remove this and the effect below.
   onPlayingChange?: (playing: boolean) => void;
-  playButtonSize?: 'small' | 'medium' | 'large';
   sx?: SxProps;
 }
 
@@ -47,14 +46,7 @@ interface IProps {
 // this a plain function component once the ref handle is gone.
 export const MinimalAudioPlayer = forwardRef<MinimalAudioPlayerHandle, IProps>(
   function MinimalAudioPlayer(
-    {
-      srcMediaId,
-      clip,
-      onFinish,
-      onPlayingChange,
-      playButtonSize = 'medium',
-      sx,
-    },
+    { srcMediaId, clip, onFinish, onPlayingChange, sx },
     ref
   ) {
     const player = useLazyAudio({
@@ -97,17 +89,23 @@ export const MinimalAudioPlayer = forwardRef<MinimalAudioPlayerHandle, IProps>(
             data-testid="play-pause"
             aria-label={playing ? tm.pause : tm.play}
             onClick={player.toggle}
-            sx={{ p: 0.5 }}
+            sx={{
+              p: 0,
+              flexShrink: 0,
+              width: 44,
+              height: 44,
+            }}
           >
             {player.status === LazyAudioStatus.Loading ? (
               <CircularProgress
                 data-testid="loading"
-                size={playButtonSize === 'large' ? 30 : 20}
+                size={30}
+                color="inherit"
               />
             ) : playing ? (
-              <Pause fontSize={playButtonSize} />
+              <Pause fontSize="large" />
             ) : (
-              <PlayArrow fontSize={playButtonSize} />
+              <PlayArrow fontSize="large" />
             )}
           </IconButton>
         </LightTooltip>

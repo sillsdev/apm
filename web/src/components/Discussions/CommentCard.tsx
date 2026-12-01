@@ -367,10 +367,7 @@ export const CommentCard = (props: IProps) => {
             {media && !oldVernVer && (
               // Nothing is downloaded until the play button is pressed.
               <MediaCol id="commentplayer" sx={{ pr: 2.5 }}>
-                <MinimalAudioPlayer
-                  srcMediaId={mediaId}
-                  playButtonSize="small"
-                />
+                <MinimalAudioPlayer srcMediaId={mediaId} />
               </MediaCol>
             )}
           </BoxRow>

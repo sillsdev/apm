@@ -155,11 +155,7 @@ export function AudioResourceCard({
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {/* Audio playback UI for audio/* resource files. */}
           <Box sx={{ flex: 1, minWidth: 0, pr: 2 }}>
-            <MinimalAudioPlayer
-              srcMediaId={row.id}
-              clip={clip}
-              playButtonSize="large"
-            />
+            <MinimalAudioPlayer srcMediaId={row.id} clip={clip} />
           </Box>
           {onEdit && !isMobileWidth && (
             <IconButton
