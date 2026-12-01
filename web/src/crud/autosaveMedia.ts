@@ -1,7 +1,8 @@
 import Memory from '@orbit/memory';
 import { RecordKeyMap, RecordTransformBuilder } from '@orbit/records';
 import { MediaFile } from '../model';
-import { getAllMediaRecs } from './media';
+import { UpdateAttribute } from '../model/baseModel';
+import { getAllMediaRecs, getVernacularMediaRec } from './media';
 import { VernacularTag } from './useArtifactType';
 import {
   clearPendingUploads,
@@ -42,14 +43,14 @@ const evictFiles = async (removed: MediaFile[], kept: MediaFile[]) => {
   await Promise.all(files.map((f) => evictMediaCache(f)));
 };
 
-const removeAutosaves = async ({
+/** Remove the passage's vernacular autosaves, except its newest one. Best-effort. */
+export const removeOldAutosaves = async ({
   memory,
   passageId,
   planId,
   offline,
   reporter,
-  keepNewest,
-}: RemoveAutosavesProps & { keepNewest: boolean }) => {
+}: RemoveAutosavesProps) => {
   try {
     clearPendingUploads(
       memory?.keyMap as RecordKeyMap,
@@ -58,15 +59,13 @@ const removeAutosaves = async ({
       isAutosavePending
     );
     const versions = getAllMediaRecs(passageId, memory, VernacularTag);
-    const newestId = keepNewest
-      ? versions.find(isAutosaveMedia)?.id
-      : undefined;
+    const newestId = versions.find(isAutosaveMedia)?.id;
     const oldAutosaves = versions.filter(
       (m) =>
         m.id !== newestId &&
         isAutosaveMedia(m) &&
         // Sync can't delete server records, so Work Offline leaves them
-        // for the next online autosave or Save of this passage.
+        // for the next online autosave of this passage.
         !(offline && m.keys?.remoteId)
     );
     if (!oldAutosaves.length) return;
@@ -82,10 +81,22 @@ const removeAutosaves = async ({
   }
 };
 
-/** Remove the passage's vernacular autosaves, except its newest one. Best-effort. */
-export const removeOldAutosaves = (props: RemoveAutosavesProps) =>
-  removeAutosaves({ ...props, keepNewest: true });
-
-/** Remove all the passage's vernacular autosaves. Best-effort. */
-export const removeAllAutosaves = (props: RemoveAutosavesProps) =>
-  removeAutosaves({ ...props, keepNewest: false });
+/** Make the passage's latest version permanent when it is an autosave, by
+ * dropping the autosave suffix from its name. */
+export const promoteAutosave = async (
+  memory: Memory,
+  passageId: string,
+  user: string
+) => {
+  const latest = getVernacularMediaRec(passageId, memory);
+  if (!latest || !isAutosaveMedia(latest)) return;
+  await memory.update((t: RecordTransformBuilder) =>
+    UpdateAttribute(
+      t,
+      latest,
+      'originalFile',
+      latest.attributes.originalFile.replace(AutosaveSuffix, ''),
+      user
+    )
+  );
+};

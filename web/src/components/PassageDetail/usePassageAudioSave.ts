@@ -5,7 +5,7 @@ import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useMediaUpload, useSharedResRead, VernacularTag } from '../../crud';
 import {
   AutosaveSuffix,
-  removeAllAutosaves,
+  promoteAutosave,
   removeOldAutosaves,
 } from '../../crud/autosaveMedia';
 import { useStepTool } from '../../crud/useStepTool';
@@ -41,6 +41,7 @@ export const usePassageAudioSave = ({
   const [offline] = useGlobal('offline');
   const [connected] = useGlobal('connected');
   const [memory] = useGlobal('memory');
+  const [user] = useGlobal('user');
   const [plan] = useGlobal('plan');
   const [reporter] = useGlobal('errorReporter');
   const { passage, currentstep } = usePassageDetailContext();
@@ -98,9 +99,11 @@ export const usePassageAudioSave = ({
 
   // A manual save
   const save = async () => {
-    if (currentBlob) {
+    if (!currentBlob) return currentBlob;
+    if (edited) {
       await saveAs(currentBlob);
-      await removeAllAutosaves(autosaveProps);
+    } else {
+      await promoteAutosave(memory, passageId, user);
     }
     return currentBlob;
   };
