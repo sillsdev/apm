@@ -32,6 +32,11 @@ export interface StyledDialogProps extends DialogProps {
   /** When `bp` is mobile, CSS value for both paper `maxWidth` and `width` (e.g. min(356px, calc(100vw - 4px))). */
   mobilePaperWidth?: string;
 }
+
+// so we don't run off the screen if the min width is wider than the screen:
+const viewportCappedMinWidth = (width: string) =>
+  `min(${width}, calc(100vw - 64px))`;
+
 // eslint-disable-block TS2783
 export const StyledDialog = styled(Dialog, {
   shouldForwardProp: (prop) =>
@@ -90,7 +95,7 @@ export const StyledDialog = styled(Dialog, {
         ? {
             '& .MuiDialog-paper': {
               maxWidth: '90%',
-              minWidth: '600px',
+              minWidth: viewportCappedMinWidth('600px'),
               minHeight: '50%',
             },
           }
@@ -99,7 +104,7 @@ export const StyledDialog = styled(Dialog, {
               '& .MuiDialog-paper': {
                 maxWidth: '90%',
                 minHeight: '80%',
-                minWidth: '960px',
+                minWidth: viewportCappedMinWidth('960px'),
               },
             }
           : bp === BigDialogBp.lg
@@ -107,7 +112,7 @@ export const StyledDialog = styled(Dialog, {
                 '& .MuiDialog-paper': {
                   maxWidth: '90%',
                   minHeight: '80%',
-                  minWidth: '1280px',
+                  minWidth: viewportCappedMinWidth('1280px'),
                 },
               }
             : bp === BigDialogBp.xl
@@ -115,13 +120,13 @@ export const StyledDialog = styled(Dialog, {
                   '& .MuiDialog-paper': {
                     maxWidth: '90%',
                     minHeight: '80%',
-                    minWidth: '1920px',
+                    minWidth: viewportCappedMinWidth('1920px'),
                   },
                 }
               : {
                   '& .MuiDialog-paper': {
                     maxWidth: '90%',
-                    minWidth: '600px',
+                    minWidth: viewportCappedMinWidth('600px'),
                     minHeight: '80%',
                   },
                 }),

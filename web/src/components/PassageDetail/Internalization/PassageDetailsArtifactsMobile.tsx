@@ -114,7 +114,6 @@ export function PassageDetailArtifactsMobile() {
   const { getArtifactCategorys } = useArtifactCategory();
   const catRef = useRef<IArtifactCategory[]>([]);
   const [findOpen, setFindOpen] = useState(false);
-  const [sortKey, setSortKey] = useState(0);
   const [displayId, setDisplayId] = useState('');
   const [link, setLink] = useState<string>();
   const [markDown, setMarkDoan] = useState('');
@@ -481,10 +480,14 @@ export function PassageDetailArtifactsMobile() {
   useEffect(() => {
     if (!busy && !remoteBusy) {
       setSelectedRows(rowData.filter(listFilter));
-      setSortKey((sortKey) => sortKey + 1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowData, allResources, busy, remoteBusy]);
+
+  // Remount the list (resetting the drag state) only when its order or members
+  // change. Other row updates, like marking one complete, must not remount the
+  // cards, or a card's audio player would stop mid-play.
+  const listKey = selectedRows.map((r) => r.id).join('|');
 
   const onSortEnd = ({
     oldIndex,
@@ -628,7 +631,7 @@ export function PassageDetailArtifactsMobile() {
           setExpandedId={setExpandedArtifactNameId}
         />
         <VertListDnd
-          key={`sort-${sortKey}`}
+          key={`sort-${listKey}`}
           onDrop={onSortEnd}
           dragHandle
           dragHandleRegion="top-half"
@@ -684,7 +687,8 @@ export function PassageDetailArtifactsMobile() {
         <AddResourceWizard
           launchSource={wizardLaunchSource}
           onClose={() => setWizardIsOpen(false)}
-          configureWidth={800}
+          // TODO cleanup: see the Research dialog's note on sizing by width.
+          configureWidth={isMobileWidth ? 800 : undefined}
         />
       )}
       <BigDialog
@@ -698,17 +702,26 @@ export function PassageDetailArtifactsMobile() {
         }
         isOpen={findOpen}
         onOpen={handleFindVisible}
-        bp={BigDialogBp.mobile}
-        mobilePaperWidth="min(356px, calc(100vw - 4px))"
-        dialogContentSx={{
-          px: '3px',
-          pb: '4px',
-          display: 'flex',
-          flexDirection: 'column',
-          flex: '1 1 auto',
-          minHeight: 0,
-          overflow: 'hidden',
-        }}
+        // Phone-sized at phone width, the old desktop size otherwise.
+        // TODO cleanup: let BigDialog take a responsive bp, e.g.
+        // bp={{ xs: BigDialogBp.mobile, sm: BigDialogBp.sm }}, applied with
+        // theme.breakpoints in StyledDialog (replacing its nested ternary with a
+        // per-bp style lookup), so callers don't branch on isMobileWidth.
+        {...(isMobileWidth
+          ? {
+              bp: BigDialogBp.mobile,
+              mobilePaperWidth: 'min(356px, calc(100vw - 4px))',
+              dialogContentSx: {
+                px: '3px',
+                pb: '4px',
+                display: 'flex',
+                flexDirection: 'column',
+                flex: '1 1 auto',
+                minHeight: 0,
+                overflow: 'hidden',
+              },
+            }
+          : { bp: BigDialogBp.sm })}
       >
         <FindTabs
           onClose={() => handleFindVisible(false)}

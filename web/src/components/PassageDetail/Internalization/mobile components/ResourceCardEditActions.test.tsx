@@ -1,7 +1,3 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { ResourceCardEditActions } from './ResourceCardEditActions';
-import { IRow } from '../../../../context/PassageDetailContext';
-
 let mockIsMobileWidth = false;
 jest.mock('../../../../utils/useMobile', () => ({
   useMobile: () => ({ isMobileWidth: mockIsMobileWidth }),
@@ -11,6 +7,10 @@ jest.mock('react-redux', () => ({
   useSelector: () => ({ edit: 'Edit', delete: 'Delete' }),
 }));
 jest.mock('../../../../selector', () => ({ mediaActionsSelector: jest.fn() }));
+
+import { fireEvent, render, screen } from '@testing-library/react';
+import { ResourceCardEditActions } from './ResourceCardEditActions';
+import { IRow } from '../../../../context/PassageDetailContext';
 
 const row = { id: 'r1', artifactName: 'Genesis notes' } as IRow;
 
