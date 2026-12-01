@@ -1,0 +1,294 @@
+import type { Task } from '@orbit/core';
+import type { RecordIdentity, RecordSchema } from '@orbit/records';
+
+/**
+ * TT-7912 (decision R1): what a session that lost its connection changed,
+ * read from the remote source's queued update tasks rather than from records
+ * changed since a snapshot. One QueueChange per record, the operations on it
+ * merged in queue order, later ones winning per attribute and relationship.
+ */
+export interface QueueChange {
+  /** The record's Orbit identity (local id). */
+  record: RecordIdentity;
+  /** The server's id for it, when the server has the row. */
+  serverId: string | undefined;
+  /** Added by a queued addRecord and not on the server. */
+  isNew: boolean;
+  /** Removed: the server archives (deletes) the row. */
+  archived: boolean;
+  /** Only the attributes the queued operations set. */
+  attributes: Record<string, unknown>;
+  /** Only the hasOne links the queued operations set; null clears one. */
+  relationships: Record<string, RecordIdentity | null>;
+}
+
+export interface QueueChanges {
+  /** In the order each record was first touched. */
+  changes: QueueChange[];
+  /**
+   * Transform ids of the tasks every operation of which is in `changes`. A
+   * task left out holds an operation the server import can't apply.
+   */
+  taskIds: string[];
+}
+
+export interface QueueLookup {
+  schema: RecordSchema;
+  serverId: (record: RecordIdentity) => string | undefined;
+}
+
+/**
+ * Orbit types of the tables the server's sync import writes
+ * (OfflineDataService.Sync.cs SyncWritableTables, table = type + 's').
+ */
+export const SYNC_WRITABLE_TYPES: ReadonlySet<string> = new Set([
+  'organization',
+  'invitation',
+  'graphic',
+  'bible',
+  'organizationmembership',
+  'group',
+  'groupmembership',
+  'artifactcategory',
+  'orgworkflowstep',
+  'organizationscheme',
+  'organizationschemestep',
+  'organizationbible',
+  'orgkeyterm',
+  'orgkeytermreference',
+  'orgkeytermtarget',
+  'intellectualproperty',
+  'project',
+  'projectintegration',
+  'plan',
+  'section',
+  'passage',
+  'mediafile',
+  'passagestatechange',
+  'sectionresource',
+  'sectionresourceuser',
+  'sharedresource',
+  'sharedresourcereference',
+  'discussion',
+  'comment',
+]);
+
+/** The server never adds or deletes a user from a sync; it updates the profile (UpdateUsers). */
+export const PROFILE_TYPE = 'user';
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const isIdentity = (value: unknown): value is RecordIdentity =>
+  isObject(value) &&
+  typeof value.type === 'string' &&
+  typeof value.id === 'string' &&
+  value.id !== '';
+
+/** A queued operation, checked field by field: tasks come back from IndexedDB. */
+interface QueuedOp {
+  op: string;
+  record: RecordIdentity & {
+    attributes?: unknown;
+    relationships?: unknown;
+  };
+  attribute?: unknown;
+  value?: unknown;
+  key?: unknown;
+  relationship?: unknown;
+  relatedRecord?: unknown;
+  relatedRecords?: unknown;
+}
+
+const isQueuedOp = (value: unknown): value is QueuedOp =>
+  isObject(value) && typeof value.op === 'string' && isIdentity(value.record);
+
+/** The transform id and operations of a queued update, else undefined. */
+const readTask = (
+  task: unknown
+): { id: string; ops: unknown[] } | undefined => {
+  if (!isObject(task) || task.type !== 'update' || !isObject(task.data))
+    return undefined;
+  const { id, operations } = task.data;
+  if (typeof id !== 'string') return undefined;
+  const ops = Array.isArray(operations) ? operations : [operations];
+  return { id, ops: ops.filter((o) => o !== undefined && o !== null) };
+};
+
+const keyOf = (r: RecordIdentity) => `${r.type}:${r.id}`;
+
+const identityOf = (r: RecordIdentity | null) =>
+  r && { type: r.type, id: r.id };
+
+export function collectQueueChanges(
+  tasks: readonly Task[] | readonly unknown[],
+  lookup: QueueLookup
+): QueueChanges {
+  const byKey = new Map<string, QueueChange>();
+  /** Added and removed in the queue: the server never sees them. */
+  const dropped = new Set<string>();
+
+  const get = (r: RecordIdentity): QueueChange => {
+    const key = keyOf(r);
+    let c = byKey.get(key);
+    if (!c) {
+      c = {
+        record: { type: r.type, id: r.id },
+        serverId: lookup.serverId(r),
+        isNew: false,
+        archived: false,
+        attributes: {},
+        relationships: {},
+      };
+      byKey.set(key, c);
+    }
+    return c;
+  };
+
+  const relationshipDef = (type: string, rel: string) =>
+    lookup.schema.getModel(type).relationships?.[rel];
+
+  /** hasOne name on the member side of a to-many link, if there is one. */
+  const inverseOf = (type: string, rel: string) => {
+    const def = relationshipDef(type, rel);
+    if (def?.kind !== 'hasMany' || !def.inverse || Array.isArray(def.type))
+      return undefined;
+    const back = relationshipDef(def.type ?? '', def.inverse);
+    return back?.kind === 'hasOne' ? def.inverse : undefined;
+  };
+
+  /** Points each member's hasOne side at `owner` (or clears it). */
+  const linkMembers = (
+    owner: RecordIdentity,
+    rel: string,
+    members: unknown[],
+    target: RecordIdentity | null
+  ): boolean => {
+    const inverse = inverseOf(owner.type, rel);
+    if (!inverse) return false;
+    let ok = true;
+    for (const m of members) {
+      if (!isIdentity(m) || !SYNC_WRITABLE_TYPES.has(m.type)) ok = false;
+      else if (!dropped.has(keyOf(m))) {
+        const c = get(m);
+        if (!c.archived) c.relationships[inverse] = identityOf(target);
+      }
+    }
+    return ok;
+  };
+
+  /** Merges a record's attributes and relationships; false if one can't be sent. */
+  const mergeRecord = (c: QueueChange, rec: QueuedOp['record']): boolean => {
+    if (isObject(rec.attributes)) Object.assign(c.attributes, rec.attributes);
+    if (!isObject(rec.relationships)) return true;
+    let ok = true;
+    for (const [rel, value] of Object.entries(rec.relationships)) {
+      if (!isObject(value) || !('data' in value)) continue;
+      const data = value.data;
+      const def = relationshipDef(rec.type, rel);
+      if (def?.kind === 'hasOne') {
+        if (data === null || isIdentity(data))
+          c.relationships[rel] = identityOf(data);
+      } else if (def?.kind === 'hasMany' && Array.isArray(data)) {
+        // A new record's members are all of them; an update replaces the set,
+        // and the members it removed aren't in the operation.
+        ok = linkMembers(rec, rel, data, rec) && c.isNew && ok;
+      }
+    }
+    return ok;
+  };
+
+  const replaceRelated = (op: QueuedOp): boolean => {
+    const { record: rec, relationship: rel, relatedRecord: related } = op;
+    if (typeof rel !== 'string') return false;
+    if (relationshipDef(rec.type, rel)?.kind !== 'hasOne') return false;
+    if (related !== null && !isIdentity(related)) return false;
+    get(rec).relationships[rel] = identityOf(related);
+    return true;
+  };
+
+  const remove = (rec: RecordIdentity): boolean => {
+    const c = get(rec);
+    if (c.isNew) {
+      byKey.delete(keyOf(rec));
+      dropped.add(keyOf(rec));
+    } else {
+      c.archived = true;
+      c.attributes = {};
+      c.relationships = {};
+    }
+    return true;
+  };
+
+  /** One handler per operation kind; false when the ITF can't carry it. */
+  const byKind: Record<string, (op: QueuedOp) => boolean> = {
+    addRecord: (op) => {
+      const c = get(op.record);
+      c.isNew = c.serverId === undefined;
+      return mergeRecord(c, op.record);
+    },
+    updateRecord: (op) => mergeRecord(get(op.record), op.record),
+    replaceAttribute: (op) => {
+      if (typeof op.attribute !== 'string') return false;
+      get(op.record).attributes[op.attribute] = op.value;
+      return true;
+    },
+    replaceKey: (op) => {
+      const c = get(op.record);
+      if (op.key === 'remoteId' && typeof op.value === 'string' && op.value) {
+        c.serverId = op.value;
+        c.isNew = false;
+      }
+      return true;
+    },
+    replaceRelatedRecord: replaceRelated,
+    addToRelatedRecords: (op) =>
+      typeof op.relationship === 'string' &&
+      linkMembers(op.record, op.relationship, [op.relatedRecord], op.record),
+    removeFromRelatedRecords: (op) =>
+      typeof op.relationship === 'string' &&
+      linkMembers(op.record, op.relationship, [op.relatedRecord], null),
+    replaceRelatedRecords: (op) => {
+      if (
+        typeof op.relationship === 'string' &&
+        Array.isArray(op.relatedRecords)
+      )
+        linkMembers(op.record, op.relationship, op.relatedRecords, op.record);
+      // The members it removed aren't in the operation.
+      return false;
+    },
+    removeRecord: (op) => remove(op.record),
+  };
+  // A Map, so an op named like an Object.prototype member finds nothing.
+  const handlers = new Map(Object.entries(byKind));
+
+  /** A user's profile: updated only, and only a user the server has. */
+  const applyProfile = (op: QueuedOp): boolean => {
+    const profile =
+      (op.op === 'updateRecord' || op.op === 'replaceAttribute') &&
+      lookup.serverId(op.record) !== undefined;
+    if (profile) get(op.record);
+    return profile;
+  };
+
+  const apply = (op: QueuedOp): boolean => {
+    const rec = op.record;
+    if (rec.type === PROFILE_TYPE) return applyProfile(op);
+    if (!SYNC_WRITABLE_TYPES.has(rec.type)) return false;
+    // Nothing more to send for a row deleted, or never sent, before this.
+    if (dropped.has(keyOf(rec)) || byKey.get(keyOf(rec))?.archived) return true;
+    return handlers.get(op.op)?.(op) ?? false;
+  };
+
+  const taskIds: string[] = [];
+  for (const task of tasks) {
+    const read = readTask(task);
+    if (!read || read.ops.length === 0) continue;
+    let complete = true;
+    for (const op of read.ops) {
+      complete = isQueuedOp(op) && apply(op) && complete;
+    }
+    if (complete) taskIds.push(read.id);
+  }
+  return { changes: [...byKey.values()], taskIds };
+}
