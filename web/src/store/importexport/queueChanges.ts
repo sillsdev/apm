@@ -187,8 +187,8 @@ export function collectQueueChanges(
       const data = value.data;
       const def = relationshipDef(rec.type, rel);
       if (def?.kind === 'hasOne') {
-        if (data === null || isIdentity(data))
-          c.relationships[rel] = identityOf(data);
+        if (data === null) c.relationships[rel] = null;
+        else if (isIdentity(data)) c.relationships[rel] = identityOf(data);
       } else if (def?.kind === 'hasMany' && Array.isArray(data)) {
         // A new record's members are all of them; an update replaces the set,
         // and the members it removed aren't in the operation.
@@ -202,7 +202,11 @@ export function collectQueueChanges(
     const { record: rec, relationship: rel, relatedRecord: related } = op;
     if (typeof rel !== 'string') return false;
     if (relationshipDef(rec.type, rel)?.kind !== 'hasOne') return false;
-    if (related !== null && !isIdentity(related)) return false;
+    if (related === null) {
+      get(rec).relationships[rel] = null;
+      return true;
+    }
+    if (!isIdentity(related)) return false;
     get(rec).relationships[rel] = identityOf(related);
     return true;
   };
