@@ -1,5 +1,7 @@
 # Compare ITF and IndexedDb Sync
 
+> This analysis is kept as history. The current decision, revised for the server import that applies every writable table, is [ADR 0018](adr/0018-itf-catch-up-hybrid-sync.md).
+
 I compared the two paths by reading the client code. The server's ITF import code isn't on this machine, so what I say about how the server merges is inferred from what the client does with its responses.
 
 **Short answer:** this branch builds a second sync system on the client: the replayed edit queue plus `localOnlyMedia`. It also leaves out two things ITF already gets from the server: conflict detection and id mapping for records created offline. I recommend keeping this branch's storage and durability work, but using ITF as the only way to send work done while disconnected, on both web and desktop. Then fix ITF's real weaknesses: when it runs, and how it copes with a flaky connection.
