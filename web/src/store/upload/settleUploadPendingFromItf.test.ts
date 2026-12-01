@@ -84,6 +84,25 @@ describe('settleUploadPendingFromItf (TT-7913)', () => {
     });
   });
 
+  it('keeps every take the ITF carried, though they share a recording identity', async () => {
+    // Two takes of one passage the ITF sent as rows of their own, and an
+    // earlier attempt of the same upload that it did not carry.
+    await save('k1', 'same.webm');
+    await save('k2', 'same.webm');
+    await save('stale', 'same.webm');
+
+    await settleUploadPendingFromItf(['k1', 'k2'], () => undefined);
+
+    expect(await getLocalMediaBlob('k1')).toMatchObject({
+      status: 'cloudBacked',
+    });
+    expect(await getLocalMediaBlob('k2')).toMatchObject({
+      status: 'cloudBacked',
+    });
+    // The drain would otherwise upload it again.
+    expect(await getLocalMediaBlob('stale')).toBeUndefined();
+  });
+
   it('skips a key that is gone or already Cloud-backed', async () => {
     await putLocalMediaBlob({
       mediafileId: '50',

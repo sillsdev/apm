@@ -276,14 +276,17 @@ export const settleUploadPending = async (args: {
   mediafileId: string | undefined;
   projectId: string;
   identity: PendingUploadIdentity;
+  /** TT-7913: blobs that are takes of their own, never earlier attempts. */
+  keep?: ReadonlySet<string>;
 }): Promise<void> => {
-  const { key, mediafileId, projectId, identity } = args;
+  const { key, mediafileId, projectId, identity, keep } = args;
   await markLocalMediaBlobCloudBacked(key, mediafileId);
   if (identity.passageId) {
     const identityKey = pendingUploadIdentityKey(identity);
     const superseded = (await listUploadPendingEntries(projectId)).filter(
       (e) =>
         e.key !== key &&
+        !keep?.has(e.key) &&
         !isUploadPendingInFlight(e.key) &&
         pendingUploadIdentityKey(e.request.record) === identityKey
     );
@@ -310,10 +313,14 @@ export const settleUploadPendingFromItf = async (
   keys: readonly string[],
   serverIdFor: (key: string) => string | undefined
 ): Promise<void> => {
+  // Each key is a take of its own in the ITF (its own mediafile row), so
+  // settling one must not remove another as an earlier attempt.
+  const keep = new Set(keys);
   for (const key of keys) {
     const row = await getLocalMediaBlob(key);
     if (row?.status !== 'uploadPending') continue;
     await settleUploadPending({
+      keep,
       key,
       mediafileId: serverIdFor(key),
       projectId: row.projectId,
