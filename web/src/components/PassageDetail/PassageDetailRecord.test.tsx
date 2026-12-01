@@ -238,6 +238,7 @@ jest.mock('../../utils', () => ({
 }));
 
 jest.mock('../../selector', () => ({
+  audioDownloadSelector: jest.fn(() => ({ downloadMedia: 'Download' })),
   sharedSelector: jest.fn(() => ({
     loadFromFile: 'Load',
     save: 'Save',

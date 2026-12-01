@@ -65,7 +65,7 @@ export function useAudioDownload(mediaId: string): AudioDownloadApi {
       const mediaRec = memory.cache.query((q) =>
         q.findRecord({ type: 'mediafile', id })
       ) as MediaFileD;
-      setAudName(downloadMediaFileName(mediaRec, id));
+      setAudName(downloadMediaFileName(mediaRec));
       if (id !== mediaState.id) {
         fetchMediaUrl({ id });
       }
