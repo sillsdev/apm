@@ -79,6 +79,7 @@ beforeEach(() => {
       paused = true;
       el.dispatchEvent(new Event('pause'));
     });
+    el.load = jest.fn(); // jsdom doesn't implement load()
     audios.push(el);
     return el;
   });
@@ -118,7 +119,7 @@ describe('useLazyAudio', () => {
     renderPlayer({ mediaId: 'm1' });
 
     expect(mockFetchBlob).not.toHaveBeenCalled();
-    expect(audios).toHaveLength(0);
+    expect(audios[0].getAttribute('src')).toBeNull();
   });
 
   it('fetches on the first play, shows loading, then plays once fetched', () => {
@@ -170,7 +171,7 @@ describe('useLazyAudio', () => {
   });
 
   // e.g. a resource's segment edited while its card stays mounted.
-  it('a new clip rebuilds the element from the same blob, stopped at the new start', () => {
+  it('a new clip reuses the loaded source, stopped at the new start', () => {
     const onFinish = jest.fn();
     const props: Props = { mediaId: 'm1' };
     const { result, rerender } = renderPlayer(props, onFinish);
@@ -181,12 +182,14 @@ describe('useLazyAudio', () => {
     expect(result.current.status).toBe(LazyAudioStatus.Playing);
 
     rerender({ mediaId: 'm1', clip: { start: 10, end: 20 } });
-    expect(audios).toHaveLength(2);
+    expect(audios).toHaveLength(1);
     expect(mockFetchBlob).toHaveBeenCalledTimes(1);
-    expect(audios[0].pause).toHaveBeenCalled();
+    const el = audios[0];
+    expect(el.pause).toHaveBeenCalled();
+    expect(el.getAttribute('src')).toBe('blob:clip');
+    expect(el.load).not.toHaveBeenCalled();
     expect(result.current.status).not.toBe(LazyAudioStatus.Playing);
     expect(result.current.length).toBe(10);
-    const el = audios[1];
     expect(el.currentTime).toBe(10);
 
     act(() => result.current.play());
@@ -229,6 +232,9 @@ describe('useLazyAudio', () => {
     rerender({ mediaId: 'm2' });
 
     expect(old.pause).toHaveBeenCalled();
+    expect(old.getAttribute('src')).toBeNull();
+    // Removing src alone leaves the old resource loaded; load() unloads it.
+    expect(old.load).toHaveBeenCalled();
     expect(URL.revokeObjectURL).toHaveBeenCalled();
     expect(result.current.status).toBe(LazyAudioStatus.Idle);
     // Nothing is fetched for the new media until it is played.
@@ -327,14 +333,10 @@ describe('useLazyAudio', () => {
     const props = { mediaId: 'm1' };
     const { result, rerender } = renderPlayer(props);
     act(() => result.current.play());
-    jest.spyOn(window, 'Audio').mockImplementationOnce(() => {
-      const el = document.createElement('audio');
-      el.play = jest.fn(() =>
-        Promise.reject(new DOMException('bad file', 'NotSupportedError'))
-      );
-      audios.push(el);
-      return el;
-    });
+    // The element exists from mount, so make its own play() reject.
+    (audios[0].play as jest.Mock).mockImplementationOnce(() =>
+      Promise.reject(new DOMException('bad file', 'NotSupportedError'))
+    );
 
     await act(async () => deliver(rerender, props));
 

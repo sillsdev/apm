@@ -184,6 +184,7 @@ export function useLazyAudio({
     return () => {
       audioEle.pause();
       audioEle.removeAttribute('src');
+      audioEle.load();
       URL.revokeObjectURL(url);
       setDuration(0);
     };
