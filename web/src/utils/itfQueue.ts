@@ -1,6 +1,5 @@
 import type JSONAPISource from '@orbit/jsonapi';
 import type { Task } from '@orbit/core';
-import type { RecordIdentity } from '@orbit/records';
 import logError, { Severity } from './logErrorService';
 import bugsnagClient from '../auth/bugsnagClient';
 
@@ -69,70 +68,53 @@ export const releaseRemoteQueueOnReconnect = () => {
   release?.();
 };
 
-const recordKey = (r: RecordIdentity) => `${r.type}:${r.id}`;
+/** A queued task's id (its transform id), read from a task persisted in
+ *  IndexedDB; undefined for a malformed one. */
+export const queuedTaskId = (task: Task): string | undefined => {
+  const data: unknown = task.data;
+  if (typeof data !== 'object' || data === null) return undefined;
+  const { id } = data as { id?: unknown };
+  return typeof id === 'string' && id !== '' ? id : undefined;
+};
 
-export const itfRecordKeys = (records: readonly RecordIdentity[]) =>
-  new Set(records.map(recordKey));
-
-const isRecordIdentity = (value: unknown): value is RecordIdentity =>
-  typeof value === 'object' &&
-  value !== null &&
-  typeof (value as RecordIdentity).type === 'string' &&
-  typeof (value as RecordIdentity).id === 'string';
-
-/** Operations of a queued update, read from a task persisted in IndexedDB. */
-const taskOperations = (task: Task): unknown[] => {
-  if (task.type !== 'update') return [];
-  const data = task.data;
-  if (typeof data !== 'object' || data === null) return [];
-  const ops = (data as { operations?: unknown }).operations;
-  if (Array.isArray(ops)) return ops;
-  return ops === undefined ? [] : [ops];
+/** Ids of the tasks queued now; the ITF exported next holds their edits. */
+export const queuedTaskIds = async (
+  remote: JSONAPISource | undefined
+): Promise<string[]> => {
+  const queue = remote?.requestQueue;
+  if (!queue) return [];
+  // Before the persisted queue is reified it can report no tasks.
+  await queue.reified;
+  return queue.entries
+    .map(queuedTaskId)
+    .filter((id): id is string => id !== undefined);
 };
 
 /**
- * True when the ITF already sends what this queued update would: every
- * operation writes a record the export included. A delete is never carried
- * (the ITF holds records, not removals), nor is a query.
- */
-export const isTaskCarriedByItf = (
-  task: Task,
-  carried: ReadonlySet<string>
-): boolean => {
-  const ops = taskOperations(task);
-  return (
-    ops.length > 0 &&
-    ops.every((op) => {
-      if (typeof op !== 'object' || op === null) return false;
-      const { op: kind, record } = op as { op?: unknown; record?: unknown };
-      return (
-        kind !== 'removeRecord' &&
-        isRecordIdentity(record) &&
-        carried.has(recordKey(record))
-      );
-    })
-  );
-};
-
-/**
- * Removes the queued edits an ITF carries, keeping every other task in order
- * for the caller to replay. Edits the ITF does not carry (a team rename, a
- * delete, a project not marked for offline) would otherwise be lost.
+ * TT-7913 (R3): once the server confirms an ITF, the queued edits it was
+ * built from were sent, so they leave the queue instead of replaying.
+ * `taskIds` names them; without it the whole queue was sent and is cleared.
+ * Edits queued after the export (not in `taskIds`) stay, in order, for the
+ * caller to replay.
  * Never sends anything itself and never throws: a failure is reported and the
  * queue then replays on top of the ITF, which the import tolerates.
  */
-export const dropQueuedEditsCarriedByItf = async (
+export const clearQueuedEditsSentByItf = async (
   remote: JSONAPISource | undefined,
-  records: readonly RecordIdentity[]
+  taskIds?: readonly string[]
 ) => {
   const queue = remote?.requestQueue;
   if (!queue) return;
   const autoProcess = queue.autoProcess;
   try {
-    // Before the persisted queue is reified it can report no tasks.
     await queue.reified;
-    const carried = itfRecordKeys(records);
-    const keep = queue.entries.filter((t) => !isTaskCarriedByItf(t, carried));
+    const sent = taskIds ? new Set(taskIds) : undefined;
+    const keep = sent
+      ? queue.entries.filter((t) => {
+          const id = queuedTaskId(t);
+          return id === undefined || !sent.has(id);
+        })
+      : [];
     if (keep.length === queue.length) return;
     // TaskQueue cannot remove a task from the middle; rebuild it. With
     // autoProcess off nothing is sent while the kept tasks go back in.

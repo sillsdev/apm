@@ -45,8 +45,8 @@ jest.mock('../utils/useDataChanges', () => ({
 jest.mock('../crud/orbitReset', () => ({
   orbitReset: jest.fn(async () => undefined),
 }));
-jest.mock('../store/importexport/itfSyncExport', () => ({
-  exportItfSync: jest.fn(),
+jest.mock('../store/importexport/reconnectItf', () => ({
+  exportReconnectItf: jest.fn(),
 }));
 jest.mock('../store/importexport/uploadItfSync', () => ({
   uploadItfSync: jest.fn(async () => '[{"type":"passage"}]'),
@@ -84,7 +84,16 @@ const mockGlobals: Record<string, unknown> = {
   coordinator: {
     sourceNames: ['remote', 'memory', 'backup'],
     getSource: (name: string) =>
-      name === 'remote' ? { requestQueue: { autoProcess: true } } : {},
+      name === 'remote'
+        ? {
+            requestQueue: {
+              autoProcess: true,
+              reified: Promise.resolve(),
+              entries: [],
+              length: 0,
+            },
+          }
+        : {},
   },
 };
 jest.mock('./useGlobal', () => ({

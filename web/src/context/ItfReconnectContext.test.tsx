@@ -51,8 +51,8 @@ jest.mock('../crud/orbitReset', () => ({
   orbitReset: jest.fn(async () => undefined),
 }));
 const mockExport = jest.fn();
-jest.mock('../store/importexport/itfSyncExport', () => ({
-  exportItfSync: () => mockExport(),
+jest.mock('../store/importexport/reconnectItf', () => ({
+  exportReconnectItf: () => mockExport(),
 }));
 const mockUpload = jest.fn();
 jest.mock('../store/importexport/uploadItfSync', () => ({

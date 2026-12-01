@@ -3,8 +3,9 @@ import { isElectron } from '../../api-variable';
 import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
 import { clearNeedItfSync, needItfSync, shouldRunItfSync } from './needItfSync';
 import {
-  dropQueuedEditsCarriedByItf,
+  clearQueuedEditsSentByItf,
   holdRemoteQueue,
+  queuedTaskIds,
   releaseRemoteQueueOnReconnect,
 } from './itfQueue';
 
@@ -33,7 +34,10 @@ export interface ItfReconnectRunner {
   /** False while something else owns import/export (e.g. the startup sync). */
   canStart: () => boolean;
   getRemote: () => JSONAPISource | undefined;
-  exportItf: () => Promise<ItfSyncFile | undefined>;
+  /** exportReconnectItf: the ITF holding the queued edits of `remote`. */
+  exportItf: (
+    remote: JSONAPISource | undefined
+  ) => Promise<ItfSyncFile | undefined>;
   /** Resolves with the import's change report, when it sent one. */
   uploadItf: (
     file: ItfSyncFile,
@@ -162,10 +166,16 @@ const runOnce = async (current: ItfReconnectRunner) => {
       return;
     }
     setStatus('exporting');
-    const file = await unlessCancelled(current.exportItf(), controller.signal);
+    // The queue is held, so these are what the export sees. A snapshot export
+    // (no taskIds) carries them all; an edit queued later is not in it.
+    const queued = await queuedTaskIds(remote);
+    const file = await unlessCancelled(
+      current.exportItf(remote),
+      controller.signal
+    );
     if (!file) {
       // exportItf cleared the flag: nothing changed offline, so replay as
-      // before (the queue holds only edits the ITF would not carry).
+      // before.
       setStatus('idle');
       await replayInstead();
       return;
@@ -181,8 +191,9 @@ const runOnce = async (current: ItfReconnectRunner) => {
       }),
       controller.signal
     );
-    // Confirmed sent: drop what it carried, keep and replay the rest.
-    await dropQueuedEditsCarriedByItf(remote, file.records);
+    // TT-7913 (R3): confirmed, so the queued edits it was built from were
+    // sent; only edits queued after the export are left to replay.
+    await clearQueuedEditsSentByItf(remote, file.taskIds ?? queued);
     const { settleImport } = current;
     if (settleImport)
       await settleAfter(current, () => settleImport(file, report || undefined));
