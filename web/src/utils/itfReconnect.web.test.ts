@@ -65,6 +65,7 @@ const itfFile = (): ItfSyncFile => ({
   fileName: 'sync.itf',
   records: [{ type: 'comment', id: 'c1' }],
   uploadPendingKeys: ['take-key'],
+  taskIds: ['t-1', 't-2'],
 });
 
 const deferred = <T>() => {
@@ -172,7 +173,7 @@ describe('web catch-up on reconnect (TT-7913)', () => {
     expect(queue.entries).toEqual([]);
   });
 
-  it('removes only the tasks the ITF names and keeps an edit queued during the upload', async () => {
+  it('removes only the tasks the ITF carried and keeps an edit queued during the upload', async () => {
     const upload = deferred<string>();
     makeRunner([], {
       exportItf: jest.fn(async () => ({ ...itfFile(), taskIds: ['t-1'] })),

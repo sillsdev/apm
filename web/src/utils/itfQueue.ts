@@ -77,44 +77,28 @@ export const queuedTaskId = (task: Task): string | undefined => {
   return typeof id === 'string' && id !== '' ? id : undefined;
 };
 
-/** Ids of the tasks queued now; the ITF exported next holds their edits. */
-export const queuedTaskIds = async (
-  remote: JSONAPISource | undefined
-): Promise<string[]> => {
-  const queue = remote?.requestQueue;
-  if (!queue) return [];
-  // Before the persisted queue is reified it can report no tasks.
-  await queue.reified;
-  return queue.entries
-    .map(queuedTaskId)
-    .filter((id): id is string => id !== undefined);
-};
-
 /**
- * TT-7913 (R3): once the server confirms an ITF, the queued edits it was
- * built from were sent, so they leave the queue instead of replaying.
- * `taskIds` names them; without it the whole queue was sent and is cleared.
- * Edits queued after the export (not in `taskIds`) stay, in order, for the
- * caller to replay.
+ * TT-7913 (R3): once the server confirms a queue-built ITF, the queued tasks
+ * it carried (`taskIds`) were sent, so they leave the queue instead of
+ * replaying. Tasks it could not carry, and edits queued after it was built,
+ * stay in order for the caller to replay.
  * Never sends anything itself and never throws: a failure is reported and the
  * queue then replays on top of the ITF, which the import tolerates.
  */
 export const clearQueuedEditsSentByItf = async (
   remote: JSONAPISource | undefined,
-  taskIds?: readonly string[]
+  taskIds: readonly string[]
 ) => {
   const queue = remote?.requestQueue;
   if (!queue) return;
   const autoProcess = queue.autoProcess;
   try {
     await queue.reified;
-    const sent = taskIds ? new Set(taskIds) : undefined;
-    const keep = sent
-      ? queue.entries.filter((t) => {
-          const id = queuedTaskId(t);
-          return id === undefined || !sent.has(id);
-        })
-      : [];
+    const sent = new Set(taskIds);
+    const keep = queue.entries.filter((t) => {
+      const id = queuedTaskId(t);
+      return id === undefined || !sent.has(id);
+    });
     if (keep.length === queue.length) return;
     // TaskQueue cannot remove a task from the middle; rebuild it. With
     // autoProcess off nothing is sent while the kept tasks go back in.

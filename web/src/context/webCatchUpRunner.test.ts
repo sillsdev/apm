@@ -1,7 +1,8 @@
 /**
- * TT-7913: the web runner builds the catch-up ITF from the last data-changes
- * time (not the first load), and settles each take under the server id its
- * pulled row carries.
+ * TT-7913: the web runner builds the queue ITF with the data-changes time
+ * read when the run starts as its source date, counts the local-only takes it
+ * carries towards N, and settles each take under the server id its pulled
+ * row carries.
  */
 jest.mock('../../api-variable', () => ({ isElectron: false }));
 const mockExport = jest.fn();
@@ -9,10 +10,14 @@ jest.mock('../store/importexport/reconnectItf', () => ({
   exportReconnectItf: (...args: unknown[]) => mockExport(...args),
 }));
 const mockSettle = jest.fn(async (..._args: unknown[]) => undefined);
-const mockCount = jest.fn(async (..._args: unknown[]) => 0);
 jest.mock('../store/upload/uploadPendingBlobs', () => ({
   settleUploadPendingFromItf: (...args: unknown[]) => mockSettle(...args),
-  uploadPendingBlobCountForProjects: (...args: unknown[]) => mockCount(...args),
+}));
+/** Blobs on this device, by key. */
+const mockBlobs = new Set(['take-1', 'take-2']);
+jest.mock('../utils/localMediaBlobStore', () => ({
+  getLocalMediaBlob: async (key: string) =>
+    mockBlobs.has(key) ? { key } : undefined,
 }));
 jest.mock('../utils/logErrorService', () => ({
   __esModule: true,
@@ -23,8 +28,10 @@ jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
 
 import type JSONAPISource from '@orbit/jsonapi';
 import { LocalKey, localUserKey } from '../utils/localUserKey';
+import { CATCH_UP_THRESHOLD } from '../utils/catchUpThreshold';
 import {
   lastDataChangesTime,
+  localTakeCount,
   serverMediafileId,
   webCatchUpRunnerParts,
 } from './webCatchUpRunner';
@@ -33,14 +40,36 @@ const records: Record<string, unknown[]> = {
   project: [{ type: 'project', id: 'proj1' }],
   mediafile: [
     { type: 'mediafile', id: 'pulled', attributes: { offlineId: 'take-key' } },
+    // Local-only takes; take-3's audio is not on this device.
+    {
+      type: 'mediafile',
+      id: 'take-1',
+      attributes: { audioUrl: 'local-media:take-1' },
+    },
+    {
+      type: 'mediafile',
+      id: 'take-2',
+      attributes: { audioUrl: 'local-media:take-2' },
+    },
+    {
+      type: 'mediafile',
+      id: 'take-3',
+      attributes: { audioUrl: 'local-media:take-3' },
+    },
   ],
 };
+const byId = (type: string, id: string) =>
+  (records[type] ?? []).find((r) => (r as { id: string }).id === id);
 const memory = {
   keyMap: {
     idToKey: (_t: string, _k: string, id: string) =>
       id === 'pulled' ? '77' : undefined,
   },
-  cache: { getRecordsSync: (type: string) => records[type] ?? [] },
+  cache: {
+    getRecordsSync: (type: string) => records[type] ?? [],
+    getRecordSync: ({ type, id }: { type: string; id: string }) =>
+      byId(type, id),
+  },
 };
 const env = () =>
   ({
@@ -52,9 +81,11 @@ const env = () =>
     Parameters<typeof webCatchUpRunnerParts>[0]['env']
   >;
 
-const queueRemote = {
-  requestQueue: { reified: Promise.resolve(), length: 0, entries: [] },
-} as unknown as JSONAPISource;
+const remoteWith = (length: number) =>
+  ({
+    requestQueue: { reified: Promise.resolve(), length, entries: [] },
+  }) as unknown as JSONAPISource;
+const queueRemote = remoteWith(0);
 
 describe('web catch-up runner (TT-7913)', () => {
   beforeEach(() => {
@@ -71,12 +102,10 @@ describe('web catch-up runner (TT-7913)', () => {
       localUserKey(LocalKey.time),
       '2026-11-01T10:00:00.000Z'
     );
-    expect(lastDataChangesTime()?.toUTC().toISO()).toBe(
-      '2026-11-01T10:00:00.000Z'
-    );
+    expect(lastDataChangesTime()).toBe('2026-11-01T10:00:00.000Z');
   });
 
-  it('exports since the data-changes time read when the run started', async () => {
+  it('builds the ITF from the data-changes time read when the run started', async () => {
     localStorage.setItem(
       localUserKey(LocalKey.time),
       '2026-11-01T10:00:00.000Z'
@@ -90,15 +119,21 @@ describe('web catch-up runner (TT-7913)', () => {
     );
     await parts.exportItf(queueRemote);
     const [args] = mockExport.mock.calls[0];
-    expect(args.since.toUTC().toISO()).toBe('2026-11-01T10:00:00.000Z');
-    // The queue-built ITF (TT-7913 part 2) reads the remote's queue.
+    expect(args.sourceDate).toBe('2026-11-01T10:00:00.000Z');
+    // The queue-built ITF reads the remote's queue.
     expect(args.remote).toBe(queueRemote);
   });
 
-  it('counts Upload Pending takes for the projects in memory', async () => {
+  it('counts the local-only takes whose audio is here, as the ITF carries them', async () => {
+    expect(await localTakeCount(memory as never)).toBe(2);
+  });
+
+  it('is due when queued edits plus those takes reach N', async () => {
     const parts = webCatchUpRunnerParts({ env, showReport: jest.fn() });
-    await parts.checkDue(queueRemote);
-    expect(mockCount).toHaveBeenCalledWith(new Set(['proj1']));
+    expect(await parts.checkDue(remoteWith(CATCH_UP_THRESHOLD - 3))).toBe(
+      false
+    );
+    expect(await parts.checkDue(remoteWith(CATCH_UP_THRESHOLD - 2))).toBe(true);
   });
 
   it('maps a take key to its pulled server id', () => {

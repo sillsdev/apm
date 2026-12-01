@@ -5,7 +5,10 @@ import type bugsnagClient from '../../auth/bugsnagClient';
 import type { OfflineProject, Plan, VProject } from '../../model';
 import { ExportType } from './types';
 import { electronExport } from './electronExport';
-import { clearNeedItfSync } from '../../utils/needItfSync';
+import {
+  clearNeedItfSync,
+  clearNeedSnapshotItf,
+} from '../../utils/needItfSync';
 import logError, { Severity } from '../../utils/logErrorService';
 import { infoMsg } from '../../utils/infoMsg';
 
@@ -64,6 +67,7 @@ export async function exportItfSync({
     if (!fr || fr.changes <= 0) {
       // Nothing to send — don't keep retrying an empty export.
       clearNeedItfSync();
+      clearNeedSnapshotItf();
       return undefined;
     }
     if (!fr.buffer) throw new Error('ITFSYNC export returned no data');

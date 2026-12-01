@@ -1,9 +1,8 @@
 /**
  * TT-7911: when an ITF carrying queued offline edits is sent, those edits must
  * not also be replayed (no duplicates).
- * TT-7913 (R3): the server import applies every writable table, so once the
- * import is confirmed every queued edit the ITF was built from was sent and
- * leaves the queue; only edits queued after the export stay to replay.
+ * TT-7913 (R3): once a queue-built ITF is confirmed, the queued tasks it
+ * carried (its taskIds) were sent and leave the queue; the rest replay.
  */
 import type JSONAPISource from '@orbit/jsonapi';
 import type { Task } from '@orbit/core';
@@ -22,7 +21,6 @@ import {
   holdRemoteQueueUntilReconnect,
   isRemoteQueueHeld,
   queuedTaskId,
-  queuedTaskIds,
   releaseRemoteQueueOnReconnect,
 } from './itfQueue';
 
@@ -74,23 +72,11 @@ class FakeQueue {
 const remoteWith = (queue: FakeQueue) =>
   ({ requestQueue: queue }) as unknown as JSONAPISource;
 
-describe('queuedTaskIds (TT-7913)', () => {
-  it('lists the queued task ids in order', async () => {
-    const queue = new FakeQueue([editPassage, renameTeam]);
-    expect(await queuedTaskIds(remoteWith(queue))).toEqual([
-      't-passage',
-      't-org',
-    ]);
-  });
-
-  it('skips malformed persisted tasks, and is empty without a remote', async () => {
-    const queue = new FakeQueue([
-      { type: 'update' },
-      { type: 'update', data: { id: '' } },
-      editPassage,
-    ]);
-    expect(await queuedTaskIds(remoteWith(queue))).toEqual(['t-passage']);
-    expect(await queuedTaskIds(undefined)).toEqual([]);
+describe('queuedTaskId (TT-7913)', () => {
+  it('reads the transform id, or nothing for a malformed persisted task', () => {
+    expect(queuedTaskId(editPassage)).toBe('t-passage');
+    expect(queuedTaskId({ type: 'update' })).toBeUndefined();
+    expect(queuedTaskId({ type: 'update', data: { id: '' } })).toBeUndefined();
     expect(queuedTaskId({ type: 'query', data: null })).toBeUndefined();
   });
 });
@@ -98,9 +84,9 @@ describe('queuedTaskIds (TT-7913)', () => {
 describe('clearQueuedEditsSentByItf (TT-7913)', () => {
   beforeEach(() => mockLogError.mockClear());
 
-  it('clears the whole queue when the ITF names no tasks', async () => {
-    const queue = new FakeQueue([editPassage, renameTeam, addSection]);
-    await clearQueuedEditsSentByItf(remoteWith(queue));
+  it('removes every task when the ITF carried them all', async () => {
+    const queue = new FakeQueue([editPassage, renameTeam]);
+    await clearQueuedEditsSentByItf(remoteWith(queue), ['t-passage', 't-org']);
     expect(queue.entries).toEqual([]);
     expect(queue.push).not.toHaveBeenCalled();
     // It never sends anything itself.
@@ -114,7 +100,7 @@ describe('clearQueuedEditsSentByItf (TT-7913)', () => {
       't-passage',
       't-section',
     ]);
-    // A team rename queued after the export is not in it: it replays.
+    // A task the ITF could not carry, or one queued after it was built, replays.
     expect(queue.entries).toEqual([renameTeam]);
   });
 
@@ -134,7 +120,7 @@ describe('clearQueuedEditsSentByItf (TT-7913)', () => {
 
   it('leaves an empty queue alone', async () => {
     const queue = new FakeQueue([]);
-    await clearQueuedEditsSentByItf(remoteWith(queue));
+    await clearQueuedEditsSentByItf(remoteWith(queue), ['t-passage']);
     expect(queue.clear).not.toHaveBeenCalled();
   });
 
@@ -151,13 +137,15 @@ describe('clearQueuedEditsSentByItf (TT-7913)', () => {
     const queue = new FakeQueue([editPassage, renameTeam]);
     queue.clear.mockRejectedValueOnce(new Error('settling'));
     await expect(
-      clearQueuedEditsSentByItf(remoteWith(queue))
+      clearQueuedEditsSentByItf(remoteWith(queue), ['t-passage'])
     ).resolves.toBeUndefined();
     expect(mockLogError).toHaveBeenCalled();
   });
 
   it('does nothing without a remote', async () => {
-    await expect(clearQueuedEditsSentByItf(undefined)).resolves.toBeUndefined();
+    await expect(
+      clearQueuedEditsSentByItf(undefined, ['t-passage'])
+    ).resolves.toBeUndefined();
   });
 });
 

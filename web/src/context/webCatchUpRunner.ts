@@ -1,16 +1,15 @@
 import type IndexedDBSource from '@orbit/indexeddb';
 import type Memory from '@orbit/memory';
 import type { RecordKeyMap } from '@orbit/records';
-import { DateTime } from 'luxon';
 import type bugsnagClient from '../auth/bugsnagClient';
 import type { OfflineProject, Plan, VProject } from '../model';
 import { hasChangeReport } from '../components/shouldStartItfSyncUpload';
 import { offlineIdOf } from '../crud/offlineIdCopy';
 import { exportReconnectItf } from '../store/importexport/reconnectItf';
-import {
-  settleUploadPendingFromItf,
-  uploadPendingBlobCountForProjects,
-} from '../store/upload/uploadPendingBlobs';
+import { settleUploadPendingFromItf } from '../store/upload/uploadPendingBlobs';
+import { isLocalOnlyMediafile } from '../crud/localOnlyMedia';
+import { getLocalMediaBlob } from '../utils/localMediaBlobStore';
+import { localMediaIdFromPath } from '../utils/localMediaPath';
 import type { ItfReconnectRunner } from '../utils/itfReconnect';
 import { LocalKey, localUserKey } from '../utils/localUserKey';
 import { createWebCatchUp } from '../utils/webCatchUp';
@@ -28,14 +27,30 @@ export interface WebCatchUpEnv {
 type MemoryLookup = Pick<Memory, 'cache'> & { keyMap?: RecordKeyMap };
 
 /**
- * The last successful data-changes time. A web ITF holds what changed after
- * it: each project's snapshotDate is the first load on web, far too early.
+ * The last successful data-changes time: the server reports a conflict for a
+ * row it changed after it (the ITF's source date).
  */
-export const lastDataChangesTime = (): DateTime | undefined => {
+export const lastDataChangesTime = (): string | undefined => {
   const iso = localStorage.getItem(localUserKey(LocalKey.time));
-  if (!iso) return undefined;
-  const time = DateTime.fromISO(iso);
-  return time.isValid ? time : undefined;
+  return iso && !Number.isNaN(Date.parse(iso)) ? iso : undefined;
+};
+
+/**
+ * Local-only takes the queue-built ITF carries: each local-only mediafile
+ * whose audio is on this device (buildQueueItf's addLocalTakes). They never
+ * enter the remote queue, so they count towards the backlog separately.
+ */
+export const localTakeCount = async (memory: MemoryLookup) => {
+  let count = 0;
+  for (const mf of memory.cache.getRecordsSync('mediafile')) {
+    if (!isLocalOnlyMediafile(memory, mf.id)) continue;
+    const audioUrl = (mf.attributes as { audioUrl?: unknown } | undefined)
+      ?.audioUrl;
+    const key =
+      typeof audioUrl === 'string' ? localMediaIdFromPath(audioUrl) : undefined;
+    if (key && (await getLocalMediaBlob(key))) count += 1;
+  }
+  return count;
 };
 
 /**
@@ -74,16 +89,9 @@ export function webCatchUpRunnerParts({
   env: () => WebCatchUpEnv;
   showReport: (report: string) => void;
 }): WebRunnerParts {
-  let since: DateTime | undefined;
+  let sourceDate: string | undefined;
   const catchUp = createWebCatchUp({
-    countUploadPending: () =>
-      uploadPendingBlobCountForProjects(
-        new Set(
-          env()
-            .memory.cache.getRecordsSync('project')
-            .map((p) => p.id)
-        )
-      ),
+    countLocalTakes: () => localTakeCount(env().memory),
     pull: () => env().pull(),
     settleUploadPending: (keys) => {
       const { memory } = env();
@@ -99,7 +107,7 @@ export function webCatchUpRunnerParts({
     checkDue: (remote) => {
       // Read now, before any await: a data-changes pass finishing during the
       // run moves the time past the offline edits.
-      since = lastDataChangesTime();
+      sourceDate = lastDataChangesTime();
       return catchUp.checkDue(remote);
     },
     settleImport: catchUp.settleImport,
@@ -111,7 +119,7 @@ export function webCatchUpRunnerParts({
         backup,
         getOfflineProject,
         errorReporter,
-        since,
+        sourceDate,
       });
     },
     // settleImport already pulled, before the takes were settled.

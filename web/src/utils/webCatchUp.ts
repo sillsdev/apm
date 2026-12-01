@@ -12,7 +12,8 @@ import logError, { Severity } from './logErrorService';
  * The queue itself is the runner's business, not these steps'.
  */
 export interface WebCatchUpDeps {
-  countUploadPending: () => Promise<number>;
+  /** Local-only takes the ITF would carry; they are not in the queue. */
+  countLocalTakes: () => Promise<number>;
   /** Data-changes pull (forceDataChanges). */
   pull: () => Promise<void>;
   /** Marks these Upload Pending blobs Cloud-backed (the import holds them). */
@@ -35,13 +36,13 @@ const step = async (work: () => Promise<void>) => {
 
 export function createWebCatchUp(deps: WebCatchUpDeps) {
   return {
-    /** Q7: queued edits plus Upload Pending takes ≥ N. */
+    /** Q7: queued edits plus the local-only takes the ITF carries ≥ N. */
     checkDue: async (remote: JSONAPISource | undefined) => {
       const queue = remote?.requestQueue;
       if (!queue) return false;
       // Before the persisted queue is reified it can report no tasks.
       await queue.reified;
-      const takes = await deps.countUploadPending();
+      const takes = await deps.countLocalTakes();
       return isCatchUpBacklog(queue.length + takes);
     },
 

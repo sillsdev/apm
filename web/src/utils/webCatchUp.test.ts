@@ -24,7 +24,7 @@ const remoteWith = (length: number) =>
 const setup = (overrides = {}) => {
   const steps: string[] = [];
   const deps = {
-    countUploadPending: jest.fn(async () => 0),
+    countLocalTakes: jest.fn(async () => 0),
     pull: jest.fn(async () => {
       steps.push('pull');
     }),
@@ -43,12 +43,12 @@ describe('web catch-up (TT-7913)', () => {
   beforeEach(() => mockLogError.mockClear());
 
   describe('checkDue (Q7)', () => {
-    it('counts queued edits plus Upload Pending takes against N', async () => {
+    it('counts queued edits plus local-only takes against N', async () => {
       const below = setup({
-        countUploadPending: jest.fn(async () => CATCH_UP_THRESHOLD - 4),
+        countLocalTakes: jest.fn(async () => CATCH_UP_THRESHOLD - 4),
       });
       const at = setup({
-        countUploadPending: jest.fn(async () => CATCH_UP_THRESHOLD - 3),
+        countLocalTakes: jest.fn(async () => CATCH_UP_THRESHOLD - 3),
       });
       expect(await below.catchUp.checkDue(remoteWith(3))).toBe(false);
       expect(await at.catchUp.checkDue(remoteWith(3))).toBe(true);
@@ -56,7 +56,7 @@ describe('web catch-up (TT-7913)', () => {
 
     it('is not due without a remote', async () => {
       const { catchUp } = setup({
-        countUploadPending: jest.fn(async () => CATCH_UP_THRESHOLD),
+        countLocalTakes: jest.fn(async () => CATCH_UP_THRESHOLD),
       });
       expect(await catchUp.checkDue(undefined)).toBe(false);
     });
