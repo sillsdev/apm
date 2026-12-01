@@ -1,10 +1,12 @@
 import JSONAPISource from '@orbit/jsonapi';
 import {
   clearNeedItfSync,
+  markItfImported,
   markNeedItfSync,
   markNeedItfSyncOnDisconnect,
+  markOfflineModeItf,
   needItfSync,
-  prepareRemoteQueueForStartup,
+  needSnapshotItf,
   shouldRunItfSync,
 } from './needItfSync';
 import { LocalKey } from './localUserKey';
@@ -79,7 +81,9 @@ describe('needItfSync', () => {
   });
 });
 
-describe('prepareRemoteQueueForStartup (TT-7905, TT-7911, TT-7913)', () => {
+describe('markItfImported (TT-7913)', () => {
+  beforeEach(() => localStorage.clear());
+
   const passageEdit = {
     type: 'update',
     data: {
@@ -120,42 +124,62 @@ describe('prepareRemoteQueueForStartup (TT-7905, TT-7911, TT-7913)', () => {
     };
   };
 
-  it('keeps every queued offline edit when no ITF is being sent', async () => {
+  it('a queue-built ITF removes the tasks it carried; the rest replay', async () => {
+    markNeedItfSync();
     const remote = makeRemote([passageEdit, teamRename]);
-    await prepareRemoteQueueForStartup(remote, undefined);
-    expect(remote.requestQueue.skip).not.toHaveBeenCalled();
-    expect(remote.requestQueue.clear).not.toHaveBeenCalled();
-    expect(remote.requestQueue.entries).toHaveLength(2);
-  });
-
-  // TT-7913 (R3): the server import applies every writable table.
-  it('clears the queue when the ITF names no tasks (snapshot export)', async () => {
-    const remote = makeRemote([passageEdit, teamRename]);
-    await prepareRemoteQueueForStartup(remote, {});
-    expect(remote.requestQueue.entries).toEqual([]);
-    // skip() drops only the first task; the rest would replay on top of the ITF.
-    expect(remote.requestQueue.skip).not.toHaveBeenCalled();
-  });
-
-  it('removes only the tasks the ITF names, so the rest replay', async () => {
-    const remote = makeRemote([passageEdit, teamRename]);
-    await prepareRemoteQueueForStartup(remote, { taskIds: ['t1'] });
+    await markItfImported(remote, { taskIds: ['t1'] });
     expect(remote.requestQueue.entries).toEqual([teamRename]);
+    // skip() drops only the first task; it is never the way to clear.
+    expect(remote.requestQueue.skip).not.toHaveBeenCalled();
+    expect(needItfSync()).toBe(false);
+  });
+
+  it('a queue-built ITF leaves a pending snapshot ITF due', async () => {
+    markOfflineModeItf();
+    const remote = makeRemote([passageEdit]);
+    await markItfImported(remote, { taskIds: ['t1'] });
+    expect(remote.requestQueue.entries).toEqual([]);
+    expect(needSnapshotItf()).toBe(true);
+    expect(needItfSync()).toBe(true);
+  });
+
+  it('a snapshot ITF clears the offline-mode flag and leaves the queue alone', async () => {
+    markOfflineModeItf();
+    const remote = makeRemote([passageEdit]);
+    await markItfImported(remote, {});
+    expect(remote.requestQueue.clear).not.toHaveBeenCalled();
+    expect(remote.requestQueue.entries).toEqual([passageEdit]);
+    expect(needSnapshotItf()).toBe(false);
+    expect(needItfSync()).toBe(false);
   });
 
   it('reports a failed clear instead of throwing', async () => {
     const remote = makeRemote([passageEdit, teamRename]);
     remote.requestQueue.clear.mockRejectedValueOnce(new Error('settling'));
     await expect(
-      prepareRemoteQueueForStartup(remote, {})
+      markItfImported(remote, { taskIds: ['t1'] })
     ).resolves.toBeUndefined();
     expect(mockLogError).toHaveBeenCalled();
   });
 
-  it('does nothing without a remote', async () => {
+  it('does nothing to a missing remote', async () => {
     await expect(
-      prepareRemoteQueueForStartup(undefined, {})
+      markItfImported(undefined, { taskIds: ['t1'] })
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('needSnapshotItf (TT-7913)', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('is set only by a manual switch to offline mode, and keeps an ITF due', () => {
+    markNeedItfSync();
+    expect(needSnapshotItf()).toBe(false);
+    markOfflineModeItf();
+    expect(needSnapshotItf()).toBe(true);
+    clearNeedItfSync();
+    // The lost-connection flag is gone, but the snapshot is still due.
+    expect(needItfSync()).toBe(true);
   });
 });
 

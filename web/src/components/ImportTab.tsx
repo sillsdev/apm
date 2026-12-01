@@ -69,6 +69,7 @@ import {
   useDataChanges,
   doSort,
   clearNeedItfSync,
+  clearNeedSnapshotItf,
 } from '../utils';
 import { Button, ActionRow } from '../control';
 import { useSelector } from 'react-redux';
@@ -1070,7 +1071,11 @@ export function ImportTab(props: IProps) {
       } else {
         if (importStatus.complete) {
           //import completed ok but might have message
-          if (syncFile) clearNeedItfSync();
+          // TT-7913: the startup sync is the snapshot ITF of offline mode.
+          if (syncFile) {
+            clearNeedItfSync();
+            clearNeedSnapshotItf();
+          }
           const chdata = getChangeData(importStatus.errMsg);
           setChangeData([...changeData].concat(chdata));
           const syncExtra = userVisibleImportErrMsg(importStatus.errMsg);

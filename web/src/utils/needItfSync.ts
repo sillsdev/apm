@@ -6,15 +6,36 @@ import {
   holdRemoteQueueUntilReconnect,
 } from './itfQueue';
 
+/**
+ * TT-7913: true after a manual switch to offline mode. That session has no
+ * remote queue, so its edits go in the snapshot ITF (exportItfSync). A
+ * session that only lost its connection queues its edits and sends the
+ * queue-built ITF instead. Cleared once a snapshot ITF is confirmed or finds
+ * nothing to send.
+ */
+export const needSnapshotItf = () =>
+  localStorage.getItem(LocalKey.needSnapshotItf) === 'true';
+
+export const clearNeedSnapshotItf = () => {
+  localStorage.removeItem(LocalKey.needSnapshotItf);
+};
+
 /** True when an online-linked user has been working offline and we should
  *  consider sending an ITF on the next online Electron start. */
 export const needItfSync = () =>
-  localStorage.getItem(LocalKey.needItfSync) === 'true';
+  localStorage.getItem(LocalKey.needItfSync) === 'true' || needSnapshotItf();
 
 export const markNeedItfSync = () => {
   localStorage.setItem(LocalKey.needItfSync, 'true');
 };
 
+/** A manual switch to (or back from) offline mode: the snapshot ITF is due. */
+export const markOfflineModeItf = () => {
+  markNeedItfSync();
+  localStorage.setItem(LocalKey.needSnapshotItf, 'true');
+};
+
+/** Clears the lost-connection flag; a pending snapshot ITF stays due. */
 export const clearNeedItfSync = () => {
   localStorage.removeItem(LocalKey.needItfSync);
 };
@@ -58,16 +79,17 @@ export const markNeedItfSyncOnDisconnect = ({
   if (needItfSync()) holdRemoteQueueUntilReconnect(remote);
 };
 
-/** Decide what happens to the persisted remote queue at an online start.
- *  - An ITF is about to be sent: the queued edits it holds leave the queue so
- *    they are not also replayed on top of the import (TT-7913, R3): the ones
- *    named by `taskIds`, or all of them when the export names none (the
- *    snapshot export carries everything changed offline).
- *  - Otherwise leave every task in place for `orbitReset` to replay. */
-export const prepareRemoteQueueForStartup = async (
+/**
+ * After the server confirms an ITF import. A queue-built ITF names the queued
+ * tasks it carries: they leave the queue (TT-7913, R3) and any it could not
+ * carry replay per item. A snapshot ITF names none: it sent the offline-mode
+ * edits, so that flag is cleared and the queue is left alone.
+ */
+export const markItfImported = async (
   remote: JSONAPISource | undefined,
-  itf: Pick<ItfSyncFile, 'taskIds'> | undefined
+  file: Pick<ItfSyncFile, 'taskIds'>
 ) => {
-  if (!itf) return;
-  await clearQueuedEditsSentByItf(remote, itf.taskIds);
+  if (file.taskIds) await clearQueuedEditsSentByItf(remote, file.taskIds);
+  else clearNeedSnapshotItf();
+  clearNeedItfSync();
 };

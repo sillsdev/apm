@@ -1,13 +1,8 @@
 import type JSONAPISource from '@orbit/jsonapi';
 import { isElectron } from '../../api-variable';
 import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
-import { clearNeedItfSync, needItfSync, shouldRunItfSync } from './needItfSync';
-import {
-  clearQueuedEditsSentByItf,
-  holdRemoteQueue,
-  queuedTaskIds,
-  releaseRemoteQueueOnReconnect,
-} from './itfQueue';
+import { markItfImported, needItfSync, shouldRunItfSync } from './needItfSync';
+import { holdRemoteQueue, releaseRemoteQueueOnReconnect } from './itfQueue';
 
 /**
  * TT-7911: an ITF built and sent when a running session gets its connection
@@ -166,9 +161,6 @@ const runOnce = async (current: ItfReconnectRunner) => {
       return;
     }
     setStatus('exporting');
-    // The queue is held, so these are what the export sees. A snapshot export
-    // (no taskIds) carries them all; an edit queued later is not in it.
-    const queued = await queuedTaskIds(remote);
     const file = await unlessCancelled(
       current.exportItf(remote),
       controller.signal
@@ -191,13 +183,12 @@ const runOnce = async (current: ItfReconnectRunner) => {
       }),
       controller.signal
     );
-    // TT-7913 (R3): confirmed, so the queued edits it was built from were
-    // sent; only edits queued after the export are left to replay.
-    await clearQueuedEditsSentByItf(remote, file.taskIds ?? queued);
+    // TT-7913 (R3): confirmed, so the queued tasks it carried were sent; the
+    // ones it could not carry and edits queued since replay below.
+    await markItfImported(remote, file);
     const { settleImport } = current;
     if (settleImport)
       await settleAfter(current, () => settleImport(file, report || undefined));
-    clearNeedItfSync();
     release();
     setStatus('sent');
     await settleAfter(current, async () => {
