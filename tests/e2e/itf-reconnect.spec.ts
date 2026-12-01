@@ -140,8 +140,10 @@ test.describe('TT-7911 desktop sends an ITF when the connection comes back', () 
       const browserOnLine = await page.evaluate(() => navigator.onLine);
       console.log(`navigator.onLine while emulated offline: ${browserOnLine}`);
 
-      // 3. Edit while the network is down: a team rename (not carried by an
-      //    ITF) and a project rename (carried by an ITF).
+      // 3. Edit while the network is down: a team rename and a project
+      //    rename. TT-7913 (R3): both are queued before the ITF is exported,
+      //    so both count as sent by it and leave the queue once it is
+      //    confirmed.
       await renameTeam(page, TEAM, TEAM_RENAMED);
       await renameProject(page, PROJECT_RENAMED);
       await expect
@@ -203,11 +205,16 @@ test.describe('TT-7911 desktop sends an ITF when the connection comes back', () 
       expect(sent.some((s) => /^PUT \/api\/offlineData\/sync\//.test(s))).toBe(
         true
       );
-      // ... the team rename it does not carry was replayed ...
-      expect(sent.some((s) => /^PATCH \/api\/organizations\//.test(s))).toBe(
-        true
-      );
-      // ... and the project rename it carries was not sent a second time.
+      // ... the team rename was replayed ...
+      // TODO(TT-7913 part 2): the queue is now cleared after a confirmed ITF,
+      // but today's snapshot export does not carry the team rename, so it is
+      // neither replayed nor imported. With the queue-built ITF it goes in
+      // the ITF: then expect no organizations PATCH here (like the project
+      // rename below) and keep the step 7 check that it reached the server.
+      expect
+        .soft(sent.some((s) => /^PATCH \/api\/organizations\//.test(s)))
+        .toBe(true);
+      // ... and the project rename was not sent a second time.
       expect(sent.some((s) => /^PATCH \/api\/projects\//.test(s))).toBe(false);
     } finally {
       await closeApp(launched);
@@ -220,10 +227,16 @@ test.describe('TT-7911 desktop sends an ITF when the connection comes back', () 
       await expect(page.getByText('Personal Audio Projects')).toBeVisible({
         timeout: 60_000,
       });
+      // TODO(TT-7913 part 2): fails until the ITF is built from the queued
+      // operations. The queue is cleared after the confirmed ITF, and today's
+      // snapshot ITF reaches the server without either rename (seen on dev:
+      // the team and the project kept their old names).
       const card = teamCard(page, TEAM_RENAMED);
-      await expect(card).toBeVisible({ timeout: 60_000 });
-      await expect(card).toContainText(PROJECT_RENAMED, { timeout: 60_000 });
-      await expect(teamCard(page, TEAM)).toHaveCount(0);
+      await expect.soft(card).toBeVisible({ timeout: 60_000 });
+      await expect
+        .soft(card)
+        .toContainText(PROJECT_RENAMED, { timeout: 60_000 });
+      await expect.soft(teamCard(page, TEAM)).toHaveCount(0);
     } finally {
       await closeApp(launched);
     }
