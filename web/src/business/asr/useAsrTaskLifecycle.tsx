@@ -18,7 +18,6 @@ import {
   NamedRegions,
   updateSegments,
 } from '../../utils/namedSegments';
-import { ignoreVs } from '../../utils/ignoreVs';
 import { infoMsg, logError, Severity } from '../../utils';
 import { axiosGet, axiosPost } from '../../utils/axios';
 import { IMainStrings, ITranscriberStrings, MediaFileD } from '../../model';
@@ -43,6 +42,13 @@ import {
 import { IAsrState } from './asrState';
 import { asrMethodDefaultValue, asrRequestMethod } from './asrMethod';
 import { cachedAsrMethods } from './asrLanguages';
+import {
+  AsrRunRecord,
+  asrRunChanged,
+  storedAsrRun,
+  transcriptionComplete,
+  withAsrRun,
+} from './asrRunRecord';
 
 const TIMER_DELAY_MS = 5000;
 
@@ -77,6 +83,17 @@ function loadVerseTimings(mediaRec: MediaFileD | undefined): AeroVerseTiming[] {
 }
 
 /**
+ * One finished ASR run's text. `changed` is set when the run asked for other
+ * settings (e.g. another model) than the run that made the recording's
+ * transcription: the user is then asked Replace or Insert. Otherwise a run
+ * only fills in verses the pane has no words for (TT-7856).
+ */
+export interface AsrResult {
+  full: string;
+  changed: boolean;
+}
+
+/**
  * Submit, poll, apply clips, and clean up an Aero transcription task.
  * Presentation stays in AsrProgress.
  */
@@ -85,8 +102,8 @@ export function useAsrTaskLifecycle({
   phonetic,
   asrState,
   force,
-  contentVerses,
-  setTranscription,
+  onAsrResult,
+  getCurrentText,
   forceRefresh,
   onClose,
 }: {
@@ -94,8 +111,9 @@ export function useAsrTaskLifecycle({
   phonetic: boolean;
   asrState?: IAsrState;
   force?: boolean;
-  contentVerses?: string[];
-  setTranscription: (transcription: string) => void;
+  onAsrResult: (result: AsrResult) => void;
+  /** The editor's text; the saved transcription is used without it. */
+  getCurrentText?: () => string;
   forceRefresh?: () => void;
   onClose: () => void;
 }) {
@@ -124,6 +142,10 @@ export function useAsrTaskLifecycle({
   const cleanupErrorShownRef = React.useRef(false);
   const taskTimer = React.useRef<NodeJS.Timeout | undefined>(undefined);
   const checkingRef = React.useRef(false);
+  /** What this run asks for; saved on the recording when it succeeds. */
+  const asrRunRef = React.useRef<AsrRunRecord | undefined>(undefined);
+  /** This run's settings differ from those that made the transcription. */
+  const changedRef = React.useRef(false);
 
   const remote = coordinator?.getSource('remote') as JSONAPISource | undefined;
   const backup = coordinator?.getSource('backup') as
@@ -168,21 +190,35 @@ export function useAsrTaskLifecycle({
     console.log(logMessage ?? (typeof message === 'string' ? message : ''));
   };
 
-  const clearTrTasks = async () => {
+  /** Clear the stored task; after a successful run, also record its settings. */
+  const clearTrTasks = async (succeeded?: AsrRunRecord) => {
     const mediaRec = findRecord(memory, 'mediafile', mediaId) as
       MediaFileD | undefined;
     if (!mediaRec) throw new Error('Mediafile not found');
-    const segments = updateSegments(
+    const cleared = updateSegments(
       NamedRegions.TRTask,
       mediaRec.attributes?.segments ?? '[]',
       ''
     );
+    const segments = succeeded ? withAsrRun(cleared, succeeded) : cleared;
     await projectSegmentSave({ media: mediaRec, segments });
   };
 
-  const finishRun = async () => {
-    await clearTrTasks();
+  const finishRun = async (succeeded?: AsrRunRecord) => {
+    await clearTrTasks(succeeded);
     setTaskId('');
+  };
+
+  /** The settings this run uses: the chosen ones, or the saved defaults. */
+  const resolveRun = async (): Promise<AsrRunRecord> => {
+    const asr = asrState ?? (await getAsrSettings());
+    const iso = asr?.asrIso ?? 'eng';
+    return {
+      iso,
+      method: asrRequestMethod(asr?.asrMethod, phonetic, cachedAsrMethods(iso)),
+      phonetic,
+      romanize: asr?.selectRoman ?? false,
+    };
   };
 
   const reportCleanupFailure = (err: unknown) => {
@@ -225,17 +261,11 @@ export function useAsrTaskLifecycle({
     if (clip?.state !== 'SUCCESS') return;
     const key = clip.clip || 'clip';
     if (appliedKeysRef.current.has(key)) return;
-    // Forced replace overwrites the whole transcription; skipping completed
-    // verses would drop them (partial) or empty the result (fully transcribed).
-    const text = clipTranscription(
-      clip,
-      phonetic,
-      verseTimingsRef.current,
-      force ? undefined : contentVerses
-    );
-    if (!text) return;
+    // The caller picks Replace or Insert at apply time (TT-7856).
+    const full = clipTranscription(clip, phonetic, verseTimingsRef.current);
+    if (!full) return;
     appliedKeysRef.current.add(key);
-    setTranscription(text);
+    onAsrResult({ full, changed: changedRef.current });
   };
 
   const closing = () => {
@@ -283,7 +313,7 @@ export function useAsrTaskLifecycle({
         );
         if (!hasText) status(t.noAsrTranscription);
         try {
-          await finishRun();
+          await finishRun(hasText ? asrRunRef.current : undefined);
         } catch (err) {
           reportCleanupFailure(err);
           setWorking(true);
@@ -317,14 +347,9 @@ export function useAsrTaskLifecycle({
     const remId =
       remoteId('mediafile', mediaId, memory?.keyMap as RecordKeyMap) ?? mediaId;
     try {
-      const asr = asrState ?? (await getAsrSettings());
-      const iso = asr?.asrIso ?? 'eng';
-      const romanize = asr?.selectRoman ?? false;
-      const method = asrRequestMethod(
-        asr?.asrMethod,
-        phonetic,
-        cachedAsrMethods(iso)
-      );
+      const run = asrRunRef.current ?? (await resolveRun());
+      asrRunRef.current = run;
+      const { iso, romanize, method } = run;
       const phoneticParam = phonetic ? '?phonetic=true' : '';
       const methodPath = method ? `/${method}` : '';
       setRun({ startedAt: Date.now(), key: timingKey(method) });
@@ -401,18 +426,33 @@ export function useAsrTaskLifecycle({
     appliedKeysRef.current = new Set();
     cleanupErrorShownRef.current = false;
     const storedId = storedTaskId(mediaRec);
-    if (
-      !force &&
-      !storedId &&
-      ignoreVs((mediaRec?.attributes?.transcription ?? '').trim())
-    ) {
-      status(t.transcriptionExists);
-      closing();
-    } else if (storedId && !force) {
-      setTaskId(storedId);
-    } else {
-      void postTranscribe();
-    }
+    const start = async () => {
+      // A failed settings load leaves the run to postTranscribe to report.
+      const run = await resolveRun().catch(() => undefined);
+      asrRunRef.current = run;
+      const stored = storedAsrRun(mediaRec?.attributes?.segments);
+      changedRef.current = Boolean(
+        force || (run && asrRunChanged(stored, run))
+      );
+      if (storedId && !force) {
+        setTaskId(storedId);
+        return;
+      }
+      // Run again only to fill verses with no words, or with changed
+      // settings; otherwise the same run would just repeat (TT-7856).
+      // The editor's text: a verse just cleared may not be saved yet.
+      const complete = transcriptionComplete(
+        getCurrentText?.() ?? mediaRec?.attributes?.transcription ?? '',
+        verseTimingsRef.current.map((v) => v.verse)
+      );
+      if (!force && complete && !changedRef.current) {
+        status(t.transcriptionExists);
+        closing();
+        return;
+      }
+      await postTranscribe();
+    };
+    void start();
 
     return () => {
       if (taskTimer.current) {

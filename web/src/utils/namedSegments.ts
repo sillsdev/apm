@@ -12,6 +12,8 @@ export enum NamedRegions {
   ProjectResource = 'ProjRes',
   Verse = 'Verse',
   TRTask = 'TRTask',
+  /** The ASR settings of the last finished run on a recording (TT-7856). */
+  AsrRun = 'AsrRun',
 }
 export function updateSegments(
   name: string,
