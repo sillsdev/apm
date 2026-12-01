@@ -119,7 +119,7 @@ const EditContainer = styled(Box)<BoxProps>(({ theme }) => ({
     width: '100%',
     maxWidth: 'none',
   },
-  '& .MuiFormHelperText-root': { color: 'inherit' },
+  '& .MuiFormHelperText-root': { color: theme.palette.text.primary },
   // Space the comment field from the Record button below it
   '& #commentedit': { gap: theme.spacing(1) },
 }));
@@ -1146,7 +1146,7 @@ export const DiscussionCard = (props: IProps) => {
               </Box>
             )}
 
-            {/* A new discussion has no comments to show or collapse yet */}
+            {/* An unposted discussion draft has no comments to show or collapse yet; don't show a useless toggle */}
             {!onAddComplete && (
               <Box
                 sx={{

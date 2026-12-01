@@ -101,10 +101,6 @@ export function useLazyAudio({
         Promise.resolve(audioEle.play()).catch((err: unknown) => {
           setStatus(LazyAudioStatus.Idle);
           audioManager.release(handle);
-          // Note if we get a DOMException 'NotAllowedError' here on safari,
-          // it may be because safari requires a user interaction to start playback
-          // and we are not successfully holding on to the "unlock" from the user's click
-          // We don't fully support safari anyway
           reportError(err instanceof Error ? err : String(err));
         });
       },

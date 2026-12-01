@@ -224,6 +224,27 @@ describe('useLazyAudio', () => {
     expect(result.current.position).toBe(7);
   });
 
+  // Devin (PR #887): a clip's length is known before it loads, so its slider can
+  // be dragged before the first play. The seek lands on the empty element
+  // (browsers keep it as the default playback start position) and must not be
+  // rewound when playback starts.
+  it('a seek before the first play is where playback starts', () => {
+    const props = { mediaId: 'm1', clip: { start: 10, end: 20 } };
+    const { result, rerender } = renderPlayer(props);
+    expect(result.current.length).toBe(10);
+
+    act(() => result.current.seek(5));
+    expect(result.current.position).toBe(5);
+
+    act(() => result.current.play());
+    deliver(rerender, props);
+
+    const el = audios[0];
+    expect(el.play).toHaveBeenCalled();
+    expect(el.currentTime).toBe(15);
+    expect(result.current.position).toBe(5);
+  });
+
   it('a new media id drops the old element and starts over', () => {
     const { result, rerender } = renderPlaying({ mediaId: 'm1' });
     const old = audios[0];
