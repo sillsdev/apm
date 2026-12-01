@@ -1,17 +1,10 @@
-import {
-  Box,
-  Card,
-  Checkbox,
-  IconButton,
-  SxProps,
-  Typography,
-} from '@mui/material';
+import { Box, Checkbox, IconButton, SxProps, Typography } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import { IRow } from '../../../../context/PassageDetailContext';
 import { SectionResourceD } from '../../../../model';
 import { WrapTitle } from '../../../../control/WrapTitle';
-import { useMemo } from 'react';
 import { ResourceCardEditActions } from './ResourceCardEditActions';
+import { InternalizationResourceCard } from './InternalizationResourceCard';
 
 // This card is used for non-audio resources in the mobile list.
 // It covers markdown text, URI links, PDFs, images, and other file types
@@ -45,11 +38,6 @@ export function TextResourceCard({
   badge,
   sx = [],
 }: IProps) {
-  const statusColor = useMemo(
-    () => (row.done ? 'grey.400' : 'grey.700'),
-    [row.done]
-  );
-
   const handleDoneToggle = () => {
     if (onDone) {
       onDone(row.id, row.resource);
@@ -57,26 +45,7 @@ export function TextResourceCard({
   };
 
   return (
-    <Card
-      elevation={0}
-      sx={[
-        {
-          width: '100%',
-          minHeight: 'clamp(7.5rem, 16vw, 9rem)',
-          boxSizing: 'border-box',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          border: '2px solid',
-          borderColor: statusColor,
-          borderRadius: 2,
-          backgroundColor: 'background.paper',
-          px: 2,
-          py: 2,
-        },
-        ...[sx].flat(),
-      ]}
-    >
+    <InternalizationResourceCard done={row.done} sx={sx}>
       <Box
         sx={{
           flex: 1,
@@ -103,7 +72,6 @@ export function TextResourceCard({
                 variant: 'h6',
                 sx: {
                   lineHeight: 1.25,
-                  color: statusColor,
                   fontWeight: undefined,
                 },
               }}
@@ -124,10 +92,7 @@ export function TextResourceCard({
         </Box>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Typography
-            variant="h6"
-            sx={{ lineHeight: 1.25, color: statusColor }}
-          >
+          <Typography variant="h6" sx={{ lineHeight: 1.25 }}>
             {subtitle}
           </Typography>
           {badge && (
@@ -177,7 +142,7 @@ export function TextResourceCard({
           </Box>
         </Box>
       </Box>
-    </Card>
+    </InternalizationResourceCard>
   );
 }
 export default TextResourceCard;

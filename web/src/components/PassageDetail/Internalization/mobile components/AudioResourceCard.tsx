@@ -1,4 +1,4 @@
-import { Box, Card, Checkbox, SxProps, Typography } from '@mui/material';
+import { Box, Checkbox, SxProps, Typography } from '@mui/material';
 import { IRow } from '../../../../context/PassageDetailContext';
 import { SectionResourceD } from '../../../../model';
 import MinimalAudioPlayer from '../../../MinimalAudioPlayer';
@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import { WrapTitle } from '../../../../control/WrapTitle';
 import { resourceClip } from '../resourceClip';
 import { ResourceCardEditActions } from './ResourceCardEditActions';
+import { InternalizationResourceCard } from './InternalizationResourceCard';
 
 // This card is used for audio resources in the mobile list.
 // It is selected when the media content type starts with "audio/"
@@ -50,32 +51,8 @@ export function AudioResourceCard({
     }
   };
 
-  const statusColor = useMemo(
-    () => (row.done ? 'grey.400' : 'grey.700'),
-    [row.done]
-  );
-
   return (
-    <Card
-      elevation={0}
-      sx={[
-        {
-          width: '100%',
-          minHeight: 'clamp(7.5rem, 16vw, 9rem)',
-          boxSizing: 'border-box',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          border: '2px solid',
-          borderColor: statusColor,
-          borderRadius: 2,
-          backgroundColor: 'background.paper',
-          px: 2,
-          py: 1.5,
-        },
-        ...[sx].flat(),
-      ]}
-    >
+    <InternalizationResourceCard done={row.done} sx={sx}>
       <Box
         sx={{
           flex: 1,
@@ -101,7 +78,6 @@ export function AudioResourceCard({
                 variant: 'h6',
                 sx: {
                   lineHeight: 1.25,
-                  color: statusColor,
                   fontWeight: undefined,
                 },
               }}
@@ -123,10 +99,7 @@ export function AudioResourceCard({
           />
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Typography
-            variant="h6"
-            sx={{ lineHeight: 1.25, color: statusColor }}
-          >
+          <Typography variant="h6" sx={{ lineHeight: 1.25 }}>
             {subtitle}
           </Typography>
           {badge && (
@@ -158,7 +131,7 @@ export function AudioResourceCard({
           />
         </Box>
       </Box>
-    </Card>
+    </InternalizationResourceCard>
   );
 }
 

@@ -1,4 +1,5 @@
-import { Box, Card, SxProps, Typography } from '@mui/material';
+import { Box, SxProps, Typography } from '@mui/material';
+import { InternalizationResourceCard } from './InternalizationResourceCard';
 import { WrapTitle } from '../../../../control/WrapTitle';
 import { ReferenceTextActions } from '../ReferenceTextActions';
 import { ReferenceTextStatus } from '../ReferenceTextStatus';
@@ -29,26 +30,7 @@ export function ReferenceTextCard({
   const labels = useReferenceTextLabels(referenceText, rank);
 
   return (
-    <Card
-      elevation={0}
-      data-cy={`reference-text-${rank}`}
-      sx={[
-        {
-          width: '100%',
-          boxSizing: 'border-box',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 0.5,
-          border: '2px solid',
-          borderColor: 'grey.700',
-          borderRadius: 2,
-          backgroundColor: 'background.paper',
-          px: 2,
-          py: 1.5,
-        },
-        ...[sx].flat(),
-      ]}
-    >
+    <InternalizationResourceCard data-cy={`reference-text-${rank}`} sx={sx}>
       <Box dir={referenceText.textDirection} sx={{ minWidth: 0 }}>
         <WrapTitle
           id={`reference-text-${rank}`}
@@ -72,7 +54,7 @@ export function ReferenceTextCard({
           onView={onView}
         />
       )}
-    </Card>
+    </InternalizationResourceCard>
   );
 }
 
