@@ -4,7 +4,7 @@
   "description": "A flexible audio-text orality solution",
   "main": "dist-electron/main.js",
   "scripts": {
-    "clean": "rimraf dist dist-electron release web/dist web/coverage",
+    "clean": "rimraf dist dist-electron release web/dist web/coverage web/coverage-cy",
     "stamp": "node env-config/writeDate.cjs",
     "logoassets": "node env-config/genLogoAssets.cjs",
     "helloao": "node env-config/genHelloAoCatalog.cjs",

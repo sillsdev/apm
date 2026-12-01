@@ -3,6 +3,7 @@ import { devServer } from '@cypress/vite-dev-server';
 import { baseConfig } from './base.config';
 import tasks from '../support/tasks';
 import muteBrowserAudio from '../support/muteBrowserAudio';
+import coverage, { coverageEnabled } from '../support/coverage';
 import { plugin as cypressGrepPlugin } from '@cypress/grep/plugin';
 import viteConfig from '../../vite.config';
 import * as fs from 'fs';
@@ -179,6 +180,8 @@ const config = {
       tasks(on);
       // Recording specs play real audio; keep the run silent.
       muteBrowserAudio(on);
+      // Collect per-spec istanbul data and write coverage-cy/lcov.info.
+      coverage(on);
       // @cypress/grep's browser side is registered in support/commands.ts; this
       // is its plugin half, which implements `grepFilterSpecs`.
       //
@@ -192,11 +195,20 @@ const config = {
       cypressGrepPlugin(config);
       return config;
     },
-    devServer(devServerConfig: Cypress.DevServerConfig) {
+    async devServer(devServerConfig: Cypress.DevServerConfig) {
+      // Instrument app sources for coverage (see ../support/coverage.ts).
+      // Which files count is set in web/.nycrc (specs and mocks are excluded).
+      // vite-plugin-istanbul is ESM-only and this config loads as CommonJS,
+      // hence the dynamic import.
+      const plugins = [...testViteConfig.plugins];
+      if (coverageEnabled) {
+        const { default: istanbul } = await import('vite-plugin-istanbul');
+        plugins.push(istanbul({ cwd: path.resolve(__dirname, '../..') }));
+      }
       return devServer({
         ...devServerConfig,
         framework: 'react',
-        viteConfig: testViteConfig,
+        viteConfig: { ...testViteConfig, plugins },
       });
     },
   },
