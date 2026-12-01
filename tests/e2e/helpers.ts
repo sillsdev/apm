@@ -2,6 +2,7 @@ import {
   _electron as electron,
   ElectronApplication,
   Page,
+  Response,
 } from '@playwright/test';
 import path from 'path';
 import os from 'os';
@@ -340,4 +341,38 @@ async function expectPoll<T>(
   throw new Error(
     `expectPoll: condition not met within ${timeoutMs}ms (last value: ${JSON.stringify(last)})`
   );
+}
+
+/**
+ * TT-7913: what the server answered an ITF import with, for the test log.
+ * Only the status and, for the sync import, the change report's entries
+ * (table, and whether the row had changed online): the upload responses
+ * carry presigned URLs, and the report carries user records.
+ */
+export function logImportResponses(apiHost: string) {
+  return async (r: Response) => {
+    const url = r.url();
+    if (!url.startsWith(`${apiHost}/api/offlineData/`)) return;
+    const where = `${r.request().method()} ${url.slice(apiHost.length).split('?')[0]}`;
+    if (!/\/offlineData\/sync\//.test(url)) {
+      console.log(`server: ${r.status()} ${where}`);
+      return;
+    }
+    let summary = '';
+    try {
+      const body = (await r.json()) as { status?: number; message?: string };
+      const report: unknown = JSON.parse(body.message ?? '[]');
+      summary = Array.isArray(report)
+        ? `report: ${report.length} entr${report.length === 1 ? 'y' : 'ies'} ` +
+          JSON.stringify(
+            report.map((e: { type?: string; online?: unknown }) =>
+              e.online ? `${e.type} (changed online)` : e.type
+            )
+          )
+        : `message: ${String(body.message).slice(0, 300)}`;
+    } catch {
+      summary = '(no JSON body)';
+    }
+    console.log(`server: ${r.status()} ${where} ${summary}`);
+  };
 }
