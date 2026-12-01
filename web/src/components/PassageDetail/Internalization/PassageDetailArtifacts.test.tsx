@@ -84,14 +84,24 @@ jest.mock('../../../crud', () => ({
   useLocalizedArtifactCategory: () => (slug: string) => slug,
   // Not an admin: type badges must not depend on the role.
   useRole: () => ({ userIsAdmin: false }),
-  ArtifactTypeSlug: { SharedResource: 'sharedresource' },
+  ArtifactTypeSlug: { Resource: 'resource' },
 }));
 
 jest.mock('./useRowTypeLabel', () => ({
   useRowTypeLabel:
     () =>
-    ({ isGeneralResource }: { isGeneralResource: boolean }) =>
-      isGeneralResource ? 'General' : 'Linked',
+    ({
+      isGeneralResource,
+      artifactTypeSlug,
+    }: {
+      isGeneralResource: boolean;
+      artifactTypeSlug: string;
+    }) =>
+      isGeneralResource
+        ? 'General'
+        : artifactTypeSlug === 'airesource'
+          ? 'AI'
+          : 'Linked',
 }));
 
 const mockArtifactTypesResult = [
@@ -291,6 +301,24 @@ describe('PassageDetailArtifacts', () => {
     } as never);
     renderComponent();
     expect(screen.getByTestId('text-card')).toHaveTextContent('General');
+  });
+
+  it('shows the type badge on an AI-generated resource', () => {
+    mockUsePassageDetailContext.mockReturnValue({
+      ...mockUsePassageDetailContext(),
+      rowData: [
+        {
+          id: 'ai-1',
+          isResource: true,
+          passageId: '',
+          artifactTypeSlug: 'airesource',
+          isGeneralResource: false,
+          mediafile: { attributes: { contentType: 'text/markdown' } },
+        },
+      ],
+    } as never);
+    renderComponent();
+    expect(screen.getByTestId('text-card')).toHaveTextContent('AI');
   });
 
   // A playing card's audio player must survive updates to other rows.

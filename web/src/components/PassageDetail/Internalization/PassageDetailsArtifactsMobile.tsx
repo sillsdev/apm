@@ -170,10 +170,10 @@ export function PassageDetailArtifactsMobile() {
   );
   const rowTypeLabel = useRowTypeLabel();
   const localizedArtifactCategory = useLocalizedArtifactCategory();
-  // Resources that are linked (shared) or general carry a type badge.
+  // Every resource except a plain one carries a type badge. A general resource
+  // chunk has the plain `resource` type, so it is checked separately.
   const typeBadge = (row: IRow) =>
-    row.isGeneralResource ||
-    row.artifactTypeSlug === ArtifactTypeSlug.SharedResource
+    row.isGeneralResource || row.artifactTypeSlug !== ArtifactTypeSlug.Resource
       ? rowTypeLabel(row)
       : undefined;
   const [biblebrainClose, setBiblebrainClose] = useState(false);
