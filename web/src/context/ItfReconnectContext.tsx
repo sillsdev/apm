@@ -26,6 +26,7 @@ import {
   canCancelItf,
   cancelItfReconnect,
   dismissItfReconnect,
+  getItfReconnectProgress,
   getItfReconnectStatus,
   isItfRunning,
   runItfReconnect,
@@ -67,6 +68,10 @@ export function ItfReconnectProvider({
   const status = useSyncExternalStore(
     subscribeItfReconnect,
     getItfReconnectStatus
+  );
+  const progress = useSyncExternalStore(
+    subscribeItfReconnect,
+    getItfReconnectProgress
   );
   const [leaveWaiting, setLeaveWaiting] = useState(false);
   /** Change report of the last web catch-up, until the user closes it. */
@@ -217,6 +222,7 @@ export function ItfReconnectProvider({
       {status !== 'idle' && (
         <ItfReconnectStatus
           status={status}
+          progress={progress}
           onCancel={cancelItfReconnect}
           onRetry={handleRetry}
           onClose={dismissItfReconnect}

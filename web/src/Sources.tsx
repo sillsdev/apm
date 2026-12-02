@@ -30,6 +30,7 @@ import {
   skipRemoteQueue,
   needItfSync,
   needSnapshotItf,
+  clearNeedItfSync,
   shouldRunItfSync,
   recoverBackupSyncFail,
 } from './utils';
@@ -45,10 +46,12 @@ import {
   detachOrbitRemote,
   withCoordinatorLock,
 } from './utils/removeOrbitRemote';
-import { exportItfSync } from './store/importexport/itfSyncExport';
-import { queuedTaskCount } from './store/importexport/reconnectItf';
 import {
-  sendStartupQueueItf,
+  localTakeCount,
+  queuedTaskCount,
+} from './store/importexport/reconnectItf';
+import {
+  sendStartupItfs,
   startupItfSteps,
 } from './store/importexport/startupItf';
 import { restoreBackup } from './crud/restoreBackup';
@@ -416,9 +419,8 @@ const sourcesImpl = async (
 
   console.log('Coordinator will log warnings');
 
-  let syncBuffer: Buffer | undefined = undefined;
-  let syncFile = '';
   let syncReport: string | undefined;
+  let pullAfterItf = false;
   if (!offline && isElectron) {
     // Go Online clears authId so goRemote is usually true; that skips the
     // !goRemote restore path, while RestoreBackupOnMount is still racing.
@@ -430,30 +432,28 @@ const sourcesImpl = async (
     // offlineAvailable projects with dateUpdated > snapshotDate (including
     // ordinary online edits since the last data-changes poll).
     if (startupItfMayRun()) {
-      // TT-7913 (startupItfSteps): queued edits go first, in a queue-built
-      // ITF, and leave the queue only once the server confirms it; offline
-      // mode's edits go in the snapshot ITF that ImportTab sends next.
+      // TT-7913 (startupItfSteps, sendStartupItfs): a backlog of N or more
+      // queued edits goes in a queue-built ITF, and offline mode's edits in
+      // the snapshot ITF, as one run with one progress bar and Cancel. Each
+      // clears its flags and carried tasks only once the server confirms it.
+      // Below N the queue replays per item once this start is done.
       const steps = startupItfSteps({
         queued: await queuedTaskCount(remote),
+        takes: await localTakeCount(memory),
         snapshotDue: needSnapshotItf(),
       });
-      if (steps.queue)
-        syncReport = await sendStartupQueueItf({
-          remote,
-          memory,
-          token: tokenState.accessToken,
-          errorReporter,
-        });
-      if (steps.snapshot) {
-        const itf = await exportItfSync({
-          memory,
-          backup,
-          getOfflineProject,
-          errorReporter,
-        });
-        syncBuffer = itf?.buffer;
-        syncFile = itf?.fileName ?? '';
-      }
+      if (!steps.queue && !steps.snapshot) clearNeedItfSync();
+      const sent = await sendStartupItfs({
+        remote,
+        memory,
+        backup,
+        getOfflineProject,
+        token: tokenState.accessToken,
+        errorReporter,
+        steps,
+      });
+      syncReport = sent.report;
+      pullAfterItf = sent.sent;
     }
   }
   ensureOnline();
@@ -487,7 +487,12 @@ const sourcesImpl = async (
       );
       await orbitReset(remote, setOrbitRetries);
     }
-    if (Date.now() - new Date(user.attributes.dateUpdated).getTime() <= 60000) {
+    // TT-7913: the startup ITF's rows come down now, so a record made
+    // offline takes over its server copy before the user sees it.
+    if (
+      pullAfterItf ||
+      Date.now() - new Date(user.attributes.dateUpdated).getTime() <= 60000
+    ) {
       console.log(`Forcing data changes`);
       await forceDataChanges();
       console.log(`Forcing complete`);
@@ -522,7 +527,8 @@ const sourcesImpl = async (
     setUser('');
     throw new BootstrapCancelled();
   }
-  return { syncBuffer, syncFile, syncReport, goRemote };
+  // TT-7913: the startup ITFs go from here now; ImportTab shows the report.
+  return { syncBuffer: undefined, syncFile: '', syncReport, goRemote };
 };
 
 export const Sources = (

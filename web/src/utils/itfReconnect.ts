@@ -82,6 +82,16 @@ const setStatus = (next: ItfReconnectStatus) => {
 
 export const getItfReconnectStatus = () => status;
 
+/** TT-7913: 0–100 for a run that knows how far it is (the desktop startup
+ *  ITFs); undefined shows an indeterminate bar. */
+let progress: number | undefined;
+const setProgress = (next: number | undefined) => {
+  if (progress === next) return;
+  progress = next;
+  listeners.forEach((l) => l());
+};
+export const getItfReconnectProgress = () => progress;
+
 /** For useSyncExternalStore. */
 export const subscribeItfReconnect = (listener: () => void) => {
   listeners.add(listener);
@@ -105,7 +115,7 @@ class ItfCancelled extends Error {
 }
 
 /** Rejects as soon as the signal aborts, even if `work` keeps going. */
-const unlessCancelled = <T>(work: Promise<T>, signal: AbortSignal) =>
+export const unlessCancelled = <T>(work: Promise<T>, signal: AbortSignal) =>
   new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new ItfCancelled());
     if (signal.aborted) onAbort();
@@ -143,6 +153,7 @@ const isDue = async (
 };
 
 const runOnce = async (current: ItfReconnectRunner) => {
+  setProgress(undefined);
   const remote = current.getRemote();
   // Hold first, before any await, so no replay can start ahead of the export.
   const release = holdRemoteQueue(remote);
@@ -263,5 +274,53 @@ export const cancelItfReconnect = () => {
 
 /** Hides a finished run's result. */
 export const dismissItfReconnect = () => {
-  if (!isItfRunning(status)) setStatus('idle');
+  if (isItfRunning(status)) return;
+  setProgress(undefined);
+  setStatus('idle');
+};
+
+/** How a tracked run ended; 'idle' when it sent nothing. */
+export type ItfRunOutcome = 'idle' | 'sent' | 'cancelled' | 'failed';
+
+export interface TrackedItfRun {
+  /** Aborted by the Cancel button (cancelItfReconnect). */
+  signal: AbortSignal;
+  /** Shows where the run is: its stage and how far along (0–100). */
+  step: (stage: 'exporting' | 'uploading' | 'applying', at: number) => void;
+}
+
+/**
+ * TT-7913: a run outside the reconnect runner (the desktop startup ITFs,
+ * startupItf) shows in the same status panel, with the same Cancel, and the
+ * leave gate waits for it. `work` must settle with its outcome; a rejection
+ * shows as failed and is passed on.
+ */
+export const trackItfRun = async <T>(
+  work: (run: TrackedItfRun) => Promise<{ value: T; outcome: ItfRunOutcome }>
+): Promise<T> => {
+  const controller = new AbortController();
+  abort = controller;
+  let settled = () => undefined as void;
+  running = new Promise<void>((resolve) => {
+    settled = resolve;
+  });
+  try {
+    const { value, outcome } = await work({
+      signal: controller.signal,
+      step: (stage, at) => {
+        setProgress(at);
+        setStatus(stage);
+      },
+    });
+    if (outcome === 'idle') setProgress(undefined);
+    setStatus(outcome);
+    return value;
+  } catch (err: unknown) {
+    setStatus('failed');
+    throw err;
+  } finally {
+    abort = undefined;
+    running = undefined;
+    settled();
+  }
 };

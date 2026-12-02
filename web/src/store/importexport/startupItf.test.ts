@@ -1,7 +1,9 @@
 /**
- * TT-7913: a desktop online start after a lost connection sends the queue
- * ITF before the remote sends anything, and clears the tasks it carried only
- * once the server confirms the import. A failure keeps the queue and the flag.
+ * TT-7913: a desktop online start sends its ITFs before the remote sends
+ * anything: a queue-built ITF for a backlog of N or more queued edits, and
+ * the snapshot ITF of an offline-mode session. They run as one run of the
+ * reconnect status panel (one progress bar, one Cancel) and end in one
+ * report. What each import carried clears only once the server confirms it.
  */
 jest.mock('../../../api-variable', () => ({ isElectron: true }));
 const mockLogError = jest.fn();
@@ -15,14 +17,14 @@ jest.mock('../../auth/bugsnagClient', () => ({
   default: {},
 }));
 jest.mock('../../utils/infoMsg', () => ({ infoMsg: (e: Error) => e }));
-jest.mock('../../components/shouldStartItfSyncUpload', () => ({
-  hasChangeReport: (r: string) => r !== '[]',
-}));
 const mockBuild = jest.fn();
 jest.mock('./queueItf', () => ({
   buildQueueItf: (...args: unknown[]) => mockBuild(...args),
 }));
-jest.mock('./itfSyncExport', () => ({ exportItfSync: jest.fn() }));
+const mockSnapshot = jest.fn();
+jest.mock('./itfSyncExport', () => ({
+  exportItfSync: (...args: unknown[]) => mockSnapshot(...args),
+}));
 const mockUpload = jest.fn();
 jest.mock('./uploadItfSync', () => ({
   uploadItfSync: (...args: unknown[]) => mockUpload(...args),
@@ -31,9 +33,23 @@ jest.mock('./uploadItfSync', () => ({
 import type JSONAPISource from '@orbit/jsonapi';
 import type Memory from '@orbit/memory';
 import type { Task } from '@orbit/core';
+import { CATCH_UP_THRESHOLD } from '../../utils/catchUpThreshold';
 import { isRemoteQueueHeld } from '../../utils/itfQueue';
-import { markNeedItfSync, needItfSync } from '../../utils/needItfSync';
-import { sendStartupQueueItf, startupItfSteps } from './startupItf';
+import {
+  cancelItfReconnect,
+  dismissItfReconnect,
+  getItfReconnectProgress,
+  getItfReconnectStatus,
+  subscribeItfReconnect,
+  type ItfReconnectStatus,
+} from '../../utils/itfReconnect';
+import {
+  markNeedItfSync,
+  markOfflineModeItf,
+  needItfSync,
+  needSnapshotItf,
+} from '../../utils/needItfSync';
+import { sendStartupItfs, startupItfSteps } from './startupItf';
 
 const update = (id: string): Task => ({
   type: 'update',
@@ -62,68 +78,229 @@ class FakeQueue {
   });
 }
 
-const setup = () => {
-  const queue = new FakeQueue([update('t1'), update('t2')]);
-  const remote = { requestQueue: queue } as unknown as JSONAPISource;
-  const send = () =>
-    sendStartupQueueItf({
-      remote,
-      memory: {} as Memory,
-      token: 'token',
-      errorReporter: {} as never,
-    });
-  const ids = () => queue.entries.map((t) => (t.data as { id: string }).id);
-  return { queue, remote, send, ids };
+const deferred = <T>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
 };
 
-const itf = {
+const queueFile = {
   buffer: new Uint8Array([1]),
   fileName: 'apm_queue.itf',
   records: [],
   uploadPendingKeys: [],
   taskIds: ['t1'],
 };
+const snapshotFile = {
+  buffer: new Uint8Array([2]),
+  fileName: 'snapshot.itf',
+  records: [],
+};
+const queueReport = '[{"type":"organization","online":{}}]';
+const snapshotReport = '[{"type":"passage","online":{}}]';
 
-describe('sendStartupQueueItf (TT-7913)', () => {
+const setup = () => {
+  const queue = new FakeQueue([update('t1'), update('t2')]);
+  const remote = { requestQueue: queue } as unknown as JSONAPISource;
+  const send = (steps: { queue: boolean; snapshot: boolean }) =>
+    sendStartupItfs({
+      remote,
+      memory: {} as Memory,
+      backup: undefined,
+      getOfflineProject: jest.fn(),
+      token: 'token',
+      errorReporter: {} as never,
+      steps,
+    });
+  const ids = () => queue.entries.map((t) => (t.data as { id: string }).id);
+  return { queue, send, ids };
+};
+
+describe('startupItfSteps (TT-7913)', () => {
+  const N = CATCH_UP_THRESHOLD;
+
+  it('replays a lost connection below N per item, and sends no ITF', () => {
+    expect(
+      startupItfSteps({ queued: N - 2, takes: 1, snapshotDue: false })
+    ).toEqual({ queue: false, snapshot: false });
+  });
+
+  it('sends the queue ITF at N (queued tasks plus local takes)', () => {
+    expect(
+      startupItfSteps({ queued: N - 1, takes: 1, snapshotDue: false })
+    ).toEqual({ queue: true, snapshot: false });
+  });
+
+  it('always sends the snapshot for offline mode, which queues nothing', () => {
+    expect(startupItfSteps({ queued: 0, takes: 0, snapshotDue: true })).toEqual(
+      { queue: false, snapshot: true }
+    );
+  });
+
+  it('sends both when the connection dropped and offline mode followed', () => {
+    expect(startupItfSteps({ queued: N, takes: 0, snapshotDue: true })).toEqual(
+      { queue: true, snapshot: true }
+    );
+    // Below N the queue replays; the snapshot still goes.
+    expect(startupItfSteps({ queued: 1, takes: 0, snapshotDue: true })).toEqual(
+      { queue: false, snapshot: true }
+    );
+  });
+
+  it('takes an old flag with an empty queue as offline mode', () => {
+    expect(
+      startupItfSteps({ queued: 0, takes: 0, snapshotDue: false })
+    ).toEqual({ queue: false, snapshot: true });
+  });
+});
+
+describe('sendStartupItfs (TT-7913)', () => {
+  let statuses: ItfReconnectStatus[];
+  let progress: (number | undefined)[];
+  let unsubscribe: () => void;
+
   beforeEach(() => {
     jest.clearAllMocks();
     localStorage.clear();
-    markNeedItfSync();
+    statuses = [];
+    progress = [];
+    unsubscribe = subscribeItfReconnect(() => {
+      statuses.push(getItfReconnectStatus());
+      progress.push(getItfReconnectProgress());
+    });
+  });
+  afterEach(() => {
+    unsubscribe();
+    dismissItfReconnect();
   });
 
-  it('holds the queue while the ITF uploads, then clears only what it carried', async () => {
+  it('sends nothing for no steps', async () => {
+    const { send } = setup();
+    expect(await send({ queue: false, snapshot: false })).toEqual({
+      sent: false,
+    });
+    expect(statuses).toEqual([]);
+  });
+
+  it('holds the queue while the queue ITF uploads, then clears only what it carried', async () => {
+    markNeedItfSync();
     const { send, ids, queue } = setup();
     let heldDuringUpload = false;
-    mockBuild.mockResolvedValue(itf);
+    mockBuild.mockResolvedValue(queueFile);
     mockUpload.mockImplementation(async () => {
       heldDuringUpload = isRemoteQueueHeld();
       // Not cleared before the server answers.
       expect(ids()).toEqual(['t1', 't2']);
-      return '[{"type":"passage"}]';
+      return queueReport;
     });
 
-    expect(await send()).toBe('[{"type":"passage"}]');
+    expect(await send({ queue: true, snapshot: false })).toEqual({
+      sent: true,
+      report: queueReport,
+    });
     expect(heldDuringUpload).toBe(true);
     // t2 holds an operation the import can't apply: it replays per item.
     expect(ids()).toEqual(['t2']);
     expect(needItfSync()).toBe(false);
     expect(isRemoteQueueHeld()).toBe(false);
     expect(queue.autoProcess).toBe(true);
+    expect(getItfReconnectStatus()).toBe('sent');
   });
 
-  it('returns no report when the import lists no changes', async () => {
-    const { send } = setup();
-    mockBuild.mockResolvedValue(itf);
-    mockUpload.mockResolvedValue('[]');
-    expect(await send()).toBeUndefined();
-  });
-
-  it('keeps the whole queue and the flag when the import fails', async () => {
+  it('runs both as one bar, queue in the first half, and ends in one report', async () => {
+    markNeedItfSync();
+    markOfflineModeItf();
     const { send, ids } = setup();
-    mockBuild.mockResolvedValue(itf);
+    mockBuild.mockResolvedValue(queueFile);
+    mockSnapshot.mockResolvedValue(snapshotFile);
+    mockUpload
+      .mockImplementationOnce(async (args: { onApplying: () => void }) => {
+        args.onApplying();
+        return queueReport;
+      })
+      .mockImplementationOnce(async (args: { onApplying: () => void }) => {
+        args.onApplying();
+        return snapshotReport;
+      });
+
+    const result = await send({ queue: true, snapshot: true });
+
+    expect(mockUpload.mock.calls.map(([a]) => a.file.fileName)).toEqual([
+      'apm_queue.itf',
+      'snapshot.itf',
+    ]);
+    expect(JSON.parse(result.report ?? '[]')).toEqual([
+      { type: 'organization', online: {} },
+      { type: 'passage', online: {} },
+    ]);
+    // Export, upload, apply of each, on one bar: the queue ITF below half.
+    const shown = progress.filter(
+      (p, i): p is number => p !== undefined && p !== progress[i - 1]
+    );
+    expect(shown).toEqual([0, 5, 30, 50, 55, 80]);
+    expect(ids()).toEqual(['t2']);
+    expect(needSnapshotItf()).toBe(false);
+    expect(needItfSync()).toBe(false);
+  });
+
+  it('cancel of the queue ITF keeps the queue and the flags, and sends no snapshot', async () => {
+    markNeedItfSync();
+    markOfflineModeItf();
+    const { send, ids } = setup();
+    const upload = deferred<string>();
+    mockBuild.mockResolvedValue(queueFile);
+    mockUpload.mockImplementation(() => upload.promise);
+
+    const run = send({ queue: true, snapshot: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getItfReconnectStatus()).toBe('uploading');
+    cancelItfReconnect();
+    const result = await run;
+
+    expect(result).toEqual({ sent: false, report: undefined });
+    expect(getItfReconnectStatus()).toBe('cancelled');
+    expect(ids()).toEqual(['t1', 't2']);
+    expect(needItfSync()).toBe(true);
+    expect(needSnapshotItf()).toBe(true);
+    expect(mockSnapshot).not.toHaveBeenCalled();
+    expect(isRemoteQueueHeld()).toBe(false);
+  });
+
+  it('cancel of the snapshot keeps it due, after the queue ITF went', async () => {
+    markNeedItfSync();
+    markOfflineModeItf();
+    const { send, ids } = setup();
+    const snapshotUpload = deferred<string>();
+    mockBuild.mockResolvedValue(queueFile);
+    mockSnapshot.mockResolvedValue(snapshotFile);
+    mockUpload
+      .mockResolvedValueOnce(queueReport)
+      .mockImplementationOnce(() => snapshotUpload.promise);
+
+    const run = send({ queue: true, snapshot: true });
+    await new Promise((r) => setTimeout(r, 0));
+    cancelItfReconnect();
+    const result = await run;
+
+    expect(result).toEqual({ sent: true, report: queueReport });
+    expect(getItfReconnectStatus()).toBe('cancelled');
+    expect(ids()).toEqual(['t2']);
+    expect(needSnapshotItf()).toBe(true);
+  });
+
+  it('keeps the whole queue and the flag when the queue import fails', async () => {
+    markNeedItfSync();
+    const { send, ids } = setup();
+    mockBuild.mockResolvedValue(queueFile);
     mockUpload.mockRejectedValue(new Error('Network Error'));
 
-    expect(await send()).toBeUndefined();
+    expect(await send({ queue: true, snapshot: false })).toEqual({
+      sent: false,
+      report: undefined,
+    });
+    expect(getItfReconnectStatus()).toBe('failed');
     expect(ids()).toEqual(['t1', 't2']);
     expect(needItfSync()).toBe(true);
     expect(mockLogError).toHaveBeenCalled();
@@ -131,41 +308,16 @@ describe('sendStartupQueueItf (TT-7913)', () => {
   });
 
   it('sends nothing and clears the flag when the queue has nothing to import', async () => {
+    markNeedItfSync();
     const { send, ids } = setup();
     mockBuild.mockResolvedValue(undefined);
-    expect(await send()).toBeUndefined();
+    expect(await send({ queue: true, snapshot: false })).toEqual({
+      sent: false,
+      report: undefined,
+    });
     expect(mockUpload).not.toHaveBeenCalled();
     expect(ids()).toEqual(['t1', 't2']);
     expect(needItfSync()).toBe(false);
-  });
-});
-
-describe('startupItfSteps (TT-7913)', () => {
-  it('sends the queue ITF for a lost connection, and no snapshot', () => {
-    expect(startupItfSteps({ queued: 3, snapshotDue: false })).toEqual({
-      queue: true,
-      snapshot: false,
-    });
-  });
-
-  it('sends the snapshot for offline mode, which queues nothing', () => {
-    expect(startupItfSteps({ queued: 0, snapshotDue: true })).toEqual({
-      queue: false,
-      snapshot: true,
-    });
-  });
-
-  it('sends both when the connection dropped and then offline mode followed', () => {
-    expect(startupItfSteps({ queued: 2, snapshotDue: true })).toEqual({
-      queue: true,
-      snapshot: true,
-    });
-  });
-
-  it('takes an old flag with an empty queue as offline mode', () => {
-    expect(startupItfSteps({ queued: 0, snapshotDue: false })).toEqual({
-      queue: false,
-      snapshot: true,
-    });
+    expect(getItfReconnectStatus()).toBe('idle');
   });
 });
