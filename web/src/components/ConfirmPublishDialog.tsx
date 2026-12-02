@@ -1,6 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useGlobal } from '../context/useGlobal';
 import {
+  DialogMode,
+  ICardsStrings,
+  OrganizationD,
+  OrganizationBibleD,
+  BibleD,
   IAlertStrings,
   IMediaTabStrings,
   IPlanSheetStrings,
@@ -27,6 +32,7 @@ import DialogActions from '@mui/material/DialogActions';
 import { shallowEqual, useSelector } from 'react-redux';
 import {
   alertSelector,
+  cardsSelector,
   mediaTabSelector,
   passageTypeSelector,
   planSheetSelector,
@@ -35,11 +41,16 @@ import {
   sharedSelector,
 } from '../selector';
 import {
+  findRecord,
   PublishLevelEnum,
-  useBible,
+  related,
   useOrganizedBy,
   usePublishDestination,
 } from '../crud';
+import { useCommitTeamSettings } from '../crud/useCommitTeamSettings';
+import { useUserCanPublish } from '../utils';
+import TeamDialog, { ITeamDialog } from './Team/TeamDialog';
+import { useOrbitData } from '../hoc/useOrbitData';
 import ShowLink from '../control/ShowLink';
 import { PublishDestinationEnum } from '../crud';
 import { PassageTypeEnum } from '../model/passageType';
@@ -96,12 +107,30 @@ function ConfirmPublishDialog(props: IProps) {
   const p: IPublishToStrings = useSelector(publishToSelector, shallowEqual);
   const { getOrganizedBy } = useOrganizedBy();
   const [org] = useGlobal('organization');
-  const { getOrgBible } = useBible();
+  // Subscribe so saving the Bible from TeamDialog re-enables Akuo/OBT.
+  const orgBibles = useOrbitData<OrganizationBibleD[]>('organizationbible');
+  const bibles = useOrbitData<BibleD[]>('bible');
   const hasBible = useMemo(() => {
-    if (!org) return false;
-    const bible = getOrgBible(org);
-    return (bible?.attributes.bibleName ?? '') !== '';
-  }, [getOrgBible, org]);
+    const orgBible = orgBibles.find((b) => related(b, 'organization') === org);
+    const bible = bibles.find((b) => b.id === related(orgBible, 'bible'));
+    return Boolean(bible?.attributes?.bibleName);
+  }, [orgBibles, bibles, org]);
+  const cardStrings: ICardsStrings = useSelector(cardsSelector, shallowEqual);
+  const [memory] = useGlobal('memory');
+  const { canUserPublish } = useUserCanPublish();
+  const commitTeamSettings = useCommitTeamSettings();
+  const [teamOpen, setTeamOpen] = useState(true);
+  const team = useMemo(
+    () =>
+      org
+        ? (findRecord(memory, 'organization', org) as OrganizationD | undefined)
+        : undefined,
+    [memory, org]
+  );
+  const canSetupBible = hasPublishing && !hasBible && canUserPublish && team;
+  const bibleRequired = l.bibleRequired
+    .replace('{0}', Akuo)
+    .replace('{1}', ObtHelps);
   const [open, setOpen] = useState(true);
   const [propagate, setPropagate] = useState(true);
   const [value, setValuex] = useState(
@@ -122,6 +151,7 @@ function ConfirmPublishDialog(props: IProps) {
   const [akuoValue, setAkuoValue] = useState<PublishLevelEnum>(
     calcAkuoValue(value)
   );
+  const obtChosen = value.includes(PublishDestinationEnum.OBTHelps);
   const usePlanLabels = context === 'plan';
   const organizedLabel = getOrganizedBy(true);
   const organizedPluralLabel = getOrganizedBy(false);
@@ -282,13 +312,6 @@ function ConfirmPublishDialog(props: IProps) {
       );
     }
   };
-  const needsBibleId = useMemo(
-    () =>
-      value.includes(PublishDestinationEnum.OBTHelps) ||
-      value.includes(PublishDestinationEnum.AkuoBeta) ||
-      value.includes(PublishDestinationEnum.AkuoPublic),
-    [value]
-  );
   const handlePropagateChange = (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -341,8 +364,15 @@ function ConfirmPublishDialog(props: IProps) {
         <DialogContent id="alertJsx">
           {hasPublishing && !hasBible && (
             <Typography variant="h6" id="bible" color={'error'}>
-              {l.bibleRequired.replace('{0}', Akuo).replace('{1}', ObtHelps)}
+              {bibleRequired}
             </Typography>
+          )}
+          {canSetupBible && !teamOpen && (
+            <Box>
+              <Button id="bibleSetup" onClick={() => setTeamOpen(true)}>
+                {cardStrings.teamSettings}
+              </Button>
+            </Box>
           )}
           {hasPublishing && (
             <>
@@ -370,10 +400,12 @@ function ConfirmPublishDialog(props: IProps) {
                   sx={{ m: 1 }}
                   control={
                     <Checkbox
-                      checked={hasBible && akuoValue !== PublishLevelEnum.None}
+                      checked={akuoValue !== PublishLevelEnum.None}
                       onChange={handleAkuoChange}
                       value={Akuo}
-                      disabled={!hasBible}
+                      disabled={
+                        !hasBible && akuoValue === PublishLevelEnum.None
+                      }
                     />
                   }
                   label={Akuo}
@@ -418,12 +450,12 @@ function ConfirmPublishDialog(props: IProps) {
                   sx={{ m: 1 }}
                   control={
                     <Checkbox
-                      checked={value.includes(PublishDestinationEnum.OBTHelps)}
+                      checked={obtChosen}
                       onChange={handleCheckboxChange(
                         PublishDestinationEnum.OBTHelps
                       )}
                       value="OBTHelps"
-                      disabled={!hasBible}
+                      disabled={!hasBible && !obtChosen}
                     />
                   }
                   label="obthelps.org"
@@ -443,19 +475,33 @@ function ConfirmPublishDialog(props: IProps) {
           color="primary"
           disabled={doingIt}
         >
-          {value === current ? sharedStrings.cancel : alertStrings.no}
+          {sharedStrings.cancel}
         </Button>
         <Button
           id="alertYes"
           onClick={handleYes}
           variant="contained"
           color="primary"
-          disabled={value === current || (!hasBible && needsBibleId) || doingIt}
+          disabled={
+            value === current ||
+            (!hasBible && (akuoValue !== PublishLevelEnum.None || obtChosen)) ||
+            doingIt
+          }
           autoFocus
         >
           {alertStrings.yes}
         </Button>
       </DialogActions>
+      {canSetupBible && teamOpen && (
+        <TeamDialog
+          mode={DialogMode.edit}
+          values={{ team } as ITeamDialog}
+          isOpen={teamOpen}
+          onOpen={setTeamOpen}
+          onCommit={commitTeamSettings}
+          bibleRequired={bibleRequired}
+        />
+      )}
     </Dialog>
   );
 }

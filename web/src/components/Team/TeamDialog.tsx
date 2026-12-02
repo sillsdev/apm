@@ -9,6 +9,7 @@ import {
   DialogTitle,
   MenuItem,
   LinearProgress,
+  Alert,
 } from '@mui/material';
 import {
   OrganizationD,
@@ -75,9 +76,20 @@ export interface ITeamDialog {
 interface IProps extends IDialog<ITeamDialog> {
   onDelete?: (team: RecordIdentity) => void;
   disabled?: boolean;
+  /** Opened from publish: show this warning and focus the Bible settings. */
+  bibleRequired?: string;
 }
 export function TeamDialog(props: IProps) {
-  const { mode, values, isOpen, disabled, onOpen, onCommit, onDelete } = props;
+  const {
+    mode,
+    values,
+    isOpen,
+    disabled,
+    bibleRequired,
+    onOpen,
+    onCommit,
+    onDelete,
+  } = props;
   const { pathname } = useLocation();
   const bibles = useOrbitData<BibleD[]>('bible');
   const organizations = useOrbitData<OrganizationD[]>('organization');
@@ -117,6 +129,8 @@ export function TeamDialog(props: IProps) {
   const { getBible, getBibleOwner, getOrgBible } = useBible();
   const { canUserPublish } = useUserCanPublish();
   const { showMessage } = useSnackBar();
+  // Opened from publish: only the publishing settings can be changed, even by an admin.
+  const publishOnly = Boolean(bibleRequired);
 
   const teamHasProject = useMemo(() => {
     const teamId = values?.team?.id;
@@ -455,12 +469,17 @@ export function TeamDialog(props: IProps) {
         <DialogTitle id="teamDlg">
           {mode === DialogMode.add
             ? t.addTeam
-            : onDelete
+            : onDelete || values?.team.id !== personalTeam
               ? t.teamSettings
               : t.personalSettings}
         </DialogTitle>
         <DialogContent>
           {saving && <LinearProgress id="busy" variant="indeterminate" />}
+          {bibleRequired && (
+            <Alert id="bibleRequired" severity="error" sx={{ my: 1 }}>
+              {bibleRequired}
+            </Alert>
+          )}
           {values?.team.id !== personalTeam && (
             <TextField
               autoFocus
@@ -473,20 +492,25 @@ export function TeamDialog(props: IProps) {
               }
               required
               onChange={handleChange}
+              disabled={publishOnly}
               fullWidth
             />
           )}
-          <TeamSettings
-            mode={mode}
-            team={values?.team}
-            values={{ features, workflowProgression, permissions }}
-            setValue={setValue}
-            ttsVoices={ttsVoices}
-            setTtsVoices={mode === DialogMode.add ? handleTtsVoices : undefined}
-            process={
-              mode === DialogMode.add ? process || defaultWorkflow : undefined
-            }
-          />
+          {!publishOnly && (
+            <TeamSettings
+              mode={mode}
+              team={values?.team}
+              values={{ features, workflowProgression, permissions }}
+              setValue={setValue}
+              ttsVoices={ttsVoices}
+              setTtsVoices={
+                mode === DialogMode.add ? handleTtsVoices : undefined
+              }
+              process={
+                mode === DialogMode.add ? process || defaultWorkflow : undefined
+              }
+            />
+          )}
           {mode !== DialogMode.add && canUserPublish && (
             <PublishExpansion
               t={t}
@@ -496,6 +520,7 @@ export function TeamDialog(props: IProps) {
               onRecording={setRecording}
               setValue={setValue}
               bibles={bibles}
+              expanded={Boolean(bibleRequired)}
               readonly={readonly}
               foreignOwner={Boolean(owner && owner !== values?.team.id)}
               ownerName={
@@ -529,19 +554,21 @@ export function TeamDialog(props: IProps) {
                 ))}
             </TextField>
           )}
-          {mode === DialogMode.edit && values?.team.id !== personalTeam && (
-            <div>
-              <DeleteExpansion
-                title={t.deleteTeam}
-                explain={t.explainTeamDelete}
-                handleDelete={handleDelete}
-                inProgress={saving}
-              />
-            </div>
-          )}
+          {mode === DialogMode.edit &&
+            onDelete &&
+            values?.team.id !== personalTeam && (
+              <div>
+                <DeleteExpansion
+                  title={t.deleteTeam}
+                  explain={t.explainTeamDelete}
+                  handleDelete={handleDelete}
+                  inProgress={saving}
+                />
+              </div>
+            )}
         </DialogContent>
         <DialogActions>
-          {isElectron && (
+          {isElectron && !bibleRequired && (
             <Button
               disableTypography
               id="burrito"
