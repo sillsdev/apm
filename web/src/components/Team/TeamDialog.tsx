@@ -16,12 +16,13 @@ import {
   IDialog,
   DialogMode,
   ICardsStrings,
+  IPublishLevelStrings,
   OptionType,
   BibleD,
   ProjectD,
 } from '../../model';
 import { shallowEqual, useSelector } from 'react-redux';
-import { cardsSelector } from '../../selector';
+import { cardsSelector, publishLevelSelector } from '../../selector';
 import DeleteExpansion from '../DeleteExpansion';
 import { TeamContext } from '../../context/TeamContext';
 import {
@@ -49,7 +50,7 @@ import { useOrbitData } from '../../hoc/useOrbitData';
 import { RecordIdentity } from '@orbit/records';
 import TeamSettings from './TeamSettings';
 import type { TtsVoiceSettings } from './ReferenceTextVoices/ReferenceTextVoicesDialog';
-import { Render } from '../../assets/brands';
+import { Akuo, ObtHelps, Render } from '../../assets/brands';
 import { Button, GrowingSpacer } from '../../control';
 import StickyRedirect from '../StickyRedirect';
 import { useLocation } from 'react-router-dom';
@@ -76,8 +77,9 @@ export interface ITeamDialog {
 interface IProps extends IDialog<ITeamDialog> {
   onDelete?: (team: RecordIdentity) => void;
   disabled?: boolean;
-  /** Opened from publish: show this warning and focus the Bible settings. */
-  bibleRequired?: string;
+  /** Opened from publish because the team has no Bible: warn, open the Bible
+   * settings, and allow only publishing changes (even for admins). */
+  fromPublish?: boolean;
 }
 export function TeamDialog(props: IProps) {
   const {
@@ -85,7 +87,7 @@ export function TeamDialog(props: IProps) {
     values,
     isOpen,
     disabled,
-    bibleRequired,
+    fromPublish,
     onOpen,
     onCommit,
     onDelete,
@@ -129,8 +131,14 @@ export function TeamDialog(props: IProps) {
   const { getBible, getBibleOwner, getOrgBible } = useBible();
   const { canUserPublish } = useUserCanPublish();
   const { showMessage } = useSnackBar();
-  // Opened from publish: only the publishing settings can be changed, even by an admin.
-  const publishOnly = Boolean(bibleRequired);
+  const l: IPublishLevelStrings = useSelector(
+    publishLevelSelector,
+    shallowEqual
+  );
+  let title = t.teamSettings;
+  if (mode === DialogMode.add) title = t.addTeam;
+  else if (!onDelete && values?.team.id === personalTeam)
+    title = t.personalSettings;
 
   const teamHasProject = useMemo(() => {
     const teamId = values?.team?.id;
@@ -466,18 +474,12 @@ export function TeamDialog(props: IProps) {
         aria-labelledby="teamDlg"
         disableEnforceFocus
       >
-        <DialogTitle id="teamDlg">
-          {mode === DialogMode.add
-            ? t.addTeam
-            : onDelete || values?.team.id !== personalTeam
-              ? t.teamSettings
-              : t.personalSettings}
-        </DialogTitle>
+        <DialogTitle id="teamDlg">{title}</DialogTitle>
         <DialogContent>
           {saving && <LinearProgress id="busy" variant="indeterminate" />}
-          {bibleRequired && (
+          {fromPublish && (
             <Alert id="bibleRequired" severity="error" sx={{ my: 1 }}>
-              {bibleRequired}
+              {l.bibleRequired.replace('{0}', Akuo).replace('{1}', ObtHelps)}
             </Alert>
           )}
           {values?.team.id !== personalTeam && (
@@ -492,11 +494,11 @@ export function TeamDialog(props: IProps) {
               }
               required
               onChange={handleChange}
-              disabled={publishOnly}
+              disabled={fromPublish}
               fullWidth
             />
           )}
-          {!publishOnly && (
+          {!fromPublish && (
             <TeamSettings
               mode={mode}
               team={values?.team}
@@ -520,7 +522,7 @@ export function TeamDialog(props: IProps) {
               onRecording={setRecording}
               setValue={setValue}
               bibles={bibles}
-              expanded={Boolean(bibleRequired)}
+              expanded={fromPublish}
               readonly={readonly}
               foreignOwner={Boolean(owner && owner !== values?.team.id)}
               ownerName={
@@ -568,7 +570,7 @@ export function TeamDialog(props: IProps) {
             )}
         </DialogContent>
         <DialogActions>
-          {isElectron && !bibleRequired && (
+          {isElectron && !fromPublish && (
             <Button
               disableTypography
               id="burrito"

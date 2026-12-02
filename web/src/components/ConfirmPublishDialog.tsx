@@ -41,9 +41,8 @@ import {
   sharedSelector,
 } from '../selector';
 import {
-  findRecord,
   PublishLevelEnum,
-  related,
+  useBible,
   useOrganizedBy,
   usePublishDestination,
 } from '../crud';
@@ -107,27 +106,22 @@ function ConfirmPublishDialog(props: IProps) {
   const p: IPublishToStrings = useSelector(publishToSelector, shallowEqual);
   const { getOrganizedBy } = useOrganizedBy();
   const [org] = useGlobal('organization');
-  // Subscribe so saving the Bible from TeamDialog re-enables Akuo/OBT.
-  const orgBibles = useOrbitData<OrganizationBibleD[]>('organizationbible');
-  const bibles = useOrbitData<BibleD[]>('bible');
-  const hasBible = useMemo(() => {
-    const orgBible = orgBibles.find((b) => related(b, 'organization') === org);
-    const bible = bibles.find((b) => b.id === related(orgBible, 'bible'));
-    return Boolean(bible?.attributes?.bibleName);
-  }, [orgBibles, bibles, org]);
+  const { getOrgBible } = useBible();
+  // Subscribed so saving the Bible from TeamDialog re-renders and re-enables Akuo/OBT.
+  useOrbitData<OrganizationBibleD[]>('organizationbible');
+  useOrbitData<BibleD[]>('bible');
+  const hasBible = Boolean(org && getOrgBible(org)?.attributes?.bibleName);
   const cardStrings: ICardsStrings = useSelector(cardsSelector, shallowEqual);
-  const [memory] = useGlobal('memory');
   const { canUserPublish } = useUserCanPublish();
   const commitTeamSettings = useCommitTeamSettings();
-  const [teamOpen, setTeamOpen] = useState(true);
-  const team = useMemo(
-    () =>
-      org
-        ? (findRecord(memory, 'organization', org) as OrganizationD | undefined)
-        : undefined,
-    [memory, org]
-  );
-  const canSetupBible = hasPublishing && !hasBible && canUserPublish && team;
+  // Opens by itself only for publishing rows; otherwise the warning offers a button.
+  const [teamOpen, setTeamOpen] = useState(hasPublishing);
+  const teams = useOrbitData<OrganizationD[]>('organization');
+  const team = teams.find((t) => t.id === org);
+  // Destinations that need a Bible: Akuo and obthelps.org with publishing
+  // rows, and the Akuo levels for a project that isn't shared.
+  const needsBible = !hasBible && (hasPublishing || !sharedProject);
+  const canSetupBible = needsBible && canUserPublish && team;
   const bibleRequired = l.bibleRequired
     .replace('{0}', Akuo)
     .replace('{1}', ObtHelps);
@@ -362,7 +356,7 @@ function ConfirmPublishDialog(props: IProps) {
       <DialogTitle id="alertDlg">{dialogTitle}</DialogTitle>
       <DialogContent>
         <DialogContent id="alertJsx">
-          {hasPublishing && !hasBible && (
+          {needsBible && (
             <Typography variant="h6" id="bible" color={'error'}>
               {bibleRequired}
             </Typography>
@@ -446,20 +440,22 @@ function ConfirmPublishDialog(props: IProps) {
                   label={p.Internalization}
                   disabled={passageType === PassageTypeEnum.CHAPTERNUMBER}
                 />
-                <FormControlLabel
-                  sx={{ m: 1 }}
-                  control={
-                    <Checkbox
-                      checked={obtChosen}
-                      onChange={handleCheckboxChange(
-                        PublishDestinationEnum.OBTHelps
-                      )}
-                      value="OBTHelps"
-                      disabled={!hasBible && !obtChosen}
-                    />
-                  }
-                  label="obthelps.org"
-                />
+                {hasPublishing && (
+                  <FormControlLabel
+                    sx={{ m: 1 }}
+                    control={
+                      <Checkbox
+                        checked={obtChosen}
+                        onChange={handleCheckboxChange(
+                          PublishDestinationEnum.OBTHelps
+                        )}
+                        value="OBTHelps"
+                        disabled={!hasBible && !obtChosen}
+                      />
+                    }
+                    label="obthelps.org"
+                  />
+                )}
               </>
             )}
           </FormControl>
@@ -499,7 +495,7 @@ function ConfirmPublishDialog(props: IProps) {
           isOpen={teamOpen}
           onOpen={setTeamOpen}
           onCommit={commitTeamSettings}
-          bibleRequired={bibleRequired}
+          fromPublish
         />
       )}
     </Dialog>
