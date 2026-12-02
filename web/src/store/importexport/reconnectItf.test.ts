@@ -19,6 +19,11 @@ jest.mock('../../auth/bugsnagClient', () => ({
   __esModule: true,
   default: {},
 }));
+const mockBlobs = new Set(['take-1', 'take-2']);
+jest.mock('../../utils/localMediaBlobStore', () => ({
+  getLocalMediaBlob: async (key: string) =>
+    mockBlobs.has(key) ? { key } : undefined,
+}));
 const mockSnapshot = jest.fn();
 jest.mock('./itfSyncExport', () => ({
   exportItfSync: (...args: unknown[]) => mockSnapshot(...args),
@@ -29,9 +34,17 @@ jest.mock('./queueItf', () => ({
 }));
 
 import type JSONAPISource from '@orbit/jsonapi';
-import { markNeedItfSync, needItfSync } from '../../utils/needItfSync';
 import {
+  markNeedItfSync,
+  markOfflineModeItf,
+  needItfSync,
+  needSnapshotItf,
+} from '../../utils/needItfSync';
+import { CATCH_UP_THRESHOLD } from '../../utils/catchUpThreshold';
+import {
+  desktopItfDue,
   exportReconnectItf,
+  localTakeCount,
   type ExportReconnectItfArgs,
 } from './reconnectItf';
 
@@ -108,5 +121,74 @@ describe('exportReconnectItf (TT-7913)', () => {
     mockBuild.mockResolvedValue(undefined);
     expect(await exportReconnectItf(argsFor(remoteWith(1)))).toBeUndefined();
     expect(needItfSync()).toBe(false);
+  });
+});
+
+describe('desktopItfDue (TT-7913, R2)', () => {
+  const memory = { cache: { getRecordsSync: () => [] } } as never;
+  beforeEach(() => localStorage.clear());
+
+  it('replays a backlog below N per item, and drops the lost-connection flag', async () => {
+    markNeedItfSync();
+    expect(
+      await desktopItfDue(remoteWith(CATCH_UP_THRESHOLD - 1), memory)
+    ).toBe(false);
+    expect(needItfSync()).toBe(false);
+  });
+
+  it('sends the queue ITF at N', async () => {
+    markNeedItfSync();
+    expect(await desktopItfDue(remoteWith(CATCH_UP_THRESHOLD), memory)).toBe(
+      true
+    );
+    expect(needItfSync()).toBe(true);
+  });
+
+  it('always sends the snapshot when nothing is queued (offline mode)', async () => {
+    expect(await desktopItfDue(remoteWith(0), memory)).toBe(true);
+  });
+
+  it('keeps a pending offline-mode snapshot due below N', async () => {
+    markOfflineModeItf();
+    await desktopItfDue(remoteWith(1), memory);
+    expect(needSnapshotItf()).toBe(true);
+  });
+});
+
+describe('localTakeCount (TT-7913)', () => {
+  it('counts the local-only takes whose audio is on this device', async () => {
+    const takes = [
+      {
+        type: 'mediafile',
+        id: 'take-1',
+        attributes: { audioUrl: 'local-media:take-1' },
+      },
+      {
+        type: 'mediafile',
+        id: 'take-2',
+        attributes: { audioUrl: 'local-media:take-2' },
+      },
+      // Its audio is not here, so the ITF can't carry it.
+      {
+        type: 'mediafile',
+        id: 'take-3',
+        attributes: { audioUrl: 'local-media:take-3' },
+      },
+      // On the server already.
+      {
+        type: 'mediafile',
+        id: 'm-1',
+        attributes: { audioUrl: 'https://x/a.mp3' },
+      },
+    ];
+    const memory = {
+      keyMap: { idToKey: () => undefined },
+      cache: {
+        getRecordsSync: () => takes,
+        getRecordSync: ({ id }: { id: string }) =>
+          takes.find((t) => t.id === id),
+      },
+    } as never;
+    expect(await localTakeCount(memory)).toBe(2);
   });
 });

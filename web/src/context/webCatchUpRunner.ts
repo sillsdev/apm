@@ -5,11 +5,11 @@ import type bugsnagClient from '../auth/bugsnagClient';
 import type { OfflineProject, Plan, VProject } from '../model';
 import { hasChangeReport } from '../components/shouldStartItfSyncUpload';
 import { offlineIdOf } from '../crud/offlineIdCopy';
-import { exportReconnectItf } from '../store/importexport/reconnectItf';
+import {
+  exportReconnectItf,
+  localTakeCount,
+} from '../store/importexport/reconnectItf';
 import { settleUploadPendingFromItf } from '../store/upload/uploadPendingBlobs';
-import { isLocalOnlyMediafile } from '../crud/localOnlyMedia';
-import { getLocalMediaBlob } from '../utils/localMediaBlobStore';
-import { localMediaIdFromPath } from '../utils/localMediaPath';
 import type { ItfReconnectRunner } from '../utils/itfReconnect';
 import { LocalKey, localUserKey } from '../utils/localUserKey';
 import { createWebCatchUp } from '../utils/webCatchUp';
@@ -33,24 +33,6 @@ type MemoryLookup = Pick<Memory, 'cache'> & { keyMap?: RecordKeyMap };
 export const lastDataChangesTime = (): string | undefined => {
   const iso = localStorage.getItem(localUserKey(LocalKey.time));
   return iso && !Number.isNaN(Date.parse(iso)) ? iso : undefined;
-};
-
-/**
- * Local-only takes the queue-built ITF carries: each local-only mediafile
- * whose audio is on this device (buildQueueItf's addLocalTakes). They never
- * enter the remote queue, so they count towards the backlog separately.
- */
-export const localTakeCount = async (memory: MemoryLookup) => {
-  let count = 0;
-  for (const mf of memory.cache.getRecordsSync('mediafile')) {
-    if (!isLocalOnlyMediafile(memory, mf.id)) continue;
-    const audioUrl = (mf.attributes as { audioUrl?: unknown } | undefined)
-      ?.audioUrl;
-    const key =
-      typeof audioUrl === 'string' ? localMediaIdFromPath(audioUrl) : undefined;
-    if (key && (await getLocalMediaBlob(key))) count += 1;
-  }
-  return count;
 };
 
 /**
