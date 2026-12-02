@@ -1034,6 +1034,43 @@ if (requestedSchema > 12) {
   // Orbit replays those links as record operations, which the schema now rejects.
   schemaDefinition.version = 13;
 }
+/** TT-7913: tables the queue-built ITF can create rows in (queueChanges'
+ *  SYNC_WRITABLE_TYPES) that had no offline-id yet. */
+const OFFLINE_ID_V14 = [
+  'organization',
+  'invitation',
+  'graphic',
+  'bible',
+  'organizationmembership',
+  'group',
+  'groupmembership',
+  'artifactcategory',
+  'orgworkflowstep',
+  'organizationscheme',
+  'organizationschemestep',
+  'organizationbible',
+  'project',
+  'projectintegration',
+  'plan',
+  'section',
+  'passage',
+  'sectionresource',
+  'sharedresource',
+  'sharedresourcereference',
+];
+if (requestedSchema > 13 && schemaDefinition.models) {
+  // TT-7913: the server keeps a row's local id in offline-id when an ITF
+  // creates it. The data-changes pull needs the attribute to find the local
+  // record that row came from (adoptServerCopy), or the creating device keeps
+  // both copies. Records gain it as they are pulled, so the backup needs no
+  // data migration (migrateDB only registers models).
+  for (const type of OFFLINE_ID_V14) {
+    const model = schemaDefinition.models[type];
+    if (model)
+      model.attributes = { ...model.attributes, offlineId: { type: 'string' } };
+  }
+  schemaDefinition.version = 14;
+}
 
 export const schema = new RecordSchema(schemaDefinition);
 
