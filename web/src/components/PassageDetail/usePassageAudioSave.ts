@@ -6,6 +6,7 @@ import { useMediaUpload, useSharedResRead, VernacularTag } from '../../crud';
 import {
   AutosaveSuffix,
   promoteAutosave,
+  removeAllAutosaves,
   removeOldAutosaves,
 } from '../../crud/autosaveMedia';
 import { useStepTool } from '../../crud/useStepTool';
@@ -18,7 +19,7 @@ export const AutosaveIntervalMs = 3000;
 interface IProps {
   passageId: string;
   currentBlob: Blob | null | undefined;
-  edited: boolean;
+  savedBlob: Blob | undefined;
   enabled: boolean;
   performedBy: string;
   mimeType?: string;
@@ -32,7 +33,7 @@ interface IProps {
 export const usePassageAudioSave = ({
   passageId,
   currentBlob,
-  edited,
+  savedBlob,
   enabled,
   performedBy,
   mimeType,
@@ -100,16 +101,20 @@ export const usePassageAudioSave = ({
   // A manual save
   const save = async () => {
     if (!currentBlob) return currentBlob;
-    if (edited) {
-      await saveAs(currentBlob);
-    } else {
+    // A running autosave becomes the latest version, unless it fails.
+    const latest = (await saving) ?? savedBlob;
+    if (latest === currentBlob) {
       await promoteAutosave(memory, passageId, user);
+    } else {
+      await saveAs(currentBlob);
+      await removeAllAutosaves(autosaveProps);
     }
     return currentBlob;
   };
 
   useEffect(() => {
-    if (!currentBlob || !edited || !enabled || saving) return;
+    if (!currentBlob || currentBlob === savedBlob) return;
+    if (!enabled || saving) return;
     if (!offline && !connected) return;
     const timer = setTimeout(
       () => void track(saveAs(currentBlob, AutosaveSuffix)),
@@ -117,7 +122,7 @@ export const usePassageAudioSave = ({
     );
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentBlob, edited, enabled, saving, offline, connected]);
+  }, [currentBlob, savedBlob, enabled, saving, offline, connected]);
 
   return { save: () => track(save()), saving: !!saving };
 };
