@@ -519,13 +519,23 @@ const singlePutUpload = (
 };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const GATEWAY_TIMEOUT_MAX_RETRIES = 5;
+// consecutive retries before giving up: with the delay capped at 30s plus up to 29s per timed out call,
+// 10 rides out about 7 minutes of a slow or overloaded database (5 was only about 3)
+const GATEWAY_TIMEOUT_MAX_RETRIES = 10;
 
 const axiosErrorStatus = (err: unknown): number | undefined =>
   Axios.isAxiosError(err) ? err.response?.status : undefined;
 
 const isGatewayTimeout = (status: number | undefined | null) =>
   status === HttpStatusCode.GatewayTimeout;
+
+// import: the server returns 503 for a dropped/timed out database connection (the work in that
+// call was rolled back), and the gateway returns 502/504 - all safe to retry from the same start.
+// Anything else is a real error: report it and clean up the import's id map.
+const isRetryableImportStatus = (status: number | undefined | null) =>
+  status === HttpStatusCode.GatewayTimeout ||
+  status === HttpStatusCode.ServiceUnavailable ||
+  status === HttpStatusCode.BadGateway;
 
 const gatewayTimeoutDelayMs = (attemptIndexZeroBased: number): number => {
   const base = 1000;
@@ -808,14 +818,14 @@ const processImportFile = async ({
             type: IMPORT_PENDING,
           });
       } else if (
-        isGatewayTimeout(putresponse.data.status) &&
+        isRetryableImportStatus(putresponse.data.status) &&
         gatewayTimeoutRetries < GATEWAY_TIMEOUT_MAX_RETRIES
       ) {
         gatewayTimeoutRetries++;
         logError(
           Severity.retry,
           errorReporter,
-          `import gateway timeout (504), retry ${gatewayTimeoutRetries}/${GATEWAY_TIMEOUT_MAX_RETRIES}`
+          `import retry (${putresponse.data.status}: ${putresponse.data.message}) ${gatewayTimeoutRetries}/${GATEWAY_TIMEOUT_MAX_RETRIES}`
         );
         await sleep(gatewayTimeoutDelayMs(gatewayTimeoutRetries - 1));
         continue;
@@ -838,14 +848,14 @@ const processImportFile = async ({
     } catch (reason: any) {
       const status = axiosErrorStatus(reason);
       if (
-        isGatewayTimeout(status) &&
+        isRetryableImportStatus(status) &&
         gatewayTimeoutRetries < GATEWAY_TIMEOUT_MAX_RETRIES
       ) {
         gatewayTimeoutRetries++;
         logError(
           Severity.retry,
           errorReporter,
-          `import gateway timeout (504), retry ${gatewayTimeoutRetries}/${GATEWAY_TIMEOUT_MAX_RETRIES}`
+          `import retry (${status}) ${gatewayTimeoutRetries}/${GATEWAY_TIMEOUT_MAX_RETRIES}`
         );
         await sleep(gatewayTimeoutDelayMs(gatewayTimeoutRetries - 1));
         continue;
