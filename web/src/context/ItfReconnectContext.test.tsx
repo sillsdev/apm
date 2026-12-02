@@ -53,6 +53,7 @@ jest.mock('../crud/orbitReset', () => ({
 const mockExport = jest.fn();
 jest.mock('../store/importexport/reconnectItf', () => ({
   exportReconnectItf: () => mockExport(),
+  desktopItfDue: async () => true,
 }));
 const mockUpload = jest.fn();
 jest.mock('../store/importexport/uploadItfSync', () => ({

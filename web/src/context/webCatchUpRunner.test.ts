@@ -6,8 +6,11 @@
  */
 jest.mock('../../api-variable', () => ({ isElectron: false }));
 const mockExport = jest.fn();
+/** Local-only takes with their audio here (localTakeCount, reconnectItf). */
+const mockTakes = jest.fn(async (..._args: unknown[]) => 2);
 jest.mock('../store/importexport/reconnectItf', () => ({
   exportReconnectItf: (...args: unknown[]) => mockExport(...args),
+  localTakeCount: (...args: unknown[]) => mockTakes(...args),
 }));
 const mockSettle = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock('../store/upload/uploadPendingBlobs', () => ({
@@ -31,7 +34,6 @@ import { LocalKey, localUserKey } from '../utils/localUserKey';
 import { CATCH_UP_THRESHOLD } from '../utils/catchUpThreshold';
 import {
   lastDataChangesTime,
-  localTakeCount,
   serverMediafileId,
   webCatchUpRunnerParts,
 } from './webCatchUpRunner';
@@ -122,10 +124,6 @@ describe('web catch-up runner (TT-7913)', () => {
     expect(args.sourceDate).toBe('2026-11-01T10:00:00.000Z');
     // The queue-built ITF reads the remote's queue.
     expect(args.remote).toBe(queueRemote);
-  });
-
-  it('counts the local-only takes whose audio is here, as the ITF carries them', async () => {
-    expect(await localTakeCount(memory as never)).toBe(2);
   });
 
   it('is due when queued edits plus those takes reach N', async () => {

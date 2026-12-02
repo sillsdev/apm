@@ -16,7 +16,10 @@ import { ItfReconnectLeaveDialog } from '../components/ItfReconnect/ItfReconnect
 import { ItfReconnectStatus } from '../components/ItfReconnect/ItfReconnectStatus';
 import { orbitReset } from '../crud/orbitReset';
 import { useOfflnProjRead } from '../crud/useOfflnProjRead';
-import { exportReconnectItf } from '../store/importexport/reconnectItf';
+import {
+  desktopItfDue,
+  exportReconnectItf,
+} from '../store/importexport/reconnectItf';
 import { uploadItfSync } from '../store/importexport/uploadItfSync';
 import { infoMsg } from '../utils/infoMsg';
 import {
@@ -164,7 +167,17 @@ export function ItfReconnectProvider({
           if (mounted) setCatchUpReport(report);
         },
       });
-    setItfReconnectRunner(isElectron ? runner : { ...runner, ...webParts() });
+    // TT-7913 (R2): desktop takes the ITF only for a backlog of N or more.
+    const desktopCheckDue = (remote: JSONAPISource | undefined) =>
+      desktopItfDue(
+        remote,
+        latest.current.coordinator.getSource('memory') as Memory
+      );
+    setItfReconnectRunner(
+      isElectron
+        ? { ...runner, checkDue: desktopCheckDue }
+        : { ...runner, ...webParts() }
+    );
     return () => {
       mounted = false;
       setItfReconnectRunner(undefined);

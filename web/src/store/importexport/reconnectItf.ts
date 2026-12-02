@@ -1,9 +1,14 @@
 import type IndexedDBSource from '@orbit/indexeddb';
 import type JSONAPISource from '@orbit/jsonapi';
 import type Memory from '@orbit/memory';
+import type { RecordKeyMap } from '@orbit/records';
+import { isLocalOnlyMediafile } from '../../crud/localOnlyMedia';
+import { getLocalMediaBlob } from '../../utils/localMediaBlobStore';
+import { localMediaIdFromPath } from '../../utils/localMediaPath';
 import { isElectron } from '../../../api-variable';
 import type bugsnagClient from '../../auth/bugsnagClient';
 import type { OfflineProject, Plan, VProject } from '../../model';
+import { isCatchUpBacklog } from '../../utils/catchUpThreshold';
 import { clearNeedItfSync } from '../../utils/needItfSync';
 import { exportItfSync, type ItfSyncFile } from './itfSyncExport';
 import { buildQueueItf } from './queueItf';
@@ -28,6 +33,54 @@ export const queuedTaskCount = async (remote: JSONAPISource | undefined) => {
   if (!queue) return 0;
   await queue.reified;
   return queue.length;
+};
+
+/**
+ * Local-only takes the queue-built ITF carries: each local-only mediafile
+ * whose audio is on this device (buildQueueItf's addLocalTakes). They never
+ * enter the remote queue, so they count towards the backlog separately.
+ */
+export const localTakeCount = async (
+  memory: Pick<Memory, 'cache'> & { keyMap?: RecordKeyMap }
+) => {
+  let count = 0;
+  for (const mf of memory.cache.getRecordsSync('mediafile')) {
+    if (!isLocalOnlyMediafile(memory, mf.id)) continue;
+    const audioUrl = (mf.attributes as { audioUrl?: unknown } | undefined)
+      ?.audioUrl;
+    const key =
+      typeof audioUrl === 'string' ? localMediaIdFromPath(audioUrl) : undefined;
+    if (key && (await getLocalMediaBlob(key))) count += 1;
+  }
+  return count;
+};
+
+/**
+ * Q7 / R2: the backlog a catch-up ITF would carry, web and desktop: queued
+ * tasks plus local-only takes. Below CATCH_UP_THRESHOLD the queue replays per
+ * item instead.
+ */
+export const catchUpBacklog = async (
+  remote: JSONAPISource | undefined,
+  memory: Pick<Memory, 'cache'> & { keyMap?: RecordKeyMap }
+) => (await queuedTaskCount(remote)) + (await localTakeCount(memory));
+
+/**
+ * TT-7913 (R2): whether a desktop reconnect sends an ITF. Queued edits go in
+ * a queue-built ITF only for a backlog of N or more; below that they replay
+ * per item, so the lost-connection flag is cleared (a pending offline-mode
+ * snapshot stays due). An empty queue means the snapshot (offline mode, or a
+ * flag from an older version), which is always sent.
+ */
+export const desktopItfDue = async (
+  remote: JSONAPISource | undefined,
+  memory: Pick<Memory, 'cache'> & { keyMap?: RecordKeyMap }
+) => {
+  const queued = await queuedTaskCount(remote);
+  if (queued === 0) return true;
+  if (isCatchUpBacklog(queued + (await localTakeCount(memory)))) return true;
+  clearNeedItfSync();
+  return false;
 };
 
 /**
