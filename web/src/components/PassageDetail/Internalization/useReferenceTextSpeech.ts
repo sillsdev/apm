@@ -6,39 +6,18 @@ import {
   speakReferenceText,
 } from '../../../business/referenceText/speakReferenceText';
 import { ReferenceTextRank } from '../../../business/referenceText/useReferenceTextPassage';
-import usePassageDetailContext from '../../../context/usePassageDetailContext';
 import {
   orgDefaultTtsVoices,
   useOrgDefaults,
 } from '../../../crud/useOrgDefaults';
 import { parseVoiceRanking } from '../../../business/referenceText/voiceRanking';
-import { audioManager, useIsAudioPlaying } from '../../../utils/audioManager';
+import { audioManager, type AudioHandle } from '../../../utils/audioManager';
 
-/**
- * Speaks one Reference Text at a time, sharing the passage's playback: speaking
- * stops other passage audio, and that audio starting stops speaking. Speaking
- * also stops when the rows unmount.
- */
 export const useReferenceTextSpeech = () => {
-  const {
-    playing,
-    itemPlaying,
-    commentPlaying,
-    setPlaying,
-    setItemPlaying,
-    setCommentPlaying,
-  } = usePassageDetailContext();
   const { getOrgDefault } = useOrgDefaults();
   const [speaking, setSpeaking] = useState<ReferenceTextRank>();
   const [progress, setProgress] = useState(0);
   const current = useRef<Speaking>(undefined);
-  const managedAudioPlaying = useIsAudioPlaying();
-  const otherPlaying =
-    playing || itemPlaying || commentPlaying || managedAudioPlaying;
-
-  useEffect(() => {
-    if (otherPlaying) current.current?.stop();
-  }, [otherPlaying]);
 
   useEffect(() => () => current.current?.stop(), []);
 
@@ -52,20 +31,27 @@ export const useReferenceTextSpeech = () => {
       current.current?.stop();
       return undefined;
     }
-    setItemPlaying(false);
-    setPlaying(false);
-    setCommentPlaying(false);
-    audioManager.pause();
-    const started = speakReferenceText(
-      referenceText,
-      text,
-      setProgress,
-      parseVoiceRanking(getOrgDefault(orgDefaultTtsVoices))
-    );
-    current.current = started;
+    const run: { speaking?: Speaking } = {};
+    // Speech can't be resumed, so the handle has no pause: preempting stops it.
+    const handle: AudioHandle = {
+      play: () => {
+        run.speaking = speakReferenceText(
+          referenceText,
+          text,
+          setProgress,
+          parseVoiceRanking(getOrgDefault(orgDefaultTtsVoices))
+        );
+        current.current = run.speaking;
+      },
+      stop: () => run.speaking?.stop(),
+    };
+    audioManager.play(handle);
+    const started = run.speaking;
+    if (!started) return undefined;
     setSpeaking(rank);
     setProgress(0);
     const outcome = await started.done;
+    audioManager.release(handle);
     if (current.current === started) {
       current.current = undefined;
       setSpeaking(undefined);

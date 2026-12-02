@@ -2,19 +2,6 @@ import { act, renderHook } from '@testing-library/react';
 import { ReferenceText } from '../../../business/referenceText/referenceText';
 import type { SpeakOutcome } from '../../../business/referenceText/speakReferenceText';
 
-const mockCtx = {
-  playing: false,
-  itemPlaying: false,
-  commentPlaying: false,
-  setPlaying: jest.fn(),
-  setItemPlaying: jest.fn(),
-  setCommentPlaying: jest.fn(),
-};
-jest.mock('../../../context/usePassageDetailContext', () => ({
-  __esModule: true,
-  default: () => mockCtx,
-}));
-
 const mockRanking = {
   en: [{ name: 'Zira', voiceURI: 'Zira', lang: 'en-US', localService: true }],
 };
@@ -43,19 +30,12 @@ jest.mock('../../../business/referenceText/speakReferenceText', () => ({
 }));
 
 import { useReferenceTextSpeech } from './useReferenceTextSpeech';
-import { audioManager } from '../../../utils/audioManager';
+import { audioManager, useIsAudioPlaying } from '../../../utils/audioManager';
 import { speakReferenceText } from '../../../business/referenceText/speakReferenceText';
 
 const bsb = { id: 'BSB', language: 'eng' } as ReferenceText;
 
-beforeEach(() => {
-  jest.clearAllMocks();
-  Object.assign(mockCtx, {
-    playing: false,
-    itemPlaying: false,
-    commentPlaying: false,
-  });
-});
+beforeEach(() => jest.clearAllMocks());
 afterEach(() => audioManager.stop());
 
 describe('useReferenceTextSpeech', () => {
@@ -82,18 +62,31 @@ describe('useReferenceTextSpeech', () => {
     expect(result.current.progress).toBe(0);
   });
 
-  it('stops the passage playback in progress when speaking starts', () => {
-    mockCtx.itemPlaying = true;
+  it('pauses the audioManager player in progress when speaking starts', () => {
     const player = { play: jest.fn(), pause: jest.fn(), stop: jest.fn() };
     act(() => audioManager.play(player));
     const { result } = renderHook(() => useReferenceTextSpeech());
     act(() => {
       void result.current.toggle('primary', bsb, 'text');
     });
-    expect(mockCtx.setItemPlaying).toHaveBeenCalledWith(false);
-    expect(mockCtx.setPlaying).toHaveBeenCalledWith(false);
-    expect(mockCtx.setCommentPlaying).toHaveBeenCalledWith(false);
     expect(player.pause).toHaveBeenCalled();
+  });
+
+  it('counts as audioManager playback until it finishes', async () => {
+    const { result } = renderHook(() => ({
+      speech: useReferenceTextSpeech(),
+      playing: useIsAudioPlaying(),
+    }));
+    let outcome: Promise<SpeakOutcome | undefined>;
+    act(() => {
+      outcome = result.current.speech.toggle('primary', bsb, 'text');
+    });
+    expect(result.current.playing).toBe(true);
+    await act(async () => {
+      mockFinish('ended');
+      await outcome;
+    });
+    expect(result.current.playing).toBe(false);
   });
 
   it('stops when the speaking rank is toggled again', async () => {
@@ -107,16 +100,6 @@ describe('useReferenceTextSpeech', () => {
     expect(mockStop).toHaveBeenCalled();
     expect(speakReferenceText).toHaveBeenCalledTimes(1);
     expect(result.current.speaking).toBeUndefined();
-  });
-
-  it('stops when other passage audio starts', () => {
-    const { result, rerender } = renderHook(() => useReferenceTextSpeech());
-    act(() => {
-      void result.current.toggle('primary', bsb, 'text');
-    });
-    mockCtx.itemPlaying = true;
-    rerender();
-    expect(mockStop).toHaveBeenCalled();
   });
 
   it('stops when an audioManager player starts', () => {
