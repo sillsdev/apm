@@ -61,6 +61,7 @@ interface IProps {
    * team's organization record (and thus `ownerName`) has loaded. */
   foreignOwner?: boolean;
   ownerName?: string;
+  expanded?: boolean;
   setValue: (what: string, value: string, init?: boolean) => void;
   onChanged: (changed: boolean) => void;
   onRecording: (recording: boolean) => void;
@@ -76,6 +77,7 @@ export function PublishExpansion(props: IProps) {
     readonly,
     foreignOwner,
     ownerName,
+    expanded,
     setValue,
     onChanged,
     onRecording,
@@ -261,7 +263,7 @@ export function PublishExpansion(props: IProps) {
 
   return (
     <Box sx={{ width: '100%', my: 1 }}>
-      <Accordion>
+      <Accordion defaultExpanded={expanded}>
         <AccordionSummary
           expandIcon={<ExpandMoreIcon />}
           aria-controls="panel1a-content"
