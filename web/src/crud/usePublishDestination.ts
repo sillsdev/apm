@@ -21,12 +21,10 @@ export const usePublishDestination = () => {
 
   const getDefaults = (hasPublishing: boolean, shared: boolean) => {
     const destinations: PublishDestinationEnum[] = [];
-    if (shared) {
-      destinations.concat([
-        PublishDestinationEnum.OBTHelps,
-        PublishDestinationEnum.Internalization,
-      ]);
-    }
+    if (shared) destinations.push(PublishDestinationEnum.Internalization);
+    // obthelps.org is only offered with publishing rows
+    if (shared && hasPublishing)
+      destinations.push(PublishDestinationEnum.OBTHelps);
     if (hasPublishing) destinations.push(PublishDestinationEnum.AkuoPublic);
     return destinations;
   };
