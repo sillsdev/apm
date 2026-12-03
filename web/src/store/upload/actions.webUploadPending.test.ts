@@ -331,6 +331,34 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
       expect(offlineIdsSent()).toEqual([undefined]);
     });
 
+    it('keeps the cloud row after a failed PUT, so the drain PUTs to it', async () => {
+      // TT-7907: the drain's POST carries the same offline id and gets this
+      // row back; deleting it would make the drain create a new row and send
+      // the audio again.
+      putStatus = 500;
+      mockedAxios.delete.mockResolvedValue({} as never);
+      run({ pendingUploadIdToClearOnSuccess: 'queued-key' });
+      await settle();
+
+      expect(mockedAxios.delete).not.toHaveBeenCalled();
+      expect(recordUploadPendingFailure).toHaveBeenCalledWith('queued-key');
+      expect(settleUploadPending).not.toHaveBeenCalled();
+    });
+
+    it('still deletes the cloud row when the device save failed', async () => {
+      // No Upload Pending key, so no offline id: nothing could find the row.
+      saveUploadPendingBlob.mockRejectedValue(new Error('quota'));
+      putStatus = 500;
+      mockedAxios.delete.mockResolvedValue({} as never);
+      run();
+      await settle();
+
+      expect(mockedAxios.delete).toHaveBeenCalledWith(
+        'https://api.test/api/mediafiles/42',
+        expect.anything()
+      );
+    });
+
     it('retries a lost response under the same offline id and settles one blob', async () => {
       // The server created row 42, but its response never arrived. The retry
       // carries the same offline id, so the server returns row 42 again.

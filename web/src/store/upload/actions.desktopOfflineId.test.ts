@@ -260,6 +260,74 @@ describe('desktop Pending Uploads offline id (TT-7909)', () => {
     expect(loadPendingMediaUploads()).toEqual([]);
   });
 
+  describe('failed PUT cleanup (TT-7907)', () => {
+    /** PUTs fail with the network until the returned switch is flipped. */
+    const putsFailUntilRestored = () => {
+      const state = { failing: true };
+      jest.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+        this: XMLHttpRequest
+      ) {
+        puts += 1;
+        if (state.failing) {
+          if (this.onerror) this.onerror(new ProgressEvent('error'));
+          return;
+        }
+        Object.defineProperty(this, 'status', {
+          value: 200,
+          configurable: true,
+        });
+        if (this.onload) this.onload(new ProgressEvent('load'));
+      });
+      return state;
+    };
+
+    beforeEach(() => {
+      mockedAxios.delete.mockResolvedValue({} as never);
+    });
+
+    it('keeps the cloud row, so the retry PUTs to that row once', async () => {
+      seedRow({ offlineId: 'oid-1' });
+      const network = putsFailUntilRestored();
+      const onTerminalFailure = jest.fn();
+      await retry({ onTerminalFailure });
+
+      expect(mockedAxios.delete).not.toHaveBeenCalled();
+      expect(onTerminalFailure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cloudRowDeleted: false,
+          failedRemoteMediaId: undefined,
+        })
+      );
+      expect(loadPendingMediaUploads()).toHaveLength(1);
+
+      network.failing = false;
+      puts = 0;
+      const cb = await retry();
+
+      expect(offlineIdsSent()).toEqual(['oid-1', 'oid-1']);
+      expect(puts).toBe(1);
+      expect(cb).toHaveBeenLastCalledWith(
+        0,
+        true,
+        expect.objectContaining({ stringId: '42' })
+      );
+      expect(mockedAxios.delete).not.toHaveBeenCalled();
+    });
+
+    it('still deletes the cloud row of an upload with no offline id', async () => {
+      // A first project-resource upload is never queued, so it has no
+      // Pending Uploads row and no offline id.
+      putsFailUntilRestored();
+      await upload({ uploadType: UploadType.ProjectResource });
+
+      expect(offlineIdsSent()).toEqual([undefined]);
+      expect(mockedAxios.delete).toHaveBeenCalledWith(
+        'https://api.test/api/mediafiles/42',
+        expect.anything()
+      );
+    });
+  });
+
   it('PUTs again when the retry gets back a different row', async () => {
     seedRow({ offlineId: 'oid-1', audioSentTo: '41' });
 
