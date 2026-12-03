@@ -61,6 +61,8 @@ jest.mock('../../serializers/getSerializer', () => ({
       id: r.keys?.remoteId ?? r.id,
       attributes: r.attributes,
     }),
+    // syncResource (TT-7928) names relationship fields with it
+    serializerFor: () => undefined,
   }),
 }));
 // The table collector is covered by projectDataExport.test.ts; here each
