@@ -27,6 +27,8 @@ jest.mock('./pendingMediaUploads', () => ({
     removeMatchingPendingUploads(...a),
   findPendingUploadIdForIdentity: (...a: unknown[]) =>
     findPendingUploadIdForIdentity(...a),
+  pendingUploadOfflineFields: () => ({}),
+  markPendingUploadAudioSent: jest.fn(),
 }));
 
 const events: string[] = [];

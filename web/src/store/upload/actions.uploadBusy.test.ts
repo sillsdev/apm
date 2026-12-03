@@ -19,6 +19,8 @@ jest.mock('./pendingMediaUploads', () => ({
   removeMatchingPendingUploads: jest.fn(),
   updatePendingMediaUpload: jest.fn(),
   findPendingUploadIdForIdentity: jest.fn(),
+  pendingUploadOfflineFields: jest.fn(() => ({})),
+  markPendingUploadAudioSent: jest.fn(),
 }));
 jest.mock('../../utils', () => ({
   dataPath: jest.fn(),
