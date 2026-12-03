@@ -37,4 +37,6 @@ export const API_CONFIG = {
   videoTraining: import.meta.env.VITE_VIDEO_TRAINING ?? '',
   walkThru: import.meta.env.VITE_WALK_THRU ?? '',
   graphicApiBase: import.meta.env.VITE_GRAPHIC_API_BASE ?? '',
+  /** TT-7913: e2e builds only (see catchUpThreshold). */
+  e2eCatchUpThreshold: import.meta.env.VITE_E2E_CATCH_UP_THRESHOLD ?? '',
 };

@@ -1,10 +1,12 @@
 import JSONAPISource from '@orbit/jsonapi';
 import {
   clearNeedItfSync,
+  markItfImported,
   markNeedItfSync,
   markNeedItfSyncOnDisconnect,
+  markOfflineModeItf,
   needItfSync,
-  prepareRemoteQueueForStartup,
+  needSnapshotItf,
   shouldRunItfSync,
 } from './needItfSync';
 import { LocalKey } from './localUserKey';
@@ -53,6 +55,17 @@ describe('needItfSync', () => {
     ).toBe(false);
   });
 
+  // TT-7913: the web catch-up runner decides on the backlog itself.
+  it('asks the web catch-up runner on every web reconnect, never in offline mode', () => {
+    const web = { isElectron: false, needItf: false, webCatchUp: true };
+    expect(shouldRunItfSync({ ...web, offline: false })).toBe(true);
+    expect(shouldRunItfSync({ ...web, offline: true })).toBe(false);
+    // Desktop still goes by its flag alone.
+    expect(shouldRunItfSync({ ...web, isElectron: true, offline: false })).toBe(
+      false
+    );
+  });
+
   it('clears the flag when there is nothing to send or after a confirmed upload', () => {
     markNeedItfSync();
     clearNeedItfSync();
@@ -68,7 +81,9 @@ describe('needItfSync', () => {
   });
 });
 
-describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
+describe('markItfImported (TT-7913)', () => {
+  beforeEach(() => localStorage.clear());
+
   const passageEdit = {
     type: 'update',
     data: {
@@ -96,9 +111,7 @@ describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
         return queue.entries.length;
       },
       skip: jest.fn().mockResolvedValue(undefined),
-      clear: jest.fn(async () => {
-        queue.entries = [];
-      }),
+      shift: jest.fn(async (): Promise<unknown> => queue.entries.shift()),
       push: jest.fn((task: unknown) => {
         queue.entries.push(task);
         return new Promise(() => undefined);
@@ -109,41 +122,62 @@ describe('prepareRemoteQueueForStartup (TT-7905, TT-7911)', () => {
     };
   };
 
-  it('keeps every queued offline edit when no ITF is being sent', async () => {
+  it('a queue-built ITF removes the tasks it carried; the rest replay', async () => {
+    markNeedItfSync();
     const remote = makeRemote([passageEdit, teamRename]);
-    await prepareRemoteQueueForStartup(remote, undefined);
-    expect(remote.requestQueue.skip).not.toHaveBeenCalled();
-    expect(remote.requestQueue.clear).not.toHaveBeenCalled();
-    expect(remote.requestQueue.entries).toHaveLength(2);
-  });
-
-  it('drops the edits the ITF carries so they are not replayed on top of it', async () => {
-    const remote = makeRemote([passageEdit]);
-    await prepareRemoteQueueForStartup(remote, [{ type: 'passage', id: 'p1' }]);
-    expect(remote.requestQueue.entries).toEqual([]);
-    // skip() drops only the first task; the rest would replay on top of the ITF.
-    expect(remote.requestQueue.skip).not.toHaveBeenCalled();
-  });
-
-  it('keeps an edit the ITF does not carry, so it is replayed, not lost', async () => {
-    const remote = makeRemote([passageEdit, teamRename]);
-    await prepareRemoteQueueForStartup(remote, [{ type: 'passage', id: 'p1' }]);
+    await markItfImported(remote, { taskIds: ['t1'] });
     expect(remote.requestQueue.entries).toEqual([teamRename]);
+    // skip() drops only the first task; it is never the way to clear.
+    expect(remote.requestQueue.skip).not.toHaveBeenCalled();
+    expect(needItfSync()).toBe(false);
   });
 
-  it('reports a failed rebuild instead of throwing', async () => {
+  it('a queue-built ITF leaves a pending snapshot ITF due', async () => {
+    markOfflineModeItf();
+    const remote = makeRemote([passageEdit]);
+    await markItfImported(remote, { taskIds: ['t1'] });
+    expect(remote.requestQueue.entries).toEqual([]);
+    expect(needSnapshotItf()).toBe(true);
+    expect(needItfSync()).toBe(true);
+  });
+
+  it('a snapshot ITF clears the offline-mode flag and leaves the queue alone', async () => {
+    markOfflineModeItf();
+    const remote = makeRemote([passageEdit]);
+    await markItfImported(remote, {});
+    expect(remote.requestQueue.shift).not.toHaveBeenCalled();
+    expect(remote.requestQueue.entries).toEqual([passageEdit]);
+    expect(needSnapshotItf()).toBe(false);
+    expect(needItfSync()).toBe(false);
+  });
+
+  it('reports a failed removal instead of throwing', async () => {
     const remote = makeRemote([passageEdit, teamRename]);
-    remote.requestQueue.clear.mockRejectedValueOnce(new Error('settling'));
+    remote.requestQueue.shift.mockRejectedValueOnce(new Error('settling'));
     await expect(
-      prepareRemoteQueueForStartup(remote, [{ type: 'passage', id: 'p1' }])
+      markItfImported(remote, { taskIds: ['t1'] })
     ).resolves.toBeUndefined();
     expect(mockLogError).toHaveBeenCalled();
   });
 
-  it('does nothing without a remote', async () => {
+  it('does nothing to a missing remote', async () => {
     await expect(
-      prepareRemoteQueueForStartup(undefined, [{ type: 'passage', id: 'p1' }])
+      markItfImported(undefined, { taskIds: ['t1'] })
     ).resolves.toBeUndefined();
+  });
+});
+
+describe('needSnapshotItf (TT-7913)', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('is set only by a manual switch to offline mode, and keeps an ITF due', () => {
+    markNeedItfSync();
+    expect(needSnapshotItf()).toBe(false);
+    markOfflineModeItf();
+    expect(needSnapshotItf()).toBe(true);
+    clearNeedItfSync();
+    // The lost-connection flag is gone, but the snapshot is still due.
+    expect(needItfSync()).toBe(true);
   });
 });
 

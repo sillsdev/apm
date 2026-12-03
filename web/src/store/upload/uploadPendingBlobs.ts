@@ -10,6 +10,7 @@ import bugsnagClient from '../../auth/bugsnagClient';
 import { UploadType } from '../../components/UploadType';
 import {
   deleteLocalMediaBlob,
+  getLocalMediaBlob,
   incrementLocalMediaBlobRetry,
   listLocalMediaBlobsByProject,
   listLocalMediaBlobsByStatus,
@@ -275,20 +276,59 @@ export const settleUploadPending = async (args: {
   mediafileId: string | undefined;
   projectId: string;
   identity: PendingUploadIdentity;
+  /** TT-7913: blobs that are takes of their own, never earlier attempts. */
+  keep?: ReadonlySet<string>;
 }): Promise<void> => {
-  const { key, mediafileId, projectId, identity } = args;
+  const { key, mediafileId, projectId, identity, keep } = args;
   await markLocalMediaBlobCloudBacked(key, mediafileId);
   if (identity.passageId) {
     const identityKey = pendingUploadIdentityKey(identity);
     const superseded = (await listUploadPendingEntries(projectId)).filter(
       (e) =>
         e.key !== key &&
+        !keep?.has(e.key) &&
         !isUploadPendingInFlight(e.key) &&
         pendingUploadIdentityKey(e.request.record) === identityKey
     );
     for (const e of superseded) await deleteLocalMediaBlob(e.key);
   }
   notifyUploadPendingChanged();
+};
+
+/** Scopes no passage, so settling removes no other blob. */
+const NO_IDENTITY: PendingUploadIdentity = {
+  planId: '',
+  passageId: '',
+  artifactTypeId: '',
+  originalFile: '',
+};
+
+/**
+ * TT-7913 (Q9): a catch-up ITF carried these takes and the server confirmed
+ * the import, so each still Upload Pending is settled as a drained upload is.
+ * `serverIdFor` gives the mediafile's server id once the pull has brought the
+ * row carrying the key as `offlineId`; until then the blob keeps its key.
+ */
+export const settleUploadPendingFromItf = async (
+  keys: readonly string[],
+  serverIdFor: (key: string) => string | undefined
+): Promise<void> => {
+  // Each key is a take of its own in the ITF (its own mediafile row), so
+  // settling one must not remove another as an earlier attempt.
+  const keep = new Set(keys);
+  for (const key of keys) {
+    const row = await getLocalMediaBlob(key);
+    if (row?.status !== 'uploadPending') continue;
+    await settleUploadPending({
+      keep,
+      key,
+      mediafileId: serverIdFor(key),
+      projectId: row.projectId,
+      identity: isUploadPendingRequest(row.uploadRequest)
+        ? row.uploadRequest.record
+        : NO_IDENTITY,
+    });
+  }
 };
 
 /**
@@ -304,9 +344,25 @@ export const claimUploadPending = (key: string): boolean => {
   return true;
 };
 
+const idleWaiters = new Set<() => void>();
+
 export const releaseUploadPending = (key: string): void => {
   inFlight.delete(key);
+  if (inFlight.size > 0) return;
+  idleWaiters.forEach((resolve) => resolve());
+  idleWaiters.clear();
 };
+
+/**
+ * TT-7913: resolves once no upload is in flight in this tab. A web catch-up
+ * waits for it before building its ITF, so a take the drain was sending
+ * finishes as a per-item upload (and is then on the server, not local-only)
+ * instead of also going in the ITF.
+ */
+export const whenUploadPendingIdle = (): Promise<void> =>
+  inFlight.size === 0
+    ? Promise.resolve()
+    : new Promise((resolve) => idleWaiters.add(resolve));
 
 export const isUploadPendingInFlight = (key: string): boolean =>
   inFlight.has(key);

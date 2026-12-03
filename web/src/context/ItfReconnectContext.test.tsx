@@ -51,13 +51,21 @@ jest.mock('../crud/orbitReset', () => ({
   orbitReset: jest.fn(async () => undefined),
 }));
 const mockExport = jest.fn();
-jest.mock('../store/importexport/itfSyncExport', () => ({
-  exportItfSync: () => mockExport(),
+jest.mock('../store/importexport/reconnectItf', () => ({
+  exportReconnectItf: () => mockExport(),
+  desktopItfDue: async () => true,
 }));
 const mockUpload = jest.fn();
 jest.mock('../store/importexport/uploadItfSync', () => ({
   uploadItfSync: () => mockUpload(),
 }));
+
+// TT-7913: web-only parts; desktop never builds them.
+const mockWebParts = jest.fn();
+jest.mock('./webCatchUpRunner', () => ({
+  webCatchUpRunnerParts: (...args: unknown[]) => mockWebParts(...args),
+}));
+jest.mock('../components/ImportTab', () => ({ ImportTab: () => null }));
 
 const mockQueue = {
   autoProcess: true,
@@ -65,7 +73,8 @@ const mockQueue = {
   entries: [],
   length: 0,
   empty: true,
-  clear: jest.fn(async () => undefined),
+  currentProcessor: undefined,
+  shift: jest.fn(async () => undefined),
   push: jest.fn(),
 };
 const mockGlobals: Record<string, unknown> = {
@@ -225,5 +234,11 @@ describe('ItfReconnectProvider (TT-7911)', () => {
     });
     expect(proceed).toHaveBeenCalledTimes(1);
     expect(needItfSync()).toBe(true);
+  });
+
+  it('registers the desktop runner without the web catch-up steps', async () => {
+    renderProvider();
+    await startRun();
+    expect(mockWebParts).not.toHaveBeenCalled();
   });
 });

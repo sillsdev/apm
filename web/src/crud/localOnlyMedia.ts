@@ -15,9 +15,11 @@ import { offlineIdOf } from './offlineIdCopy';
  * translation after Careful Speech) can see and play it. That record is
  * **local-only**: its id is the Upload Pending blob key, its `audioUrl` is a
  * `local-media:` path, and it has no server id yet. The Upload Pending drain
- * creates it on the server with that key as `offlineId` (TT-7907); when the
- * server row is pulled in, the offline-id rule (`localCopyRemoval`) removes
- * the local-only record, which ends its local-only life.
+ * creates it on the server with that key as `offlineId` (TT-7907), as does a
+ * queue-built ITF; when the server row is pulled in, the offline-id rule ends
+ * its local-only life: the drain's own copy is removed (`localCopyRemoval`),
+ * and a pulled copy is taken over by the local record (`adoptServerCopy`,
+ * TT-7913), which then has a server id.
  *
  * Local-only records are never sent through Orbit's remote queue: the server
  * has no row for them, and the drain is what creates one.
