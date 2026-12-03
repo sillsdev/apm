@@ -85,6 +85,10 @@ class FakeQueue {
     this.tasks.push(task);
     return new Promise<void>(() => undefined);
   });
+  unshift = jest.fn((task: Task) => {
+    this.tasks.unshift(task);
+    return new Promise<void>(() => undefined);
+  });
   /** What a replay would send, in order. */
   sent: Task[] = [];
   retry = jest.fn(async () => {

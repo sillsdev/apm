@@ -18,11 +18,13 @@ jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
 import { TaskQueue } from '@orbit/core';
 import {
   clearQueuedEditsSentByItf,
+  hasInterruptedQueueRewrite,
   ignoreRemovedFromQueue,
   holdRemoteQueue,
   holdRemoteQueueUntilReconnect,
   isRemoteQueueHeld,
   queuedTaskId,
+  recoverItfQueueRewrite,
   releaseRemoteQueueOnReconnect,
 } from './itfQueue';
 
@@ -67,6 +69,11 @@ class FakeQueue {
   push = jest.fn((task: Task) => {
     this.tasks.push(task);
     // A pushed task settles only when it is processed.
+    return new Promise<void>(() => undefined);
+  });
+  unshift = jest.fn((task: Task) => {
+    this.tasks.unshift(task);
+    // Like push: settles only when it is processed.
     return new Promise<void>(() => undefined);
   });
   retry = jest.fn(async () => undefined);
@@ -304,5 +311,140 @@ describe('removing sent tasks from a real TaskQueue (TT-7913)', () => {
     expect(() => ignoreRemovedFromQueue(new Error('HTTP 500'))).toThrow(
       'HTTP 500'
     );
+  });
+});
+
+/**
+ * Catch-up lets the user keep working, so an edit can be queued while the
+ * tasks the ITF sent are removed; and the app can close at any point of that
+ * rewrite. Neither may lose an edit the ITF did not carry. Runs Orbit's own
+ * TaskQueue over a bucket that records every write.
+ */
+describe('rewriting the queue after a confirmed ITF keeps unsent edits', () => {
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+  type Storage = Map<string, unknown>;
+
+  /** A real TaskQueue over `stored`; `onWrite` runs after each write. */
+  const bucketQueue = (stored: Storage, onWrite: () => void = () => {}) => {
+    const bucket = {
+      getItem: async (key: string) => stored.get(key),
+      setItem: async (key: string, value: unknown) => {
+        // As IndexedDB: the value is copied when written.
+        stored.set(key, JSON.parse(JSON.stringify(value)));
+        onWrite();
+      },
+      removeItem: async (key: string) => {
+        stored.delete(key);
+        onWrite();
+      },
+    };
+    return new TaskQueue(
+      { perform: () => new Promise(() => undefined) },
+      {
+        name: 'remote-requests',
+        bucket: bucket as never,
+        autoProcess: false,
+      }
+    );
+  };
+  const storageWith = (ids: string[]): Storage =>
+    new Map([['remote-requests', ids.map((id) => update(id, []))]]);
+  const remoteOf = (queue: TaskQueue) =>
+    ({ requestQueue: queue }) as unknown as JSONAPISource;
+  const idsOf = (queue: TaskQueue) => queue.entries.map(queuedTaskId);
+
+  /** The next start: a new queue over what was stored, then recovery. */
+  const restartFrom = async (snapshot: Storage) => {
+    const queue = bucketQueue(new Map(snapshot));
+    await queue.reified;
+    await recoverItfQueueRewrite(remoteOf(queue));
+    return idsOf(queue);
+  };
+
+  it('keeps an edit saved while the sent tasks are being removed', async () => {
+    let saved = false;
+    const queue = bucketQueue(storageWith(['t1', 't2']), () => {
+      if (saved) return;
+      saved = true;
+      // The user saves an edit during the rewrite (remote-update strategy).
+      queue.push(update('t-new', [])).catch(ignoreRemovedFromQueue);
+    });
+    await queue.reified;
+
+    await clearQueuedEditsSentByItf(remoteOf(queue), ['t1']);
+    await settle();
+
+    expect(idsOf(queue)).toEqual(['t2', 't-new']);
+  });
+
+  it('keeps every unsent edit in storage at each step, so a restart cannot lose one', async () => {
+    const stored = storageWith(['t1', 't2', 't3']);
+    const snapshots: Storage[] = [];
+    const queue = bucketQueue(stored, () => snapshots.push(new Map(stored)));
+    await queue.reified;
+
+    await clearQueuedEditsSentByItf(remoteOf(queue), ['t1', 't3']);
+    await settle();
+
+    expect(idsOf(queue)).toEqual(['t2']);
+    expect(snapshots.length).toBeGreaterThan(2);
+    for (const snapshot of snapshots)
+      expect(await restartFrom(snapshot)).toEqual(['t2']);
+  });
+
+  it('a restart keeps an edit saved during the rewrite, behind the kept ones', async () => {
+    const stored = storageWith(['t1', 't2', 't3']);
+    const snapshots: Storage[] = [];
+    let saved = false;
+    const queue = bucketQueue(stored, () => {
+      snapshots.push(new Map(stored));
+      if (saved) return;
+      saved = true;
+      queue.push(update('t-new', [])).catch(ignoreRemovedFromQueue);
+    });
+    await queue.reified;
+
+    await clearQueuedEditsSentByItf(remoteOf(queue), ['t1']);
+    await settle();
+
+    expect(idsOf(queue)).toEqual(['t2', 't3', 't-new']);
+    // Before t-new reached storage, a restart has nothing of it to keep.
+    for (const snapshot of snapshots.slice(2))
+      expect(await restartFrom(snapshot)).toEqual(['t2', 't3', 't-new']);
+  });
+
+  it('leaves the queue alone at startup when no rewrite was cut short', async () => {
+    const queue = bucketQueue(storageWith(['t1', 't2']));
+    await queue.reified;
+
+    await recoverItfQueueRewrite(remoteOf(queue));
+
+    expect(idsOf(queue)).toEqual(['t1', 't2']);
+    expect(mockLogError).not.toHaveBeenCalled();
+  });
+
+  it('tells startup whether a rewrite was cut short', async () => {
+    const stored = storageWith(['t1', 't2']);
+    const bucket = { getItem: async (key: string) => stored.get(key) };
+    expect(await hasInterruptedQueueRewrite(bucket, 'remote-requests')).toBe(
+      false
+    );
+    stored.set('remote-requests-itf-rewrite', { sentIds: ['t1'], keep: [] });
+    expect(await hasInterruptedQueueRewrite(bucket, 'remote-requests')).toBe(
+      true
+    );
+  });
+
+  it('drops an unreadable rewrite record and reports it, keeping the queue', async () => {
+    const stored = storageWith(['t1']);
+    stored.set('remote-requests-itf-rewrite', 'garbage');
+    const queue = bucketQueue(stored);
+    await queue.reified;
+
+    await recoverItfQueueRewrite(remoteOf(queue));
+
+    expect(idsOf(queue)).toEqual(['t1']);
+    expect(stored.has('remote-requests-itf-rewrite')).toBe(false);
+    expect(mockLogError).toHaveBeenCalled();
   });
 });

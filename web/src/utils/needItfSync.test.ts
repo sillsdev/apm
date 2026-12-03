@@ -116,6 +116,10 @@ describe('markItfImported (TT-7913)', () => {
         queue.entries.push(task);
         return new Promise(() => undefined);
       }),
+      unshift: jest.fn((task: unknown) => {
+        queue.entries.unshift(task);
+        return new Promise(() => undefined);
+      }),
     };
     return { requestQueue: queue } as unknown as JSONAPISource & {
       requestQueue: typeof queue;

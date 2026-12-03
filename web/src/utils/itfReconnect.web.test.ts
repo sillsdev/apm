@@ -58,6 +58,10 @@ class FakeQueue {
     this.tasks.push(task);
     return new Promise<void>(() => undefined);
   });
+  unshift = jest.fn((task: Task) => {
+    this.tasks.unshift(task);
+    return new Promise<void>(() => undefined);
+  });
 }
 const queue = new FakeQueue();
 const remote = { requestQueue: queue } as unknown as JSONAPISource;
