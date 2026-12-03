@@ -12,6 +12,8 @@ import {
   localMediaPath,
 } from '../../utils/localMediaPath';
 import { LocalKey, localUserKey } from '../../utils/localUserKey';
+import { logError, Severity } from '../../utils/logErrorService';
+import bugsnagClient from '../../auth/bugsnagClient';
 import { desktopApi } from './exportBackend';
 import {
   collectQueueChanges,
@@ -63,6 +65,24 @@ export interface BuildQueueItfArgs {
   sourceDate?: string;
   /** Defaults to Electron's zip IPC on desktop, jszip on web. */
   zip?: ItfZipApi;
+  /**
+   * Where the built archive is kept, so a retry of the same backlog sends the
+   * same file and its multipart upload resumes (queueItfArchiveStore).
+   */
+  archives?: QueueItfArchives;
+}
+
+/** A built archive, and what backlog it holds. */
+export interface KeptQueueItf {
+  fingerprint: string;
+  buffer: Uint8Array;
+  fileName: string;
+}
+
+export interface QueueItfArchives {
+  /** The kept archive when it holds this fingerprint's backlog. */
+  load: (fingerprint: string) => Promise<KeptQueueItf | undefined>;
+  save: (archive: KeptQueueItf) => Promise<void>;
 }
 
 /** Used when no data-changes time is stored: every server change is then reported. */
@@ -301,11 +321,58 @@ const queueFileName = () =>
  * carried tasks and marks the takes Cloud-backed after a confirmed import.
  * Resolves undefined when there is nothing to send.
  */
+const hex = (digest: ArrayBuffer) =>
+  Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, '0')
+  ).join('');
+
+const sha256Hex = async (bytes: ArrayBuffer | Uint8Array) =>
+  hex(await crypto.subtle.digest('SHA-256', bytes as BufferSource));
+
+/**
+ * Identifies everything the archive holds except when it was made: the same
+ * fingerprint means the same backlog, so the kept archive can be sent again.
+ * A take's audio is hashed, since a retried Save reuses its blob key.
+ */
+const backlogFingerprint = async (backlog: {
+  sourceDate: string;
+  version: number;
+  taskIds: string[];
+  tables: Map<string, unknown[]>;
+  takes: TakeAudio[];
+}) => {
+  const audio: string[][] = [];
+  for (const take of backlog.takes) {
+    const row = await getLocalMediaBlob(take.blobKey);
+    const digest = row ? await sha256Hex(await row.blob.arrayBuffer()) : '';
+    audio.push([take.blobKey, take.name, digest]);
+  }
+  const text = JSON.stringify({
+    sourceDate: backlog.sourceDate,
+    version: backlog.version,
+    taskIds: backlog.taskIds,
+    tables: [...backlog.tables],
+    audio,
+  });
+  return sha256Hex(new TextEncoder().encode(text));
+};
+
+/** A kept-archive failure costs only a fresh build; report and carry on. */
+const archiveFailed = (step: string) => (err: unknown) => {
+  logError(
+    Severity.info,
+    bugsnagClient,
+    `queue ITF archive ${step} failed: ${String(err)}`
+  );
+  return undefined;
+};
+
 export async function buildQueueItf({
   memory,
   remote,
   sourceDate = lastDataChanges(),
   zip: zipApi = platformZip(),
+  archives,
 }: BuildQueueItfArgs): Promise<QueueItf | undefined> {
   const queue = remote?.requestQueue;
   if (queue) await queue.reified;
@@ -331,6 +398,28 @@ export async function buildQueueItf({
     const rows = tables.get(c.record.type) ?? [];
     rows.push(write(c));
     tables.set(c.record.type, rows);
+  }
+
+  const carried = {
+    records: sent.map((c) => c.record),
+    uploadPendingKeys: takes
+      .filter((t) => t.uploadPending)
+      .map((t) => t.blobKey),
+    taskIds: collected.taskIds,
+  };
+  const fingerprint = archives
+    ? await backlogFingerprint({
+        sourceDate,
+        version: memory.schema.version,
+        taskIds: collected.taskIds,
+        tables,
+        takes,
+      })
+    : undefined;
+  if (archives && fingerprint) {
+    const kept = await archives.load(fingerprint).catch(archiveFailed('load'));
+    if (kept)
+      return { buffer: kept.buffer, fileName: kept.fileName, ...carried };
   }
 
   const zip = await zipApi.zipOpen();
@@ -367,16 +456,13 @@ export async function buildQueueItf({
         take.name
       );
     }
-    const buffer = await zipApi.zipToBuffer(zip);
-    return {
-      buffer: new Uint8Array(buffer),
-      fileName: queueFileName(),
-      records: sent.map((c) => c.record),
-      uploadPendingKeys: takes
-        .filter((t) => t.uploadPending)
-        .map((t) => t.blobKey),
-      taskIds: collected.taskIds,
-    };
+    const buffer = new Uint8Array(await zipApi.zipToBuffer(zip));
+    const fileName = queueFileName();
+    if (archives && fingerprint)
+      await archives
+        .save({ fingerprint, buffer, fileName })
+        .catch(archiveFailed('save'));
+    return { buffer, fileName, ...carried };
   } finally {
     await zipApi.zipClose(zip);
   }
