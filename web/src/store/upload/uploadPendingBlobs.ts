@@ -193,12 +193,15 @@ export const hasUploadPendingForPassage = async (
 /**
  * Drops Upload Pending blobs for this passage (replace-pending / clear
  * recording). Skips keys uploading in this tab. Optional `filter` matches
- * desktop `clearPendingUploads` (e.g. autosave-only).
+ * desktop `clearPendingUploads` (e.g. autosave-only). `keep` names blobs to
+ * spare: a file just imported offline is saved as one, and is the only copy
+ * of its audio.
  */
 export const clearUploadPendingForPassage = async (
   projectId: string,
   query: { planId: string; passageId: string; artifactTypeId?: string | null },
-  filter?: (record: PendingUploadMediaRecord) => boolean
+  filter?: (record: PendingUploadMediaRecord) => boolean,
+  { keep = [] }: { keep?: readonly string[] } = {}
 ): Promise<void> => {
   if (!query.passageId) return;
   const key = pendingUploadPassageKey(query);
@@ -206,6 +209,7 @@ export const clearUploadPendingForPassage = async (
     (e) =>
       pendingUploadPassageKey(e.request.record) === key &&
       !isUploadPendingInFlight(e.key) &&
+      !keep.includes(e.key) &&
       (!filter || filter(e.request.record))
   );
   for (const e of toClear) await deleteLocalMediaBlob(e.key);
