@@ -193,14 +193,11 @@ jest.mock('./AddResourceWizard', () => ({
 }));
 
 jest.mock('./ReferenceTextRows', () => ({ ReferenceTextRows: () => null }));
-jest.mock('./mobile components/AudioResourceCard', () => ({
-  AudioResourceCard: () => null,
-}));
 let mockTextCardMounts = 0;
-jest.mock('./mobile components/TextResourceCard', () => {
+jest.mock('./mobile components/ResourceCard', () => {
   const { useEffect } = jest.requireActual<typeof import('react')>('react');
   return {
-    TextResourceCard: ({ badge }: { badge?: string }) => {
+    ResourceCard: ({ badge }: { badge?: string }) => {
       useEffect(() => {
         mockTextCardMounts += 1;
       }, []);

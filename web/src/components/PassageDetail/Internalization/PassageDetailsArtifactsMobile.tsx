@@ -12,8 +12,7 @@ import { arrayMoveImmutable as arrayMove } from 'array-move';
 import AddResource from './AddResource';
 import { IRow } from '../../../context/PassageDetailContext';
 import { Button, GrowingSpacer } from '../../../control';
-import { AudioResourceCard } from './mobile components/AudioResourceCard';
-import { TextResourceCard } from './mobile components/TextResourceCard';
+import { ResourceCard } from './mobile components/ResourceCard';
 import {
   useSecResCreate,
   useMediaResCreate,
@@ -221,6 +220,15 @@ export function PassageDetailArtifactsMobile() {
       rowData.find((r) => r.id === id)?.mediafile?.attributes?.originalFile ??
         ''
     );
+  };
+
+  const handleView = (id: string) => {
+    const contentType = mediaContentType(
+      rowData.find((r) => r.id === id)?.mediafile
+    );
+    if (contentType === UriLinkType) handleLinkId(id);
+    else if (contentType === MarkDownType) handleMarkDownId(id);
+    else handleDisplayId(id);
   };
 
   const handleDone = async (id: string, res: SectionResourceD | null) => {
@@ -645,42 +653,21 @@ export function PassageDetailArtifactsMobile() {
         >
           {selectedRows.map((value) => (
             <Box key={`item-${value.id}`} sx={{ width: '100%' }}>
-              {/^audio/.test(mediaContentType(value.mediafile)) ? (
-                <AudioResourceCard
-                  row={value}
-                  subtitle={
-                    localizedArtifactCategory(value.artifactCategorySlug) ||
-                    undefined
-                  }
-                  badge={typeBadge(value)}
-                  expandedId={expandedArtifactNameId}
-                  setExpandedId={setExpandedArtifactNameId}
-                  onDone={handleDone}
-                  onEdit={modifiable ? handleEdit : undefined}
-                  onDelete={modifiable ? handleDelete : undefined}
-                />
-              ) : (
-                <TextResourceCard
-                  row={value}
-                  subtitle={
-                    localizedArtifactCategory(value.artifactCategorySlug) ||
-                    undefined
-                  }
-                  badge={typeBadge(value)}
-                  expandedId={expandedArtifactNameId}
-                  setExpandedId={setExpandedArtifactNameId}
-                  onView={
-                    mediaContentType(value.mediafile) === UriLinkType
-                      ? handleLinkId
-                      : mediaContentType(value.mediafile) === MarkDownType
-                        ? handleMarkDownId
-                        : handleDisplayId
-                  }
-                  onDone={handleDone}
-                  onEdit={modifiable ? handleEdit : undefined}
-                  onDelete={modifiable ? handleDelete : undefined}
-                />
-              )}
+              <ResourceCard
+                row={value}
+                onView={handleView}
+                // TODO cleanup: reconsider all these props below
+                subtitle={
+                  localizedArtifactCategory(value.artifactCategorySlug) ||
+                  undefined
+                }
+                badge={typeBadge(value)}
+                expandedId={expandedArtifactNameId}
+                setExpandedId={setExpandedArtifactNameId}
+                onDone={handleDone}
+                onEdit={modifiable ? handleEdit : undefined}
+                onDelete={modifiable ? handleDelete : undefined}
+              />
             </Box>
           ))}
         </VertListDnd>

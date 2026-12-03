@@ -1,37 +1,31 @@
-import {
-  Box,
-  Card,
-  Checkbox,
-  IconButton,
-  SxProps,
-  Typography,
-} from '@mui/material';
+import { useMemo } from 'react';
+import { Box, Checkbox, IconButton, SxProps, Typography } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import { IRow } from '../../../../context/PassageDetailContext';
 import { SectionResourceD } from '../../../../model';
+import MinimalAudioPlayer from '../../../MinimalAudioPlayer';
 import { WrapTitle } from '../../../../control/WrapTitle';
-import { useMemo } from 'react';
+import { resourceClip } from '../resourceClip';
+import { mediaContentType } from '../../../../utils/contentType';
 import { ResourceCardEditActions } from './ResourceCardEditActions';
+import { InternalizeCard } from './InternalizeCard';
 
-// This card is used for non-audio resources in the mobile list.
-// It covers markdown text, URI links, PDFs, images, and other file types
-// that are not routed to the audio player card.
-
+// A resource (not a reference text) in the Internalize list
+// TODO cleanup: consider combining with ReferenceTextCard and InternalizeCard
 interface IProps {
   row: IRow;
-  onView: (id: string) => void;
+  onView?: (id: string) => void;
   expandedId?: string | null;
   setExpandedId: (id: string | null) => void;
   onDone?: (id: string, res: SectionResourceD | null) => void;
   onEdit?: (id: string) => void;
   onDelete?: (id: string) => void;
   subtitle?: string;
-  /** Type tag shown beside the subtitle (e.g. "Linked"). */
   badge?: string;
   sx?: SxProps;
 }
 
-export function TextResourceCard({
+export function ResourceCard({
   row,
   onView,
   expandedId,
@@ -39,15 +33,24 @@ export function TextResourceCard({
   onDone,
   onEdit,
   onDelete,
-  // TODO cleanup: hard-coded English default, shown when a resource has no
-  // category; localize it or show nothing?
-  subtitle = 'Translation Resource',
+  subtitle,
   badge,
   sx = [],
 }: IProps) {
-  const statusColor = useMemo(
-    () => (row.done ? 'grey.400' : 'grey.700'),
-    [row.done]
+  // Currently, cards are either audio resources or visual resources. If we want cards to be able to have both
+  // in the future, we just need a reliable way to detect the presence or absence of a visual resource to be viewed
+  // (can an audio have a transcription? would we want to include or exclude that?)
+  // so we know whether to show the eye icon
+  const isAudio = /^audio/.test(mediaContentType(row.mediafile));
+  // TODO cleanup: hard-coded English defaults, shown when a resource has no
+  // category; localize them or show nothing.
+  const shownSubtitle =
+    subtitle ?? (isAudio ? 'Scripture' : 'Translation Resource');
+  const segments = row.mediafile?.attributes?.segments;
+  const clip = useMemo(
+    () => resourceClip(row.mediafile),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [segments]
   );
 
   const handleDoneToggle = () => {
@@ -57,26 +60,7 @@ export function TextResourceCard({
   };
 
   return (
-    <Card
-      elevation={0}
-      sx={[
-        {
-          width: '100%',
-          minHeight: 'clamp(7.5rem, 16vw, 9rem)',
-          boxSizing: 'border-box',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          border: '2px solid',
-          borderColor: statusColor,
-          borderRadius: 2,
-          backgroundColor: 'background.paper',
-          px: 2,
-          py: 2,
-        },
-        ...[sx].flat(),
-      ]}
-    >
+    <InternalizeCard done={row.done} sx={sx}>
       <Box
         sx={{
           flex: 1,
@@ -101,11 +85,7 @@ export function TextResourceCard({
               setExpandedId={setExpandedId}
               typographyProps={{
                 variant: 'h6',
-                sx: {
-                  lineHeight: 1.25,
-                  color: statusColor,
-                  fontWeight: undefined,
-                },
+                sx: { lineHeight: 1.25, fontWeight: undefined },
               }}
             >
               {row.artifactName}
@@ -124,11 +104,8 @@ export function TextResourceCard({
         </Box>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Typography
-            variant="h6"
-            sx={{ lineHeight: 1.25, color: statusColor }}
-          >
-            {subtitle}
+          <Typography variant="h6" sx={{ lineHeight: 1.25 }}>
+            {shownSubtitle}
           </Typography>
           {badge && (
             <Typography
@@ -148,27 +125,24 @@ export function TextResourceCard({
           )}
         </Box>
 
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <IconButton
-            size="small"
-            // Parent decides what "view" means by content type:
-            // - links open externally
-            // - markdown opens the text dialog
-            // - pdf/images/other files open the media/file viewer
-            onClick={() => onView(row.id)}
-            // TODO cleanup: hard-coded English; localize?
-            aria-label={`View ${row.artifactName}`}
-            sx={{ px: 1.5 }}
-          >
-            <VisibilityIcon fontSize="medium" />
-          </IconButton>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          {!isAudio && onView && (
+            <IconButton
+              size="small"
+              onClick={() => onView(row.id)}
+              // TODO cleanup: hard-coded English; localize?
+              aria-label={`View ${row.artifactName}`}
+              sx={{ px: 1.5 }}
+            >
+              <VisibilityIcon fontSize="medium" />
+            </IconButton>
+          )}
+          {isAudio && (
+            <Box sx={{ flex: 1, minWidth: 0, pr: 2 }}>
+              <MinimalAudioPlayer srcMediaId={row.id} clip={clip} />
+            </Box>
+          )}
+          <Box sx={{ display: 'flex', alignItems: 'center', ml: 'auto' }}>
             <ResourceCardEditActions
               row={row}
               onEdit={onEdit}
@@ -177,7 +151,8 @@ export function TextResourceCard({
           </Box>
         </Box>
       </Box>
-    </Card>
+    </InternalizeCard>
   );
 }
-export default TextResourceCard;
+
+export default ResourceCard;
