@@ -30,6 +30,7 @@ import { logError } from '../../utils/logErrorService';
 import type { PendingUploadMediaRecord } from './pendingMediaUploads';
 import {
   claimUploadPending,
+  whenUploadPendingIdle,
   clearUploadPendingForPassage,
   discardUploadPendingBlob,
   discardUploadPendingForProject,
@@ -293,6 +294,23 @@ describe('Upload Pending claims', () => {
     expect(isUploadPendingInFlight('k')).toBe(false);
     expect(claimUploadPending('k')).toBe(true);
     releaseUploadPending('k');
+  });
+
+  // TT-7913: a catch-up ITF is built only once the take being sent is done.
+  it('tells when no upload is in flight', async () => {
+    await expect(whenUploadPendingIdle()).resolves.toBeUndefined();
+    claimUploadPending('a');
+    claimUploadPending('b');
+    let idle = false;
+    const waiting = whenUploadPendingIdle().then(() => {
+      idle = true;
+    });
+    releaseUploadPending('a');
+    await Promise.resolve();
+    expect(idle).toBe(false);
+    releaseUploadPending('b');
+    await waiting;
+    expect(idle).toBe(true);
   });
 });
 

@@ -1,3 +1,4 @@
+import { isItfReconnectBusy } from '../utils/itfReconnect';
 import {
   createContext,
   useCallback,
@@ -202,7 +203,10 @@ export function UploadPendingLeaveProvider({
     setGate({ ...gate, busy: true, uploadFailed: false });
     const leaving = request.leavingProjectId;
     listUploadPendingEntries(leaving)
-      .then((entries) => drainUploadPending(entries, (e) => uploadOne(e)))
+      // TT-7913: not a take a catch-up ITF is carrying.
+      .then((entries) =>
+        drainUploadPending(entries, (e) => uploadOne(e), isItfReconnectBusy)
+      )
       .then(() => countPending(leaving))
       .then((left) => (left === 0 ? finish(request) : showUploadFailed()))
       .catch((err: unknown) => {

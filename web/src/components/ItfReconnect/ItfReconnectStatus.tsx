@@ -10,6 +10,8 @@ import {
 
 interface IProps {
   status: Exclude<Status, 'idle'>;
+  /** TT-7913: 0–100 when the run knows how far it is. */
+  progress?: number;
   onCancel: () => void;
   onRetry: () => void;
   onClose: () => void;
@@ -30,7 +32,7 @@ const panelSx = {
  * for it (ItfReconnectLeaveDialog).
  */
 export function ItfReconnectStatus(props: Readonly<IProps>) {
-  const { status, onCancel, onRetry, onClose } = props;
+  const { status, progress, onCancel, onRetry, onClose } = props;
   const t = useSelector(importSelector, shallowEqual);
   const ts = useSelector(sharedSelector, shallowEqual);
 
@@ -40,7 +42,11 @@ export function ItfReconnectStatus(props: Readonly<IProps>) {
         <Typography>
           {status === 'applying' ? t.importPending : t.importSyncUp}
         </Typography>
-        <LinearProgress sx={{ my: 1 }} />
+        <LinearProgress
+          sx={{ my: 1 }}
+          variant={progress === undefined ? 'indeterminate' : 'determinate'}
+          value={progress}
+        />
         <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Button
             id="itfReconnectCancel"

@@ -1,20 +1,41 @@
 import type JSONAPISource from '@orbit/jsonapi';
 import { LocalKey } from './localUserKey';
-import type { RecordIdentity } from '@orbit/records';
+import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
 import {
-  dropQueuedEditsCarriedByItf,
+  clearQueuedEditsSentByItf,
   holdRemoteQueueUntilReconnect,
 } from './itfQueue';
+
+/**
+ * TT-7913: true after a manual switch to offline mode. That session has no
+ * remote queue, so its edits go in the snapshot ITF (exportItfSync). A
+ * session that only lost its connection queues its edits and sends the
+ * queue-built ITF instead. Cleared once a snapshot ITF is confirmed or finds
+ * nothing to send.
+ */
+export const needSnapshotItf = () =>
+  localStorage.getItem(LocalKey.needSnapshotItf) === 'true';
+
+export const clearNeedSnapshotItf = () => {
+  localStorage.removeItem(LocalKey.needSnapshotItf);
+};
 
 /** True when an online-linked user has been working offline and we should
  *  consider sending an ITF on the next online Electron start. */
 export const needItfSync = () =>
-  localStorage.getItem(LocalKey.needItfSync) === 'true';
+  localStorage.getItem(LocalKey.needItfSync) === 'true' || needSnapshotItf();
 
 export const markNeedItfSync = () => {
   localStorage.setItem(LocalKey.needItfSync, 'true');
 };
 
+/** A manual switch to (or back from) offline mode: the snapshot ITF is due. */
+export const markOfflineModeItf = () => {
+  markNeedItfSync();
+  localStorage.setItem(LocalKey.needSnapshotItf, 'true');
+};
+
+/** Clears the lost-connection flag; a pending snapshot ITF stays due. */
 export const clearNeedItfSync = () => {
   localStorage.removeItem(LocalKey.needItfSync);
 };
@@ -23,16 +44,21 @@ export const clearNeedItfSync = () => {
  *  coming back online: at an online start, or when a running session gets
  *  its connection back (TT-7911). Callers still skip the upload when the export finds
  *  no records changed since snapshotDate. The flag stays set until that upload
- *  succeeds (or the export finds nothing) so a crash or failed send retries. */
+ *  succeeds (or the export finds nothing) so a crash or failed send retries.
+ *  TT-7913: web keeps no flag. With a catch-up runner registered
+ *  (`webCatchUp`) every web reconnect asks that runner, which sends an ITF
+ *  only for a backlog of N or more. */
 export const shouldRunItfSync = ({
   isElectron,
   offline,
   needItf,
+  webCatchUp = false,
 }: {
   isElectron: boolean;
   offline: boolean;
   needItf: boolean;
-}) => isElectron && !offline && needItf;
+  webCatchUp?: boolean;
+}) => !offline && (isElectron ? needItf : webCatchUp);
 
 /** A dropped network with queued edits is an offline session too, not only a
  *  manual switch to offline mode. Mark it so the next online start sends an
@@ -53,15 +79,17 @@ export const markNeedItfSyncOnDisconnect = ({
   if (needItfSync()) holdRemoteQueueUntilReconnect(remote);
 };
 
-/** Decide what happens to the persisted remote queue at an online start.
- *  - An ITF is about to be sent: drop the queued edits it carries so they are
- *    not also replayed on top of the import, and keep the rest (TT-7911: a
- *    team rename or a delete is not in the ITF; clearing everything lost it).
- *  - Otherwise leave every task in place for `orbitReset` to replay. */
-export const prepareRemoteQueueForStartup = async (
+/**
+ * After the server confirms an ITF import. A queue-built ITF names the queued
+ * tasks it carries: they leave the queue (TT-7913, R3) and any it could not
+ * carry replay per item. A snapshot ITF names none: it sent the offline-mode
+ * edits, so that flag is cleared and the queue is left alone.
+ */
+export const markItfImported = async (
   remote: JSONAPISource | undefined,
-  itfRecords: readonly RecordIdentity[] | undefined
+  file: Pick<ItfSyncFile, 'taskIds'>
 ) => {
-  if (!itfRecords) return;
-  await dropQueuedEditsCarriedByItf(remote, itfRecords);
+  if (file.taskIds) await clearQueuedEditsSentByItf(remote, file.taskIds);
+  else clearNeedSnapshotItf();
+  clearNeedItfSync();
 };

@@ -29,8 +29,9 @@ import {
   resetUnauthorizedRetry,
   skipRemoteQueue,
   needItfSync,
+  needSnapshotItf,
+  clearNeedItfSync,
   shouldRunItfSync,
-  prepareRemoteQueueForStartup,
   recoverBackupSyncFail,
 } from './utils';
 import { isUnauthorized } from './utils/httpError';
@@ -45,7 +46,14 @@ import {
   detachOrbitRemote,
   withCoordinatorLock,
 } from './utils/removeOrbitRemote';
-import { exportItfSync } from './store/importexport/itfSyncExport';
+import {
+  localTakeCount,
+  queuedTaskCount,
+} from './store/importexport/reconnectItf';
+import {
+  sendStartupItfs,
+  startupItfSteps,
+} from './store/importexport/startupItf';
 import { restoreBackup } from './crud/restoreBackup';
 import { AlertSeverity } from './hoc/SnackBar';
 import { updateBackTranslationType } from './crud/updateBackTranslationType';
@@ -58,8 +66,9 @@ import { requestedSchema } from './schema';
 import { logLoginAnalytics } from './crud/logLoginAnalytics';
 import { orbitReset } from './crud/orbitReset';
 import { findRecords } from './crud/tryFindRecord';
-import { RecordIdentity, RecordTransform } from '@orbit/records';
+import { RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
+import { ignoreRemovedFromQueue } from './utils/itfQueue';
 type StategyError = (...args: unknown[]) => unknown;
 
 const addRemoteLinkStrategies = (coordinator: Coordinator) => {
@@ -109,6 +118,8 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
           if (!toSend) return;
           return (this.target as JSONAPISource).update(toSend, ...(rest as []));
         } as unknown as 'update',
+        // TT-7913: a task removed when a confirmed ITF carried it is no error.
+        catch: ignoreRemovedFromQueue,
         blocking: false,
       })
     );
@@ -144,6 +155,8 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
 interface SourcesReturn {
   syncBuffer: Buffer | undefined;
   syncFile: string;
+  /** TT-7913: change report of the startup queue ITF, when it lists changes. */
+  syncReport?: string;
   goRemote: boolean;
 }
 
@@ -210,6 +223,9 @@ const sourcesImpl = async (
   let datachangeremote: JSONAPISource = {} as JSONAPISource;
 
   const offline = !tokenState.accessToken;
+  /** A desktop online start after an offline session sends an ITF. */
+  const startupItfMayRun = () =>
+    shouldRunItfSync({ isElectron, offline, needItf: needItfSync() });
   // A fresh coordinator has no remote yet. Until this login installs one,
   // cancel only when logout has cleared the session. After that, also require
   // the remote sync strategies — the local `remote` object can still answer
@@ -248,6 +264,9 @@ const sourcesImpl = async (
         await coordinator.deactivate();
       }
       remote = new JSONAPISource({
+        // TT-7913: a desktop start that may send a queue-built ITF keeps the
+        // persisted queue from sending until that is done (see below).
+        requestQueueSettings: { autoProcess: !startupItfMayRun() },
         schema: memory?.schema,
         keyMap: memory?.keyMap,
         // Persist the request queue on web too, so edits held while offline
@@ -403,9 +422,8 @@ const sourcesImpl = async (
 
   console.log('Coordinator will log warnings');
 
-  let syncBuffer: Buffer | undefined = undefined;
-  let syncFile = '';
-  let syncRecords: RecordIdentity[] | undefined;
+  let syncReport: string | undefined;
+  let pullAfterItf = false;
   if (!offline && isElectron) {
     // Go Online clears authId so goRemote is usually true; that skips the
     // !goRemote restore path, while RestoreBackupOnMount is still racing.
@@ -416,22 +434,29 @@ const sourcesImpl = async (
     // Electron start used to run ITFSYNC whenever restore found
     // offlineAvailable projects with dateUpdated > snapshotDate (including
     // ordinary online edits since the last data-changes poll).
-    if (
-      shouldRunItfSync({
-        isElectron,
-        offline,
-        needItf: needItfSync(),
-      })
-    ) {
-      const itf = await exportItfSync({
+    if (startupItfMayRun()) {
+      // TT-7913 (startupItfSteps, sendStartupItfs): a backlog of N or more
+      // queued edits goes in a queue-built ITF, and offline mode's edits in
+      // the snapshot ITF, as one run with one progress bar and Cancel. Each
+      // clears its flags and carried tasks only once the server confirms it.
+      // Below N the queue replays per item once this start is done.
+      const steps = startupItfSteps({
+        queued: await queuedTaskCount(remote),
+        takes: await localTakeCount(memory),
+        snapshotDue: needSnapshotItf(),
+      });
+      if (!steps.queue && !steps.snapshot) clearNeedItfSync();
+      const sent = await sendStartupItfs({
+        remote,
         memory,
         backup,
         getOfflineProject,
+        token: tokenState.accessToken,
         errorReporter,
+        steps,
       });
-      syncBuffer = itf?.buffer;
-      syncFile = itf?.fileName ?? '';
-      syncRecords = itf?.records;
+      syncReport = sent.report;
+      pullAfterItf = sent.sent;
     }
   }
   ensureOnline();
@@ -442,10 +467,9 @@ const sourcesImpl = async (
     // order); remote-update-fail is already attached and skips a task the
     // server rejects.
     // Desktop (TT-7905): this used to skip unconditionally, which dropped the
-    // oldest queued offline edit on every online start. Drop only the queued
-    // edits the ITF being sent already holds (TT-7911); orbitReset replays
-    // the rest.
-    if (isElectron) await prepareRemoteQueueForStartup(remote, syncRecords);
+    // oldest queued offline edit on every online start. TT-7913: the startup
+    // queue ITF above cleared the tasks it carried; what is left sends now.
+    if (remote.requestQueue) remote.requestQueue.autoProcess = true;
     await remote.activated;
     console.log(`Activated remote for user: ${tokData.sub}`);
     let uRecs = (await remote.query((q) =>
@@ -466,7 +490,12 @@ const sourcesImpl = async (
       );
       await orbitReset(remote, setOrbitRetries);
     }
-    if (Date.now() - new Date(user.attributes.dateUpdated).getTime() <= 60000) {
+    // TT-7913: the startup ITF's rows come down now, so a record made
+    // offline takes over its server copy before the user sees it.
+    if (
+      pullAfterItf ||
+      Date.now() - new Date(user.attributes.dateUpdated).getTime() <= 60000
+    ) {
       console.log(`Forcing data changes`);
       await forceDataChanges();
       console.log(`Forcing complete`);
@@ -501,7 +530,8 @@ const sourcesImpl = async (
     setUser('');
     throw new BootstrapCancelled();
   }
-  return { syncBuffer, syncFile, goRemote };
+  // TT-7913: the startup ITFs go from here now; ImportTab shows the report.
+  return { syncBuffer: undefined, syncFile: '', syncReport, goRemote };
 };
 
 export const Sources = (

@@ -2,6 +2,8 @@
  * TT-7911: when the connection comes back during a session that needs an ITF,
  * the ITF is built and sent instead of replaying the queued offline edits it
  * carries. Cancel and failure keep the flag and replay the queue normally.
+ * TT-7913 (R3): after a confirmed import the queued tasks the ITF carried
+ * (its taskIds) leave the queue; a snapshot ITF (offline mode) clears none.
  */
 jest.mock('../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', snagId: '' },
@@ -32,7 +34,9 @@ import {
 import {
   markNeedItfSync,
   markNeedItfSyncOnDisconnect,
+  markOfflineModeItf,
   needItfSync,
+  needSnapshotItf,
 } from './needItfSync';
 import { isRemoteQueueHeld, releaseRemoteQueueOnReconnect } from './itfQueue';
 import { orbitReset } from '../crud/orbitReset';
@@ -73,9 +77,10 @@ class FakeQueue {
   get empty() {
     return this.tasks.length === 0;
   }
-  clear = jest.fn(async () => {
-    this.tasks = [];
-  });
+  get currentProcessor() {
+    return undefined;
+  }
+  shift = jest.fn(async () => this.tasks.shift());
   push = jest.fn((task: Task) => {
     this.tasks.push(task);
     return new Promise<void>(() => undefined);
@@ -88,10 +93,15 @@ class FakeQueue {
   });
 }
 
+/** A queue-built ITF that carries both queued edits. */
 const itfFile = (): ItfSyncFile => ({
   buffer: Buffer.from('itf'),
   fileName: 'sync.itf',
-  records: [{ type: 'passage', id: 'p1' }],
+  records: [
+    { type: 'passage', id: 'p1' },
+    { type: 'organization', id: 'o1' },
+  ],
+  taskIds: ['t-passage', 't-org'],
 });
 
 const deferred = <T>() => {
@@ -144,7 +154,7 @@ describe('ITF on reconnect (TT-7911)', () => {
     unsubscribe();
   });
 
-  it('sends the ITF and drops the edits it carries instead of replaying them', async () => {
+  it('sends the ITF and clears the queued edits instead of replaying them', async () => {
     markNeedItfSync();
     const queue = new FakeQueue([editPassage, renameTeam]);
     const runner = makeRunner(queue);
@@ -152,16 +162,75 @@ describe('ITF on reconnect (TT-7911)', () => {
     expect(startItfOnReconnect({ offline: false })).toBe(true);
     await whenItfReconnectSettled();
 
-    expect(runner.exportItf).toHaveBeenCalledTimes(1);
+    // The export gets the remote whose queue it builds the ITF from.
+    expect(runner.exportItf).toHaveBeenCalledWith(runner.getRemote());
     expect(runner.uploadItf).toHaveBeenCalledTimes(1);
-    // Only the edit the ITF does not carry is replayed.
-    expect(queue.sent).toEqual([renameTeam]);
+    // Both went in the ITF; nothing replays.
+    expect(queue.sent).toEqual([]);
+    expect(queue.entries).toEqual([]);
     expect(needItfSync()).toBe(false);
     expect(runner.afterSent).toHaveBeenCalled();
     expect(getItfReconnectStatus()).toBe('sent');
     expect(statuses).toEqual(
       expect.arrayContaining(['exporting', 'uploading', 'sent'])
     );
+  });
+
+  it('removes exactly the tasks the ITF reports carrying', async () => {
+    markNeedItfSync();
+    const queue = new FakeQueue([editPassage, renameTeam]);
+    makeRunner(queue, {
+      exportItf: jest.fn(async () => ({
+        ...itfFile(),
+        taskIds: ['t-passage'],
+      })),
+    });
+
+    startItfOnReconnect({ offline: false });
+    await whenItfReconnectSettled();
+
+    expect(queue.sent).toEqual([renameTeam]);
+    expect(getItfReconnectStatus()).toBe('sent');
+  });
+
+  it('clears nothing after a snapshot ITF, and the offline-mode flag goes', async () => {
+    markOfflineModeItf();
+    const queue = new FakeQueue([editPassage]);
+    makeRunner(queue, {
+      exportItf: jest.fn(async () => ({
+        buffer: Buffer.from('itf'),
+        fileName: 'snapshot.itf',
+        records: [],
+      })),
+    });
+
+    startItfOnReconnect({ offline: false });
+    await whenItfReconnectSettled();
+
+    expect(queue.sent).toEqual([editPassage]);
+    expect(needSnapshotItf()).toBe(false);
+    expect(needItfSync()).toBe(false);
+  });
+
+  it('replays an edit queued during the upload, which the ITF does not hold', async () => {
+    markNeedItfSync();
+    const queue = new FakeQueue([editPassage]);
+    const upload = deferred<void>();
+    makeRunner(queue, {
+      exportItf: jest.fn(async () => ({
+        ...itfFile(),
+        taskIds: ['t-passage'],
+      })),
+      uploadItf: jest.fn(() => upload.promise),
+    });
+
+    startItfOnReconnect({ offline: false });
+    await flush();
+    void queue.push(renameTeam);
+    upload.resolve();
+    await whenItfReconnectSettled();
+
+    expect(queue.sent).toEqual([renameTeam]);
   });
 
   it('exports before any replay can start and holds the queue until sent', async () => {
@@ -244,7 +313,7 @@ describe('ITF on reconnect (TT-7911)', () => {
     expect(getItfReconnectStatus()).toBe('cancelled');
     expect(needItfSync()).toBe(true);
     // Nothing is dropped; every queued edit is replayed one at a time.
-    expect(queue.clear).not.toHaveBeenCalled();
+    expect(queue.shift).not.toHaveBeenCalled();
     expect(queue.sent).toEqual([editPassage, renameTeam]);
     expect(queue.autoProcess).toBe(true);
     expect(runner.afterSent).not.toHaveBeenCalled();
@@ -377,8 +446,8 @@ describe('queue held from the disconnect (TT-7911)', () => {
     await whenItfReconnectSettled();
 
     expect(runner.uploadItf).toHaveBeenCalledTimes(1);
-    // The passage edit went in the ITF only; the team rename replays after.
-    expect(queue.sent).toEqual([renameTeam]);
+    // Both travel in the queue-built ITF only (R3); neither replays.
+    expect(queue.sent).toEqual([]);
     expect(isRemoteQueueHeld()).toBe(false);
     expect(queue.autoProcess).toBe(true);
   });

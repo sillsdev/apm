@@ -1,6 +1,5 @@
 import type JSONAPISource from '@orbit/jsonapi';
 import type { Task } from '@orbit/core';
-import type { RecordIdentity } from '@orbit/records';
 import logError, { Severity } from './logErrorService';
 import bugsnagClient from '../auth/bugsnagClient';
 
@@ -69,75 +68,77 @@ export const releaseRemoteQueueOnReconnect = () => {
   release?.();
 };
 
-const recordKey = (r: RecordIdentity) => `${r.type}:${r.id}`;
-
-export const itfRecordKeys = (records: readonly RecordIdentity[]) =>
-  new Set(records.map(recordKey));
-
-const isRecordIdentity = (value: unknown): value is RecordIdentity =>
-  typeof value === 'object' &&
-  value !== null &&
-  typeof (value as RecordIdentity).type === 'string' &&
-  typeof (value as RecordIdentity).id === 'string';
-
-/** Operations of a queued update, read from a task persisted in IndexedDB. */
-const taskOperations = (task: Task): unknown[] => {
-  if (task.type !== 'update') return [];
-  const data = task.data;
-  if (typeof data !== 'object' || data === null) return [];
-  const ops = (data as { operations?: unknown }).operations;
-  if (Array.isArray(ops)) return ops;
-  return ops === undefined ? [] : [ops];
+/** A queued task's id (its transform id), read from a task persisted in
+ *  IndexedDB; undefined for a malformed one. */
+export const queuedTaskId = (task: Task): string | undefined => {
+  const data: unknown = task.data;
+  if (typeof data !== 'object' || data === null) return undefined;
+  const { id } = data as { id?: unknown };
+  return typeof id === 'string' && id !== '' ? id : undefined;
 };
 
 /**
- * True when the ITF already sends what this queued update would: every
- * operation writes a record the export included. A delete is never carried
- * (the ITF holds records, not removals), nor is a query.
+ * TT-7913: why a task's own promise rejects when the queue is rebuilt: its
+ * edit went in a confirmed ITF, or the task is queued again behind it.
+ * Nothing to report.
  */
-export const isTaskCarriedByItf = (
-  task: Task,
-  carried: ReadonlySet<string>
-): boolean => {
-  const ops = taskOperations(task);
-  return (
-    ops.length > 0 &&
-    ops.every((op) => {
-      if (typeof op !== 'object' || op === null) return false;
-      const { op: kind, record } = op as { op?: unknown; record?: unknown };
-      return (
-        kind !== 'removeRecord' &&
-        isRecordIdentity(record) &&
-        carried.has(recordKey(record))
-      );
-    })
-  );
+export class RemovedFromQueue extends Error {
+  constructor() {
+    super('Removed from the remote queue (sent in an ITF, or queued again)');
+    this.name = 'RemovedFromQueue';
+  }
+}
+
+/**
+ * The remote-update strategy's catch: a task removed by the rebuild is no
+ * error; anything else is passed on as before.
+ */
+export const ignoreRemovedFromQueue = (error: unknown): void => {
+  if (error instanceof Error && error.name === 'RemovedFromQueue') return;
+  throw error;
 };
 
 /**
- * Removes the queued edits an ITF carries, keeping every other task in order
- * for the caller to replay. Edits the ITF does not carry (a team rename, a
- * delete, a project not marked for offline) would otherwise be lost.
+ * Empties the queue. TaskQueue#clear rejects every removed task's promise,
+ * which nothing handles for a task restored from the bucket (TT-7909 finding
+ * 4: one unhandled rejection per task, and Bugsnag keeps only 10 events a
+ * session). So the tasks go one at a time, each one's promise handled first.
+ */
+const removeAllTasks = async (queue: JSONAPISource['requestQueue']) => {
+  while (queue.length > 0) {
+    // The rejection below is on purpose; see RemovedFromQueue.
+    queue.currentProcessor?.settle().catch(() => undefined);
+    await queue.shift(new RemovedFromQueue());
+  }
+};
+
+/**
+ * TT-7913 (R3): once the server confirms a queue-built ITF, the queued tasks
+ * it carried (`taskIds`) were sent, so they leave the queue instead of
+ * replaying. Tasks it could not carry, and edits queued after it was built,
+ * stay in order for the caller to replay.
  * Never sends anything itself and never throws: a failure is reported and the
  * queue then replays on top of the ITF, which the import tolerates.
  */
-export const dropQueuedEditsCarriedByItf = async (
+export const clearQueuedEditsSentByItf = async (
   remote: JSONAPISource | undefined,
-  records: readonly RecordIdentity[]
+  taskIds: readonly string[]
 ) => {
   const queue = remote?.requestQueue;
   if (!queue) return;
   const autoProcess = queue.autoProcess;
   try {
-    // Before the persisted queue is reified it can report no tasks.
     await queue.reified;
-    const carried = itfRecordKeys(records);
-    const keep = queue.entries.filter((t) => !isTaskCarriedByItf(t, carried));
+    const sent = new Set(taskIds);
+    const keep = queue.entries.filter((t) => {
+      const id = queuedTaskId(t);
+      return id === undefined || !sent.has(id);
+    });
     if (keep.length === queue.length) return;
     // TaskQueue cannot remove a task from the middle; rebuild it. With
     // autoProcess off nothing is sent while the kept tasks go back in.
     queue.autoProcess = false;
-    await queue.clear();
+    await removeAllTasks(queue);
     for (const task of keep) {
       // push() settles when the task is eventually sent; a send failure is
       // handled by the remote-update-fail strategy, not here.

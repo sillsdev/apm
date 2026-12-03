@@ -47,6 +47,23 @@ jest.mock('../store/upload/uploadPendingBlobs', () => ({
   isUploadPendingInFlight: () => false,
 }));
 
+/** A reconnect run (catch-up decision or ITF) is under way. */
+let mockCatchUpBusy = false;
+const mockSettledListeners = new Set<() => void>();
+jest.mock('../utils/itfReconnect', () => ({
+  isItfReconnectBusy: () => mockCatchUpBusy,
+  subscribeItfReconnectSettled: (listener: () => void) => {
+    mockSettledListeners.add(listener);
+    return () => mockSettledListeners.delete(listener);
+  },
+}));
+/** The run settles: the drain may go on. */
+const settleCatchUp = () =>
+  act(() => {
+    mockCatchUpBusy = false;
+    mockSettledListeners.forEach((l) => l());
+  });
+
 jest.mock('../utils/infoMsg', () => ({
   infoMsg: (err: Error, msg: string) => Object.assign(err, { message: msg }),
 }));
@@ -128,6 +145,7 @@ describe('useUploadPendingRetry', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockIsElectron = false;
+    mockCatchUpBusy = false;
     setOnline(true);
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
@@ -142,6 +160,7 @@ describe('useUploadPendingRetry', () => {
       errorReporter: 'reporter',
       importexportBusy: false,
       user: 'user-1',
+      connected: true,
     });
     mockListUploadPendingEntries.mockResolvedValue([]);
     mockCompletePendingUploadRetry.mockResolvedValue(undefined);
@@ -158,6 +177,78 @@ describe('useUploadPendingRetry', () => {
     expect(mockCompletePendingUploadRetry).toHaveBeenCalledWith(
       expect.objectContaining({ stringId: 'mf-a' })
     );
+  });
+
+  // TT-7913: the catch-up ITF carries these takes; the drain must not race it.
+  it('waits while a catch-up run decides or sends, and drains once it settles', async () => {
+    mockCatchUpBusy = true;
+    mockListUploadPendingEntries.mockResolvedValue([entry('a')]);
+    renderHook(() => useUploadPendingRetry());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(uploadedKeys()).toEqual([]);
+
+    // Settled: confirmed (the takes are Cloud-backed and no longer listed),
+    // or cancelled/failed (they are, and go per item now).
+    settleCatchUp();
+    await waitFor(() => expect(uploadedKeys()).toEqual(['a']));
+  });
+
+  it('does not drain on the online event before the app sees the reconnect', async () => {
+    mockGlobals.connected = false;
+    mockListUploadPendingEntries.mockResolvedValue([entry('a')]);
+    const { rerender } = renderHook(() => useUploadPendingRetry());
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(uploadedKeys()).toEqual([]);
+
+    // The reconnect edge: no catch-up run started (below N), so it drains.
+    mockGlobals.connected = true;
+    rerender();
+    await waitFor(() => expect(uploadedKeys()).toEqual(['a']));
+  });
+
+  it('holds through a catch-up run started at the reconnect edge', async () => {
+    mockGlobals.connected = false;
+    mockListUploadPendingEntries.mockResolvedValue([entry('a')]);
+    const { rerender } = renderHook(() => useUploadPendingRetry());
+    // The edge started a run before `connected` turned true.
+    mockCatchUpBusy = true;
+    mockGlobals.connected = true;
+    rerender();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(uploadedKeys()).toEqual([]);
+
+    settleCatchUp();
+    await waitFor(() => expect(uploadedKeys()).toEqual(['a']));
+  });
+
+  it('stops between takes when a catch-up run starts, and resumes after it', async () => {
+    const finishNext = uploadsWaitForTest();
+    mockListUploadPendingEntries.mockResolvedValue([entry('a'), entry('b')]);
+    renderHook(() => useUploadPendingRetry());
+    await waitFor(() => expect(uploadedKeys()).toEqual(['a']));
+
+    // A run starts while take a is in flight: a finishes, b waits.
+    mockCatchUpBusy = true;
+    await finishNext();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(uploadedKeys()).toEqual(['a']);
+
+    // Cancelled: b now goes per item.
+    mockListUploadPendingEntries.mockResolvedValue([entry('b')]);
+    settleCatchUp();
+    await waitFor(() => expect(uploadedKeys()).toEqual(['a', 'b']));
+    await finishNext();
   });
 
   it('requestDrain returns while an upload is still in flight', async () => {

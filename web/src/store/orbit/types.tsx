@@ -10,6 +10,8 @@ export interface IApiError extends Exception {
 export interface IFetchResults {
   syncBuffer: Buffer;
   syncFile: string;
+  /** TT-7913: change report of the startup queue ITF, when it lists changes. */
+  syncReport?: string;
   goRemote: boolean;
 }
 

@@ -2,6 +2,7 @@ import {
   _electron as electron,
   ElectronApplication,
   Page,
+  Response,
 } from '@playwright/test';
 import path from 'path';
 import os from 'os';
@@ -340,4 +341,117 @@ async function expectPoll<T>(
   throw new Error(
     `expectPoll: condition not met within ${timeoutMs}ms (last value: ${JSON.stringify(last)})`
   );
+}
+
+/**
+ * TT-7913: what the server answered an ITF import with, for the test log.
+ * Only the status and, for the sync import, the change report's entries
+ * (table, and whether the row had changed online): the upload responses
+ * carry presigned URLs, and the report carries user records.
+ */
+export function logImportResponses(apiHost: string) {
+  return async (r: Response) => {
+    const url = r.url();
+    if (!url.startsWith(`${apiHost}/api/offlineData/`)) return;
+    const where = `${r.request().method()} ${url.slice(apiHost.length).split('?')[0]}`;
+    if (!/\/offlineData\/sync\//.test(url)) {
+      console.log(`server: ${r.status()} ${where}`);
+      return;
+    }
+    let summary = '';
+    try {
+      const body = (await r.json()) as { status?: number; message?: string };
+      const report: unknown = JSON.parse(body.message ?? '[]');
+      summary = Array.isArray(report)
+        ? `report: ${report.length} entr${report.length === 1 ? 'y' : 'ies'} ` +
+          JSON.stringify(
+            report.map((e: { type?: string; online?: unknown }) =>
+              e.online ? `${e.type} (changed online)` : e.type
+            )
+          )
+        : `message: ${String(body.message).slice(0, 300)}`;
+    } catch {
+      summary = '(no JSON body)';
+    }
+    console.log(`server: ${r.status()} ${where} ${summary}`);
+  };
+}
+
+/**
+ * Deletes every team whose card shows `text` (e.g. a run's stamp), in one
+ * app session, so a test that renamed a team several times leaves none.
+ */
+export async function deleteTeamsMatching(
+  text: string,
+  credentials: { username: string; password: string }
+): Promise<void> {
+  const launched = await launchApp();
+  try {
+    const authed = await loginToTeamScreen(launched, credentials);
+    await authed
+      .getByText('Personal Audio Projects')
+      .waitFor({ state: 'visible', timeout: 60_000 });
+    for (let i = 0; i < 10; i++) {
+      const teamCard = authed
+        .locator('#TeamItem')
+        .filter({ hasText: text })
+        .first();
+      const exists = await teamCard
+        .waitFor({ state: 'visible', timeout: 15_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!exists) return;
+      await teamCard.locator('#teamSettings').click();
+      await authed.locator('#teamDialog').waitFor({ state: 'visible' });
+      await authed.getByRole('button', { name: 'Advanced' }).click();
+      await authed.locator('#deleteExpand').click();
+      await authed.locator('#alertYes').click();
+      await waitForOrbitQueueEmpty(authed, 'remote', 60_000);
+    }
+  } finally {
+    await closeApp(launched);
+  }
+}
+
+/**
+ * Renames the team `times` times, ending at `to`. Each save while the API is
+ * down is one queued Orbit transform. Keep `times` small: after a few failed
+ * saves the app disables the team settings.
+ */
+export async function renameTeamTimes(
+  page: Page,
+  from: string,
+  to: string,
+  times: number
+): Promise<void> {
+  let name = from;
+  for (let i = 1; i <= times; i++) {
+    const next = i === times ? to : `${from} r${i}`;
+    const card = page.locator('#TeamItem').filter({ hasText: name });
+    const shown = await card
+      .waitFor({ state: 'visible', timeout: 20_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!shown) {
+      const teams = await page
+        .locator('#TeamItem')
+        .allInnerTexts()
+        .catch(() => []);
+      throw new Error(
+        `rename ${i}: no team card "${name}"; cards: ${JSON.stringify(
+          teams.map((t) => t.split('\n')[0])
+        )}`
+      );
+    }
+    await card.locator('#teamSettings').click({ timeout: 20_000 });
+    await page
+      .locator('#teamDialog')
+      .waitFor({ state: 'visible', timeout: 20_000 });
+    await page.locator('#teamName').fill(next, { timeout: 20_000 });
+    await page.locator('#teamCommit').click({ timeout: 20_000 });
+    await page
+      .locator('#teamDialog')
+      .waitFor({ state: 'hidden', timeout: 20_000 });
+    name = next;
+  }
 }

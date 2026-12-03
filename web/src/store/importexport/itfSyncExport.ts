@@ -5,17 +5,32 @@ import type bugsnagClient from '../../auth/bugsnagClient';
 import type { OfflineProject, Plan, VProject } from '../../model';
 import { ExportType } from './types';
 import { electronExport } from './electronExport';
-import { clearNeedItfSync } from '../../utils/needItfSync';
+import {
+  clearNeedItfSync,
+  clearNeedSnapshotItf,
+} from '../../utils/needItfSync';
 import logError, { Severity } from '../../utils/logErrorService';
 import { infoMsg } from '../../utils/infoMsg';
 
-/** An ITF ready to send, and the records it carries. */
+/** An ITF ready to send, and the records it carries. Desktop (after IPC) and
+ *  web (jszip, TT-7912) both hand over a Uint8Array. */
 export interface ItfSyncFile {
-  buffer: Buffer;
+  buffer: Uint8Array;
   fileName: string;
-  /** Queued offline edits to these records must not also be replayed. */
+  /** The records the ITF carries. */
   records: RecordIdentity[];
+  /** Web: Upload Pending takes inside, marked Cloud-backed after import (Q9). */
+  uploadPendingKeys?: string[];
+  /**
+   * TT-7913: ids of the queued tasks the ITF was built from; they leave the
+   * remote queue once the import is confirmed. Left out by a snapshot export,
+   * which carries whatever was queued when it ran.
+   */
+  taskIds?: string[];
 }
+
+/** The startup sync (Sources → ImportTab) still hands a Buffer on. */
+export type DesktopItfSyncFile = ItfSyncFile & { buffer: Buffer };
 
 export interface ExportItfSyncArgs {
   memory: Memory;
@@ -36,7 +51,7 @@ export async function exportItfSync({
   backup,
   getOfflineProject,
   errorReporter,
-}: ExportItfSyncArgs): Promise<ItfSyncFile | undefined> {
+}: ExportItfSyncArgs): Promise<DesktopItfSyncFile | undefined> {
   try {
     const fr = await electronExport(
       ExportType.ITFSYNC,
@@ -52,6 +67,7 @@ export async function exportItfSync({
     if (!fr || fr.changes <= 0) {
       // Nothing to send — don't keep retrying an empty export.
       clearNeedItfSync();
+      clearNeedSnapshotItf();
       return undefined;
     }
     if (!fr.buffer) throw new Error('ITFSYNC export returned no data');

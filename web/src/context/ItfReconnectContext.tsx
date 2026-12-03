@@ -11,17 +11,22 @@ import type IndexedDBSource from '@orbit/indexeddb';
 import type JSONAPISource from '@orbit/jsonapi';
 import type Memory from '@orbit/memory';
 import { isElectron } from '../../api-variable';
+import { ImportTab } from '../components/ImportTab';
 import { ItfReconnectLeaveDialog } from '../components/ItfReconnect/ItfReconnectLeaveDialog';
 import { ItfReconnectStatus } from '../components/ItfReconnect/ItfReconnectStatus';
 import { orbitReset } from '../crud/orbitReset';
 import { useOfflnProjRead } from '../crud/useOfflnProjRead';
-import { exportItfSync } from '../store/importexport/itfSyncExport';
+import {
+  desktopItfDue,
+  exportReconnectItf,
+} from '../store/importexport/reconnectItf';
 import { uploadItfSync } from '../store/importexport/uploadItfSync';
 import { infoMsg } from '../utils/infoMsg';
 import {
   canCancelItf,
   cancelItfReconnect,
   dismissItfReconnect,
+  getItfReconnectProgress,
   getItfReconnectStatus,
   isItfRunning,
   runItfReconnect,
@@ -38,13 +43,16 @@ import {
   type GuardItfLeave,
 } from './itfReconnectLeave';
 import { useGetGlobal, useGlobal } from './useGlobal';
+import { webCatchUpRunnerParts } from './webCatchUpRunner';
 
 /**
  * TT-7911: owns the ITF sent when a running desktop session gets its
  * connection back (started by useCheckOnline). Registers the export/upload
  * the run needs, shows its progress with a cancel, and holds a project switch
  * or logout until it finishes, like the Upload Pending leave gate.
- * Web registers nothing yet (TT-7912), so reconnect keeps replaying the queue.
+ * TT-7913: on web the runner is the catch-up path (webCatchUpRunner): it
+ * sends an ITF only for a backlog of N or more, and afterwards shows the
+ * import's change report in ImportTab (Q11).
  */
 export function ItfReconnectProvider({
   children,
@@ -61,7 +69,13 @@ export function ItfReconnectProvider({
     subscribeItfReconnect,
     getItfReconnectStatus
   );
+  const progress = useSyncExternalStore(
+    subscribeItfReconnect,
+    getItfReconnectProgress
+  );
   const [leaveWaiting, setLeaveWaiting] = useState(false);
+  /** Change report of the last web catch-up, until the user closes it. */
+  const [catchUpReport, setCatchUpReport] = useState<string>();
   /** The leave waiting for the ITF; cleared when the user stays. */
   const pendingLeave = useRef<(() => void) | undefined>(undefined);
 
@@ -85,7 +99,8 @@ export function ItfReconnectProvider({
   });
 
   useEffect(() => {
-    if (!isElectron) return;
+    // The run outlives a remount; drop a report that arrives after unmount.
+    let mounted = true;
     const runner: ItfReconnectRunner = {
       // The startup sync (ImportTab) and other imports set importexportBusy.
       canStart: () => {
@@ -100,10 +115,11 @@ export function ItfReconnectProvider({
           ? (coordinator.getSource('remote') as JSONAPISource)
           : undefined;
       },
-      exportItf: () => {
+      exportItf: (remote) => {
         const { coordinator, getOfflineProject, errorReporter } =
           latest.current;
-        return exportItfSync({
+        return exportReconnectItf({
+          remote,
           memory: coordinator.getSource('memory') as Memory,
           backup: coordinator.getSource('backup') as IndexedDBSource,
           getOfflineProject,
@@ -135,8 +151,42 @@ export function ItfReconnectProvider({
           )
         ),
     };
-    setItfReconnectRunner(runner);
-    return () => setItfReconnectRunner(undefined);
+    const webParts = () =>
+      webCatchUpRunnerParts({
+        env: () => {
+          const {
+            coordinator,
+            getOfflineProject,
+            forceDataChanges,
+            errorReporter,
+          } = latest.current;
+          return {
+            memory: coordinator.getSource('memory') as Memory,
+            backup: coordinator.getSource('backup') as IndexedDBSource,
+            getOfflineProject,
+            errorReporter,
+            pull: () => forceDataChanges(),
+          };
+        },
+        showReport: (report) => {
+          if (mounted) setCatchUpReport(report);
+        },
+      });
+    // TT-7913 (R2): desktop takes the ITF only for a backlog of N or more.
+    const desktopCheckDue = (remote: JSONAPISource | undefined) =>
+      desktopItfDue(
+        remote,
+        latest.current.coordinator.getSource('memory') as Memory
+      );
+    setItfReconnectRunner(
+      isElectron
+        ? { ...runner, checkDue: desktopCheckDue }
+        : { ...runner, ...webParts() }
+    );
+    return () => {
+      mounted = false;
+      setItfReconnectRunner(undefined);
+    };
   }, []);
 
   const guardLeave = useCallback<GuardItfLeave>((proceed) => {
@@ -172,9 +222,20 @@ export function ItfReconnectProvider({
       {status !== 'idle' && (
         <ItfReconnectStatus
           status={status}
+          progress={progress}
           onCancel={cancelItfReconnect}
           onRetry={handleRetry}
           onClose={dismissItfReconnect}
+        />
+      )}
+      {catchUpReport && (
+        <ImportTab
+          isOpen
+          report={catchUpReport}
+          offerPtf={false}
+          onOpen={(open) => {
+            if (!open) setCatchUpReport(undefined);
+          }}
         />
       )}
       {leaveWaiting && (
