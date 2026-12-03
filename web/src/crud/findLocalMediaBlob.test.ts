@@ -44,14 +44,14 @@ describe('findLocalMediaBlob', () => {
     await deleteDb();
   });
 
-  it('returns undefined for an empty id without opening the store', async () => {
+  it('returns undefined for no ids without opening the store', async () => {
     const spy = jest.spyOn(store, 'getLocalMediaBlob');
-    await expect(findLocalMediaBlob('', '')).resolves.toBeUndefined();
+    await expect(findLocalMediaBlob([], '')).resolves.toBeUndefined();
     expect(spy).not.toHaveBeenCalled();
   });
 
   it('returns undefined when this device has no blob', async () => {
-    await expect(findLocalMediaBlob('mf-1', '')).resolves.toBeUndefined();
+    await expect(findLocalMediaBlob(['mf-1'], '')).resolves.toBeUndefined();
   });
 
   it('returns the blob stored under the mediafile id and records the access', async () => {
@@ -61,7 +61,7 @@ describe('findLocalMediaBlob', () => {
       status: 'cloudBacked',
       blob: new Blob(['abc'], { type: 'audio/mpeg' }),
     });
-    const blob = await findLocalMediaBlob('mf-1', '');
+    const blob = await findLocalMediaBlob(['mf-1'], '');
     expect(blob?.type).toBe('audio/mpeg');
     expect(await blob?.text()).toBe('abc');
     await waitForTouch('mf-1');
@@ -74,7 +74,20 @@ describe('findLocalMediaBlob', () => {
       status: 'uploadPending',
       blob: new Blob(['rec'], { type: 'audio/webm' }),
     });
-    expect(await (await findLocalMediaBlob('tmp-1', ''))?.text()).toBe('rec');
+    expect(await (await findLocalMediaBlob(['tmp-1'], ''))?.text()).toBe('rec');
+  });
+
+  it('finds the blob under a later id when the first names none', async () => {
+    await putLocalMediaBlob({
+      mediafileId: '1234',
+      clientTempId: 'key-1',
+      projectId: 'p1',
+      status: 'cloudBacked',
+      blob: new Blob(['up'], { type: 'audio/webm' }),
+    });
+    const blob = await findLocalMediaBlob(['orbit-1', '1234'], '');
+    expect(await blob?.text()).toBe('up');
+    await waitForTouch('1234');
   });
 
   it('restores the stored content type when the blob has none', async () => {
@@ -85,7 +98,7 @@ describe('findLocalMediaBlob', () => {
       blob: new Blob(['xyz']),
       contentType: 'audio/wav',
     });
-    const blob = await findLocalMediaBlob('mf-2', '');
+    const blob = await findLocalMediaBlob(['mf-2'], '');
     expect(blob?.type).toBe('audio/wav');
     expect(await blob?.text()).toBe('xyz');
   });
@@ -94,7 +107,7 @@ describe('findLocalMediaBlob', () => {
     jest
       .spyOn(store, 'getLocalMediaBlob')
       .mockRejectedValue(new Error('blocked'));
-    await expect(findLocalMediaBlob('mf-1', '')).resolves.toBeUndefined();
+    await expect(findLocalMediaBlob(['mf-1'], '')).resolves.toBeUndefined();
     expect(logError).toHaveBeenCalledWith(
       0,
       '',

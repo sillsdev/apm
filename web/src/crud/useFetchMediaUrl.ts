@@ -7,6 +7,7 @@ import { ISharedStrings, MediaFileD } from '../model';
 import { infoMsg, logError, Severity } from '../utils';
 import { useFetchUrlNow } from './useFetchUrlNow';
 import { findLocalMediaBlob } from './findLocalMediaBlob';
+import { localMediaBlobIds } from './localMediaBlobIds';
 import { isLocalMediaPath } from '../utils/localMediaPath';
 import { RecordKeyMap } from '@orbit/records';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -173,7 +174,10 @@ export const useFetchMediaUrl = (reporter?: any) => {
         // Web local-first read (ADR 0016/0017): play the Local Media Blob when
         // this device has one; else fetchUrl downloads cloud→IDB (lazy) and we
         // play that blob, or fall through to the cloud url.
-        const blob = await findLocalMediaBlob(state.id, reporter);
+        const blob = await findLocalMediaBlob(
+          localMediaBlobIds(memory, state.id),
+          reporter
+        );
         if (cancelled()) return;
         if (blob) {
           dispatch({
@@ -195,7 +199,10 @@ export const useFetchMediaUrl = (reporter?: any) => {
         }
         if (cancelled()) return;
         if (url && isLocalMediaPath(url) && !isElectron) {
-          const saved = await findLocalMediaBlob(state.id, reporter);
+          const saved = await findLocalMediaBlob(
+            localMediaBlobIds(memory, state.id),
+            reporter
+          );
           if (cancelled()) return;
           if (saved) {
             dispatch({
