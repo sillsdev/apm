@@ -53,6 +53,7 @@ import {
   claimUploadPending,
   findUploadPendingKeyForIdentity,
   newUploadPendingKey,
+  clearUploadPendingKeptRow,
   recordUploadPendingFailure,
   releaseUploadPending,
   saveUploadPendingBlob,
@@ -65,6 +66,7 @@ import {
   type PutBlobBodyReject,
 } from './putBlobBody';
 import { requestUploadPendingBackgroundSync } from './uploadPendingBackgroundSync';
+import { flushKeptRowDeletes } from './flushKeptRowDeletes';
 import { localMediaPath } from '../../utils/localMediaPath';
 
 const ipc = window?.api as MainAPI;
@@ -381,6 +383,9 @@ export const nextUpload =
     ): Promise<void> => {
       if (success) {
         dispatch({ payload: n, type: UPLOAD_ITEM_SUCCEEDED });
+        // Online now: send kept-row deletes an earlier Dismiss couldn't
+        // (TT-7907). Not awaited; it reports its own failures and never rejects.
+        void flushKeptRowDeletes(token);
         // Await secondary restore / afterUpload before dropping the pending
         // row so a restore failure leaves Retry available (TT-7363 / PR #565).
         try {
@@ -638,26 +643,50 @@ export const nextUpload =
        * Web: the blob stays Upload Pending for the online retry. The returned
        * record only feeds the failure message; no localStorage row is kept.
        */
-      const webTerminalFailure = async (
-        patch: Omit<PendingUploadRecord, 'id' | 'failedAt'>
-      ): Promise<PendingUploadRecord> => {
-        if (uploadPendingKey) {
-          try {
-            await recordUploadPendingFailure(uploadPendingKey);
-          } catch (err: unknown) {
-            // Only the retry count is lost; the blob is still Upload Pending.
-            logError(
-              Severity.error,
-              errorReporter,
-              infoMsg(err as Error, `count upload retry failed: ${name}`)
-            );
-          }
+      const recordWebFailure = async (keptRow: string | undefined) => {
+        if (!uploadPendingKey) return;
+        try {
+          await recordUploadPendingFailure(uploadPendingKey, keptRow);
+        } catch (err: unknown) {
+          // The retry count, and any kept cloud row, are lost; the blob is
+          // still Upload Pending, so the take itself is safe.
+          logError(
+            Severity.error,
+            errorReporter,
+            infoMsg(err as Error, `count upload retry failed: ${name}`)
+          );
         }
+      };
+      const webTerminalFailure = async (
+        patch: Omit<PendingUploadRecord, 'id' | 'failedAt'>,
+        keptRow: string | undefined
+      ): Promise<PendingUploadRecord> => {
+        await recordWebFailure(keptRow);
         return {
           ...patch,
           id: uploadPendingKey ?? '',
           failedAt: new Date().toISOString(),
         };
+      };
+
+      // The offline id (web: the Upload Pending key, TT-7907; desktop: the
+      // Pending Uploads row's, TT-7909): the server answers a retried POST
+      // whose first response was lost with the row it already made, and a
+      // web take's local-only record gives way to that row.
+      const offlineId = uploadPendingKey ?? desktopRow?.offlineId;
+
+      /** The kept row now has audio; a discard must not delete it (TT-7907). */
+      const clearKeptRowOnDevice = async (key: string) => {
+        try {
+          await clearUploadPendingKeptRow(key);
+        } catch (err: unknown) {
+          // A later discard of this take would then delete its uploaded row.
+          logError(
+            Severity.error,
+            errorReporter,
+            infoMsg(err as Error, `clear kept cloud row failed: ${name}`)
+          );
+        }
       };
 
       const finalizeTerminalFailure = async (
@@ -668,11 +697,14 @@ export const nextUpload =
       ): Promise<void> => {
         let cloudRowDeleted = !postSucceeded || remoteId === undefined;
         let failedRemoteMediaId: number | undefined;
-        if (
-          postSucceeded &&
-          remoteId !== undefined &&
-          !Number.isNaN(remoteId)
-        ) {
+        const madeRow =
+          postSucceeded && remoteId !== undefined && !Number.isNaN(remoteId);
+        // TT-7907: with an offline id the retry gets this row back and PUTs
+        // to it, so keep it. Deleting it (archiving) made the retry create a
+        // new row and send the audio again. Until then the row has no audio;
+        // it is recorded with the take, so dropping the take deletes it.
+        const keptRow = madeRow && offlineId ? String(remoteId) : undefined;
+        if (madeRow && !offlineId) {
           cloudRowDeleted = await deleteMediaAfterFailedUploadWithRetries(
             remoteId,
             token,
@@ -690,10 +722,11 @@ export const nextUpload =
             uploadType,
             record: snapshotForPending(),
             ...(pendingRestore ? { restore: pendingRestore } : {}),
+            ...(keptRow ? { keptMediafileId: keptRow } : {}),
           };
           const pendingRecord = isElectron
             ? queueOnDesktop(queuePatch)
-            : await webTerminalFailure(queuePatch);
+            : await webTerminalFailure(queuePatch, keptRow);
           onTerminalFailure?.({
             localAbsolutePath: pathForQueue || pendingRecord.localAbsolutePath,
             originalFileName: name,
@@ -701,6 +734,10 @@ export const nextUpload =
             cloudRowDeleted,
             failedRemoteMediaId,
           });
+        } else if (!isElectron && keptRow) {
+          // Not offered for retry, but its blob stays Upload Pending: record
+          // the kept row so discarding the take deletes it.
+          await recordWebFailure(keptRow);
         }
         // Web: the server was never reached and the take is safe as an Upload
         // Pending blob, so hand its key back. useMediaUpload creates a
@@ -720,11 +757,6 @@ export const nextUpload =
         await completeCB(false, savedOnDevice, statusNum, statusText);
       };
 
-      // The offline id (web: the Upload Pending key, TT-7907; desktop: the
-      // Pending Uploads row's, TT-7909): the server answers a retried POST
-      // whose first response was lost with the row it already made, and a
-      // web take's local-only record gives way to that row.
-      const offlineId = uploadPendingKey ?? desktopRow?.offlineId;
       const postBody: MediaUpload = offlineId
         ? {
             data: {
@@ -825,6 +857,7 @@ export const nextUpload =
           if (status.statusNum === 0) {
             if (desktopRow && mediaId !== undefined)
               markPendingUploadAudioSent(desktopRow.id, String(mediaId));
+            if (uploadPendingKey) await clearKeptRowOnDevice(uploadPendingKey);
             await completeCB(true, mediaA, 0, '');
             return;
           }

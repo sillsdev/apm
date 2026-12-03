@@ -447,6 +447,19 @@ export const incrementLocalMediaBlobRetry = async (
     retryCount: record.retryCount + 1,
   }));
 
+/**
+ * Rewrites the opaque `uploadRequest` (its owner validates it when read back).
+ * Resolves undefined when no blob matches `id`.
+ */
+export const updateLocalMediaBlobUploadRequest = async (
+  id: string,
+  change: (uploadRequest: unknown) => unknown
+): Promise<LocalMediaBlobRecord | undefined> =>
+  updateRecord(id, 'relaxed', (record) => ({
+    ...record,
+    uploadRequest: change(record.uploadRequest),
+  }));
+
 /** Records playback/use so later eviction can prefer least-recently-used. */
 export const touchLocalMediaBlob = async (
   id: string,

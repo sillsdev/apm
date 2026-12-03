@@ -1,9 +1,11 @@
 import { UploadType } from '../../components/UploadType';
+import { pendingKeptRowDeletes } from './keptCloudRows';
 import {
   appendPendingMediaUpload,
   findPendingUploadIdForIdentity,
   hasPendingUploadForPassage,
   loadPendingMediaUploads,
+  dismissPendingMediaUpload,
   markPendingUploadAudioSent,
   pendingUploadOfflineFields,
   removeMatchingPendingUploads,
@@ -447,5 +449,61 @@ describe('offline id (TT-7909)', () => {
   it('ignores a note for a row that is gone', () => {
     markPendingUploadAudioSent('missing', '42');
     expect(loadPendingMediaUploads()).toEqual([]);
+  });
+});
+
+describe('kept cloud row (TT-7907)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  const row = (extra: Record<string, unknown> = {}) =>
+    appendPendingMediaUpload({
+      id: 'row-1',
+      localAbsolutePath: '/media/a.mp3',
+      fileSize: 100,
+      uploadType: UploadType.Media,
+      record: baseRecord,
+      ...extra,
+    });
+
+  it('Dismiss removes the row and queues its kept cloud row for delete', () => {
+    row({ keptMediafileId: '42' });
+
+    dismissPendingMediaUpload('row-1');
+
+    expect(loadPendingMediaUploads()).toEqual([]);
+    expect(pendingKeptRowDeletes()).toEqual(['42']);
+  });
+
+  it('Dismiss of a row with no kept cloud row queues nothing', () => {
+    row();
+
+    dismissPendingMediaUpload('row-1');
+
+    expect(loadPendingMediaUploads()).toEqual([]);
+    expect(pendingKeptRowDeletes()).toEqual([]);
+  });
+
+  it('a stale Dismiss of a row already gone queues nothing', () => {
+    dismissPendingMediaUpload('row-1');
+    expect(pendingKeptRowDeletes()).toEqual([]);
+  });
+
+  it('ignores a stored kept id that is not a server id', () => {
+    row({ keptMediafileId: 'bogus' });
+
+    dismissPendingMediaUpload('row-1');
+
+    expect(pendingKeptRowDeletes()).toEqual([]);
+  });
+
+  it('a finished PUT clears the kept cloud row, so Dismiss deletes nothing', () => {
+    row({ keptMediafileId: '42' });
+
+    markPendingUploadAudioSent('row-1', '42');
+    dismissPendingMediaUpload('row-1');
+
+    expect(pendingKeptRowDeletes()).toEqual([]);
   });
 });

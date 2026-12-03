@@ -13,6 +13,11 @@ jest.mock('../../utils/logErrorService', () => ({
   logError: jest.fn(),
   Severity: { info: 0, error: 1, retry: 2 },
 }));
+const mockQueueKeptRowDelete = jest.fn();
+jest.mock('./keptCloudRows', () => ({
+  ...jest.requireActual<typeof import('./keptCloudRows')>('./keptCloudRows'),
+  queueKeptRowDelete: (id: string) => mockQueueKeptRowDelete(id),
+}));
 // pendingMediaUploads pulls evictMediaCache → dataPath → window; keep node env.
 jest.mock('../../utils/evictMediaCache', () => ({
   evictMediaCache: jest.fn(),
@@ -31,6 +36,7 @@ import type { PendingUploadMediaRecord } from './pendingMediaUploads';
 import {
   claimUploadPending,
   whenUploadPendingIdle,
+  clearUploadPendingKeptRow,
   clearUploadPendingForPassage,
   discardUploadPendingBlob,
   discardUploadPendingForProject,
@@ -422,5 +428,99 @@ describe('listUploadPendingEntriesForProjects', () => {
     const all = await listUploadPendingEntriesForProjects(mine);
     expect(all.map((e) => e.key)).toEqual(['earlier', 'later']);
     expect(await uploadPendingBlobCountForProjects(mine)).toBe(2);
+  });
+});
+
+describe('kept cloud row (TT-7907)', () => {
+  it('a failed PUT records the kept cloud row on the blob', async () => {
+    await save('k1');
+
+    await recordUploadPendingFailure('k1', '42');
+
+    const [entry] = await listUploadPendingEntries('proj1');
+    expect(entry.retryCount).toBe(1);
+    expect(entry.request.keptMediafileId).toBe('42');
+  });
+
+  it('discarding the take queues exactly its kept cloud row for delete', async () => {
+    await save('k1');
+    await recordUploadPendingFailure('k1', '42');
+
+    expect(await discardUploadPendingBlob('k1')).toBe(true);
+
+    expect(mockQueueKeptRowDelete.mock.calls).toEqual([['42']]);
+  });
+
+  it('a later attempt saving the blob again keeps the kept cloud row', async () => {
+    // Each upload attempt re-saves the blob before its POST; that POST gets
+    // the same row back (same offline id), so the record must survive.
+    await save('k1');
+    await recordUploadPendingFailure('k1', '42');
+
+    await save('k1');
+    await discardUploadPendingBlob('k1');
+
+    expect(mockQueueKeptRowDelete.mock.calls).toEqual([['42']]);
+  });
+
+  it('discarding a take with no kept cloud row queues nothing', async () => {
+    await save('k1');
+    await recordUploadPendingFailure('k1');
+
+    await discardUploadPendingBlob('k1');
+
+    expect(mockQueueKeptRowDelete).not.toHaveBeenCalled();
+  });
+
+  it('a finished PUT clears the kept cloud row, so discard deletes nothing', async () => {
+    await save('k1');
+    await recordUploadPendingFailure('k1', '42');
+
+    await clearUploadPendingKeptRow('k1');
+    await discardUploadPendingBlob('k1');
+
+    expect(mockQueueKeptRowDelete).not.toHaveBeenCalled();
+  });
+
+  it('does not queue a delete while the take is uploading', async () => {
+    // That upload may PUT to the same row and succeed.
+    await save('k1');
+    await recordUploadPendingFailure('k1', '42');
+    claimUploadPending('k1');
+
+    await discardUploadPendingBlob('k1');
+    releaseUploadPending('k1');
+
+    expect(mockQueueKeptRowDelete).not.toHaveBeenCalled();
+  });
+
+  it('does not queue a delete for a take already Cloud-backed', async () => {
+    await save('k1');
+    await recordUploadPendingFailure('k1', '42');
+    await settleUploadPending({
+      key: 'k1',
+      mediafileId: '42',
+      projectId: 'proj1',
+      identity: record(),
+    });
+
+    await discardUploadPendingBlob('k1');
+
+    expect(mockQueueKeptRowDelete).not.toHaveBeenCalled();
+  });
+
+  it('ignores a stored kept id that is not a server id', async () => {
+    await putLocalMediaBlob({
+      clientTempId: 'k1',
+      projectId: 'proj1',
+      status: 'uploadPending',
+      blob: file(),
+      uploadRequest: { ...request(), keptMediafileId: 'bogus' },
+    });
+
+    expect(await listUploadPendingEntries('proj1')).toHaveLength(1);
+    await discardUploadPendingBlob('k1');
+
+    expect(mockQueueKeptRowDelete).not.toHaveBeenCalled();
   });
 });

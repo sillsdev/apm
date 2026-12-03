@@ -19,8 +19,8 @@ import { mediaTabSelector, sharedSelector } from '../../selector';
 import { isElectron } from '../../../api-variable';
 import { MainAPI } from '../../model/main-api';
 import {
+  dismissPendingMediaUpload,
   loadPendingMediaUploads,
-  removePendingMediaUpload,
   subscribePendingMediaUploads,
   type PendingUploadRecord,
 } from '../../store/upload/pendingMediaUploads';
@@ -31,6 +31,7 @@ import {
   type UploadPendingEntry,
 } from '../../store/upload/uploadPendingBlobs';
 import { formatUploadTerminalFailureMessage } from '../../store/upload/uploadTerminalMessages';
+import { flushKeptRowDeletes } from '../../store/upload/flushKeptRowDeletes';
 import { AlertSeverity, useSnackBar } from '../../hoc/SnackBar';
 import JSONAPISource from '@orbit/jsonapi';
 import { IndexedDBSource } from '@orbit/indexeddb';
@@ -198,7 +199,10 @@ export function PendingUploadsDialog(props: IProps) {
       !ipc?.exists ||
       !(await ipc.exists(entry.localAbsolutePath))
     ) {
-      removePendingMediaUpload(entry.id);
+      // The audio is gone, so the take can never be sent: drop it as a
+      // Dismiss would, deleting any cloud row a failed PUT kept (TT-7907).
+      dismissPendingMediaUpload(entry.id);
+      void flushKeptRowDeletes(accessToken);
       finishOrContinue();
       return;
     }
@@ -306,8 +310,12 @@ export function PendingUploadsDialog(props: IProps) {
   const handleDismiss = (row: DialogRow) => {
     if (busy || retryClaimedRef.current) return;
     if (row.desktop) {
-      removePendingMediaUpload(row.id);
+      dismissPendingMediaUpload(row.id);
       refresh();
+      // Deletes the cloud row a failed PUT kept for this take (TT-7907). Not
+      // awaited; it reports its own failures, never rejects, and keeps a
+      // delete it couldn't send for the next flush.
+      void flushKeptRowDeletes(accessToken);
       return;
     }
     // Web dismiss deletes the only copy — confirm first (ADR 0017).
@@ -319,14 +327,17 @@ export function PendingUploadsDialog(props: IProps) {
     setDiscardId(undefined);
     if (!id) return;
     // A successful discard notifies the subscription, which refreshes the list.
-    discardUploadPendingBlob(id).catch((err: unknown) => {
-      logError(
-        Severity.error,
-        reporter,
-        infoMsg(err as Error, 'Upload Pending discard failed')
-      );
-      showMessage(t.pendingUploadDiscardFailed, AlertSeverity.Error);
-    });
+    // It also queues the delete of any cloud row a failed PUT kept (TT-7907).
+    discardUploadPendingBlob(id)
+      .then(() => flushKeptRowDeletes(accessToken))
+      .catch((err: unknown) => {
+        logError(
+          Severity.error,
+          reporter,
+          infoMsg(err as Error, 'Upload Pending discard failed')
+        );
+        showMessage(t.pendingUploadDiscardFailed, AlertSeverity.Error);
+      });
   };
 
   const handleClose = () => {

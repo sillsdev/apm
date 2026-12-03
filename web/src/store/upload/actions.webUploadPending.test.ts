@@ -36,6 +36,7 @@ const saveUploadPendingBlob = jest.fn();
 const findUploadPendingKeyForIdentity = jest.fn();
 const recordUploadPendingFailure = jest.fn();
 const settleUploadPending = jest.fn();
+const clearUploadPendingKeptRow = jest.fn();
 const claimUploadPending = jest.fn();
 const releaseUploadPending = jest.fn();
 jest.mock('./uploadPendingBlobs', () => ({
@@ -45,6 +46,8 @@ jest.mock('./uploadPendingBlobs', () => ({
   recordUploadPendingFailure: (...a: unknown[]) =>
     recordUploadPendingFailure(...a),
   settleUploadPending: (...a: unknown[]) => settleUploadPending(...a),
+  clearUploadPendingKeptRow: (...a: unknown[]) =>
+    clearUploadPendingKeptRow(...a),
   claimUploadPending: (...a: unknown[]) => claimUploadPending(...a),
   releaseUploadPending: (...a: unknown[]) => releaseUploadPending(...a),
   newUploadPendingKey: () => 'new-key',
@@ -225,7 +228,7 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
     await settle();
 
     expect(cb).toHaveBeenCalledWith(0, false, undefined, expect.any(String));
-    expect(recordUploadPendingFailure).toHaveBeenCalledWith('new-key');
+    expect(recordUploadPendingFailure).toHaveBeenCalledWith('new-key', '42');
     expect(settleUploadPending).not.toHaveBeenCalled();
     expect(appendPendingMediaUpload).not.toHaveBeenCalled();
     expect(updatePendingMediaUpload).not.toHaveBeenCalled();
@@ -329,6 +332,45 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
       await settle();
 
       expect(offlineIdsSent()).toEqual([undefined]);
+    });
+
+    it('keeps the cloud row after a failed PUT, so the drain PUTs to it', async () => {
+      // TT-7907: the drain's POST carries the same offline id and gets this
+      // row back; deleting it would make the drain create a new row and send
+      // the audio again.
+      putStatus = 500;
+      mockedAxios.delete.mockResolvedValue({} as never);
+      run({ pendingUploadIdToClearOnSuccess: 'queued-key' });
+      await settle();
+
+      expect(mockedAxios.delete).not.toHaveBeenCalled();
+      // The kept row is recorded so a discard of the take can delete it.
+      expect(recordUploadPendingFailure).toHaveBeenCalledWith(
+        'queued-key',
+        '42'
+      );
+      expect(settleUploadPending).not.toHaveBeenCalled();
+    });
+
+    it('clears the kept cloud row once the PUT finishes', async () => {
+      run({ pendingUploadIdToClearOnSuccess: 'queued-key' });
+      await settle();
+
+      expect(clearUploadPendingKeptRow).toHaveBeenCalledWith('queued-key');
+    });
+
+    it('still deletes the cloud row when the device save failed', async () => {
+      // No Upload Pending key, so no offline id: nothing could find the row.
+      saveUploadPendingBlob.mockRejectedValue(new Error('quota'));
+      putStatus = 500;
+      mockedAxios.delete.mockResolvedValue({} as never);
+      run();
+      await settle();
+
+      expect(mockedAxios.delete).toHaveBeenCalledWith(
+        'https://api.test/api/mediafiles/42',
+        expect.anything()
+      );
     });
 
     it('retries a lost response under the same offline id and settles one blob', async () => {
