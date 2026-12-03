@@ -88,6 +88,14 @@ export interface PendingUploadRecord {
   record: PendingUploadMediaRecord;
   /** Optional secondary-link restore metadata (TT-7363). */
   restore?: PendingUploadRestore;
+  /**
+   * Sent as the mediafile's offline-id, so a retried POST whose response was
+   * lost gets back the row it already made (TT-7909). Rows saved by older
+   * versions have none until their next upload attempt.
+   */
+  offlineId?: string;
+  /** Server mediafile id whose audio PUT finished for this take (TT-7909). */
+  audioSentTo?: string;
 }
 
 /** Identity for matching pending rows across different staged disk paths (TT-7347). */
@@ -233,6 +241,8 @@ export function appendPendingMediaUpload(
     uploadType: entry.uploadType,
     record: entry.record,
     ...(entry.restore ? { restore: entry.restore } : {}),
+    offlineId: entry.offlineId ?? randomId(),
+    ...(entry.audioSentTo ? { audioSentTo: entry.audioSentTo } : {}),
   };
   const next = loadPendingMediaUploads().filter((p) => {
     const samePath =
@@ -253,7 +263,13 @@ export function updatePendingMediaUpload(
   patch: Partial<
     Pick<
       PendingUploadRecord,
-      'localAbsolutePath' | 'fileSize' | 'record' | 'uploadType' | 'restore'
+      | 'localAbsolutePath'
+      | 'fileSize'
+      | 'record'
+      | 'uploadType'
+      | 'restore'
+      | 'offlineId'
+      | 'audioSentTo'
     >
   >
 ): PendingUploadRecord | undefined {
@@ -269,6 +285,50 @@ export function updatePendingMediaUpload(
   next[idx] = updated;
   savePendingMediaUploads(next);
   return updated;
+}
+
+/**
+ * Offline-id fields for the row an upload attempt is about to write
+ * (TT-7909). A Retry resends the row's own take, so it keeps the row's offline
+ * id (a row from an older version gets one now) and its finished-PUT note. A
+ * Save that reuses a row by identity (TT-7365) may carry a new recording: it
+ * keeps the offline id only when the file size is unchanged, and drops the
+ * note, so new audio is never skipped.
+ */
+export function pendingUploadOfflineFields(
+  rowId: string | undefined,
+  fileSize: number,
+  isRetry: boolean
+): Pick<PendingUploadRecord, 'offlineId' | 'audioSentTo'> {
+  const row = rowId
+    ? loadPendingMediaUploads().find((p) => p.id === rowId)
+    : undefined;
+  if (isRetry) {
+    return {
+      offlineId: row?.offlineId ?? randomId(),
+      audioSentTo: row?.audioSentTo,
+    };
+  }
+  const sameTake = row?.offlineId && row.fileSize === fileSize;
+  return {
+    offlineId: sameTake ? row.offlineId : randomId(),
+    audioSentTo: undefined,
+  };
+}
+
+/**
+ * Notes that the take's audio reached S3 for mediafile `mediafileId`, so a
+ * retry that gets the same row back skips the PUT (TT-7909).
+ */
+export function markPendingUploadAudioSent(
+  id: string,
+  mediafileId: string
+): void {
+  const items = loadPendingMediaUploads();
+  if (!items.some((p) => p.id === id)) return;
+  savePendingMediaUploads(
+    items.map((p) => (p.id === id ? { ...p, audioSentTo: mediafileId } : p))
+  );
 }
 
 /** Drop the passage's pending vernacular uploads, with optional extra filter. */
