@@ -4,6 +4,8 @@ import {
   findPendingUploadIdForIdentity,
   hasPendingUploadForPassage,
   loadPendingMediaUploads,
+  markPendingUploadAudioSent,
+  pendingUploadOfflineFields,
   removeMatchingPendingUploads,
   removePendingMediaUpload,
   subscribePendingMediaUploads,
@@ -373,5 +375,77 @@ describe('findPendingUploadIdForIdentity (TT-7365 PR #603 review)', () => {
         originalFile: 'recording.wav',
       })
     ).toBeUndefined();
+  });
+});
+
+describe('offline id (TT-7909)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  const row = (extra: Record<string, unknown> = {}) =>
+    appendPendingMediaUpload({
+      id: 'row-1',
+      localAbsolutePath: '/media/a.mp3',
+      fileSize: 100,
+      uploadType: UploadType.Media,
+      record: baseRecord,
+      ...extra,
+    });
+
+  it('gives a new row an offline id that is stored with it', () => {
+    const created = row();
+    expect(created.offlineId).toEqual(expect.any(String));
+    expect(loadPendingMediaUploads()[0].offlineId).toBe(created.offlineId);
+  });
+
+  it('a retry keeps the offline id and the finished-PUT note', () => {
+    row({ offlineId: 'oid-1', audioSentTo: '42' });
+    expect(pendingUploadOfflineFields('row-1', 100, true)).toEqual({
+      offlineId: 'oid-1',
+      audioSentTo: '42',
+    });
+  });
+
+  it('a retry of a row from an older version gets a new offline id', () => {
+    localStorage.setItem(
+      'pendingMediaUploadsV1',
+      JSON.stringify([{ id: 'row-1', fileSize: 100, record: baseRecord }])
+    );
+    expect(pendingUploadOfflineFields('row-1', 100, true).offlineId).toEqual(
+      expect.any(String)
+    );
+  });
+
+  it('a Save of the same size keeps the offline id but not the note', () => {
+    row({ offlineId: 'oid-1', audioSentTo: '42' });
+    expect(pendingUploadOfflineFields('row-1', 100, false)).toEqual({
+      offlineId: 'oid-1',
+      audioSentTo: undefined,
+    });
+  });
+
+  it('a Save of a different recording gets a new offline id', () => {
+    row({ offlineId: 'oid-1', audioSentTo: '42' });
+    const fields = pendingUploadOfflineFields('row-1', 200, false);
+    expect(fields.offlineId).not.toBe('oid-1');
+    expect(fields.audioSentTo).toBeUndefined();
+  });
+
+  it('with no row, makes a new offline id', () => {
+    expect(pendingUploadOfflineFields(undefined, 100, true).offlineId).toEqual(
+      expect.any(String)
+    );
+  });
+
+  it('notes the mediafile the audio was sent to', () => {
+    row();
+    markPendingUploadAudioSent('row-1', '42');
+    expect(loadPendingMediaUploads()[0].audioSentTo).toBe('42');
+  });
+
+  it('ignores a note for a row that is gone', () => {
+    markPendingUploadAudioSent('missing', '42');
+    expect(loadPendingMediaUploads()).toEqual([]);
   });
 });
