@@ -9,7 +9,10 @@ import {
   exportReconnectItf,
   localTakeCount,
 } from '../store/importexport/reconnectItf';
-import { settleUploadPendingFromItf } from '../store/upload/uploadPendingBlobs';
+import {
+  settleUploadPendingFromItf,
+  whenUploadPendingIdle,
+} from '../store/upload/uploadPendingBlobs';
 import type { ItfReconnectRunner } from '../utils/itfReconnect';
 import { LocalKey, localUserKey } from '../utils/localUserKey';
 import { createWebCatchUp } from '../utils/webCatchUp';
@@ -93,7 +96,10 @@ export function webCatchUpRunnerParts({
       return catchUp.checkDue(remote);
     },
     settleImport: catchUp.settleImport,
-    exportItf: (remote) => {
+    exportItf: async (remote) => {
+      // TT-7913: a take the drain is sending finishes first, and is then no
+      // longer local-only, so the ITF does not carry it as well.
+      await whenUploadPendingIdle();
       const { memory, backup, getOfflineProject, errorReporter } = env();
       return exportReconnectItf({
         remote,

@@ -6,13 +6,17 @@ import {
 /**
  * Uploads entries one at a time, oldest first, stopping at the first failure:
  * once one fails the network is likely down again, and the next `online`
- * event resumes the drain.
+ * event resumes the drain. TT-7913: `held` is asked before each take; when it
+ * says so (a catch-up ITF is deciding or sending) the drain stops there, and
+ * the run's end requests the next one.
  */
 export const drainUploadPending = async (
   entries: UploadPendingEntry[],
-  upload: (entry: UploadPendingEntry) => Promise<boolean>
+  upload: (entry: UploadPendingEntry) => Promise<boolean>,
+  held: () => boolean = () => false
 ): Promise<void> => {
   for (const entry of entries) {
+    if (held()) break;
     if (isUploadPendingInFlight(entry.key)) continue;
     if (!(await upload(entry))) break;
   }

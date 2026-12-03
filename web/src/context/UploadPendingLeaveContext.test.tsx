@@ -17,6 +17,9 @@ import {
 
 jest.mock('../../api-variable', () => ({ isElectron: false }));
 jest.mock('../selector', () => ({ mediaTabSelector: {} }));
+jest.mock('../utils/itfReconnect', () => ({
+  isItfReconnectBusy: () => false,
+}));
 jest.mock('react-redux', () => ({
   useSelector: () => ({
     pendingUploadTitle: 'Pending media uploads',

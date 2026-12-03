@@ -14,7 +14,10 @@ import {
   type UploadPendingDrainResult,
 } from '../store/upload/uploadPendingBackgroundSync';
 import { infoMsg } from '../utils/infoMsg';
-import { getItfReconnectStatus, isItfRunning } from '../utils/itfReconnect';
+import {
+  isItfReconnectBusy,
+  subscribeItfReconnectSettled,
+} from '../utils/itfReconnect';
 import { logError, Severity } from '../utils/logErrorService';
 import { useUploadPendingBlobUpload } from './useUploadPendingBlobUpload';
 
@@ -39,6 +42,7 @@ export type UploadPendingRetryApi = {
 export function useUploadPendingRetry(): UploadPendingRetryApi {
   const getGlobal = useGetGlobal();
   const [project] = useGlobal('project');
+  const [connected] = useGlobal('connected');
   const accessToken = useContext(TokenContext)?.state?.accessToken ?? '';
   const uploadOne = useUploadPendingBlobUpload();
   // The running drain, so later requests join it instead of starting another.
@@ -62,6 +66,12 @@ export function useUploadPendingRetry(): UploadPendingRetryApi {
     uploadOneRef.current = uploadOne;
   });
 
+  /** TT-7913: see drainPass. Read at call time: the app may reconnect mid-drain. */
+  const catchUpHoldsDrain = useCallback(
+    () => getGlobalRef.current('connected') === false || isItfReconnectBusy(),
+    []
+  );
+
   /**
    * Starts a drain, or joins the running one and asks it for one more pass.
    * Resolves with the last pass's result; never rejects.
@@ -78,10 +88,12 @@ export function useUploadPendingRetry(): UploadPendingRetryApi {
       // Read on every pass: the project may have changed mid-drain.
       const projectId = projectRef.current;
       if (!projectId || !tokenRef.current) return 'skipped';
-      // TT-7913: a running catch-up ITF carries these takes and settles them
-      // when the import is done. The pull afterwards (DataChanges) requests
-      // the next drain for any it did not carry.
-      if (isItfRunning(getItfReconnectStatus())) return 'pending';
+      // TT-7913: never send a take per item that a catch-up ITF carries.
+      // Until the app has seen the reconnect, the catch-up decision is still
+      // to come (the browser's online event fires first); from the edge until
+      // the run settles it is being made or carried out. The edge and the
+      // run's end each request the next drain.
+      if (catchUpHoldsDrain()) return 'pending';
       if (!navigator.onLine) {
         // The tab may close before connectivity returns; the browser fires
         // the sync then. Never rejects (catches inside).
@@ -94,7 +106,8 @@ export function useUploadPendingRetry(): UploadPendingRetryApi {
           async () => {
             await drainUploadPending(
               await listUploadPendingEntries(projectId),
-              (entry) => uploadOneRef.current(entry)
+              (entry) => uploadOneRef.current(entry),
+              catchUpHoldsDrain
             );
             // In-flight and failed uploads are still listed.
             const left = await listUploadPendingEntries(projectId);
@@ -129,11 +142,24 @@ export function useUploadPendingRetry(): UploadPendingRetryApi {
 
     drainRef.current = drain();
     return drainRef.current;
-  }, []);
+  }, [catchUpHoldsDrain]);
 
   const requestDrain = useCallback(() => {
     void runDrain(); // never rejects; each pass reports its own errors
   }, [runDrain]);
+
+  // TT-7913: the reconnect edge, and the end of each catch-up run (sent,
+  // per-item, cancelled or failed), let a held drain go on.
+  const wasConnected = useRef(connected);
+  useEffect(() => {
+    const edge = wasConnected.current === false && connected !== false;
+    wasConnected.current = connected;
+    if (!isElectron && edge) requestDrain();
+  }, [connected, requestDrain]);
+  useEffect(() => {
+    if (isElectron) return;
+    return subscribeItfReconnectSettled(requestDrain);
+  }, [requestDrain]);
 
   useEffect(() => {
     if (isElectron || !project || !accessToken) return;

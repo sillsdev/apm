@@ -107,6 +107,28 @@ export const setItfReconnectRunner = (next: ItfReconnectRunner | undefined) => {
 /** Resolves when no ITF is running; never rejects. */
 export const whenItfReconnectSettled = () => running ?? Promise.resolve();
 
+/**
+ * TT-7913: a run is under way, from the reconnect edge (before checkDue has
+ * decided between per-item and an ITF) until it settles. The Upload Pending
+ * drain waits meanwhile, so no take goes both per item and in the ITF.
+ */
+export const isItfReconnectBusy = () => running !== undefined;
+
+const settledListeners = new Set<() => void>();
+
+/** Called each time a run settles (sent, per-item, cancelled or failed). */
+export const subscribeItfReconnectSettled = (listener: () => void) => {
+  settledListeners.add(listener);
+  return () => {
+    settledListeners.delete(listener);
+  };
+};
+
+const runSettled = () => {
+  running = undefined;
+  settledListeners.forEach((l) => l());
+};
+
 class ItfCancelled extends Error {
   constructor() {
     super('ITF sync cancelled');
@@ -230,9 +252,7 @@ export const runItfReconnect = (): Promise<void> => {
   if (running !== undefined) return running;
   const current = runner;
   if (!current) return Promise.resolve();
-  running = runOnce(current).finally(() => {
-    running = undefined;
-  });
+  running = runOnce(current).finally(runSettled);
   return running;
 };
 
@@ -320,7 +340,7 @@ export const trackItfRun = async <T>(
     throw err;
   } finally {
     abort = undefined;
-    running = undefined;
+    runSettled();
     settled();
   }
 };

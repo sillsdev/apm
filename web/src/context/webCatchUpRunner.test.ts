@@ -13,8 +13,10 @@ jest.mock('../store/importexport/reconnectItf', () => ({
   localTakeCount: (...args: unknown[]) => mockTakes(...args),
 }));
 const mockSettle = jest.fn(async (..._args: unknown[]) => undefined);
+let mockIdle: Promise<void> = Promise.resolve();
 jest.mock('../store/upload/uploadPendingBlobs', () => ({
   settleUploadPendingFromItf: (...args: unknown[]) => mockSettle(...args),
+  whenUploadPendingIdle: () => mockIdle,
 }));
 /** Blobs on this device, by key. */
 const mockBlobs = new Set(['take-1', 'take-2']);
@@ -132,6 +134,21 @@ describe('web catch-up runner (TT-7913)', () => {
       false
     );
     expect(await parts.checkDue(remoteWith(CATCH_UP_THRESHOLD - 2))).toBe(true);
+  });
+
+  it('builds the ITF only once the take the drain is sending is done', async () => {
+    let idle!: () => void;
+    mockIdle = new Promise((resolve) => {
+      idle = resolve;
+    });
+    const parts = webCatchUpRunnerParts({ env, showReport: jest.fn() });
+    const exported = parts.exportItf(queueRemote);
+    await Promise.resolve();
+    expect(mockExport).not.toHaveBeenCalled();
+    idle();
+    await exported;
+    expect(mockExport).toHaveBeenCalledTimes(1);
+    mockIdle = Promise.resolve();
   });
 
   it('maps a take key to its pulled server id', () => {
