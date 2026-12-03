@@ -7,7 +7,8 @@ import {
   loginToTeamScreen,
   waitForOrbitQueueEmpty,
   getRemoteQueueLength,
-  deleteTeamIfExists,
+  deleteTeamsMatching,
+  renameTeamTimes,
   logImportResponses,
   LaunchedApp,
 } from './helpers';
@@ -25,6 +26,14 @@ const credentials = {
 };
 const API_HOST = (process.env.VITE_HOST ?? '').replace(/\/$/, '');
 const stamp = Date.now().toString(36);
+
+/**
+ * TT-7913: N for this build. Once the app sees the network is down, its edit
+ * buttons go disabled, so a spec can't queue CATCH_UP_THRESHOLD edits through
+ * the UI. The ITF path is exercised with an e2e build that lowers N:
+ * `VITE_E2E_CATCH_UP_THRESHOLD=2 npm run build` (release builds never set it).
+ */
+const E2E_N = Number(process.env.VITE_E2E_CATCH_UP_THRESHOLD ?? '0');
 const TEAM = `TT-7911 ${stamp}`;
 const TEAM_RENAMED = `TT-7911 renamed ${stamp}`;
 const PROJECT = `Itf ${stamp}`;
@@ -32,14 +41,6 @@ const PROJECT_RENAMED = `Itf renamed ${stamp}`;
 
 const teamCard = (page: Page, name: string) =>
   page.locator('#TeamItem').filter({ hasText: name });
-
-async function renameTeam(page: Page, from: string, to: string) {
-  await teamCard(page, from).locator('#teamSettings').click();
-  await page.locator('#teamDialog').waitFor({ state: 'visible' });
-  await page.locator('#teamName').fill(to);
-  await page.locator('#teamCommit').click();
-  await page.locator('#teamDialog').waitFor({ state: 'hidden' });
-}
 
 /** Same steps as electron.spec.ts: a scripture project with one passage. */
 async function createProjectWithPassage(page: Page) {
@@ -102,12 +103,15 @@ const needItfSyncFlag = (page: Page) =>
 test.describe('TT-7911 desktop sends an ITF when the connection comes back', () => {
   test.afterAll(async () => {
     test.setTimeout(240_000);
-    await deleteTeamIfExists(TEAM_RENAMED, credentials);
-    await deleteTeamIfExists(TEAM, credentials);
+    await deleteTeamsMatching(stamp, credentials);
   });
 
   test('offline edits reach the server through an ITF on reconnect, without a restart', async () => {
     test.setTimeout(600_000);
+    test.skip(
+      E2E_N < 2,
+      'needs an e2e build: VITE_E2E_CATCH_UP_THRESHOLD=2 npm run build'
+    );
     expect(API_HOST, 'VITE_HOST must be set').not.toBe('');
 
     let launched: LaunchedApp = await launchApp();
@@ -130,25 +134,38 @@ test.describe('TT-7911 desktop sends an ITF when the connection comes back', () 
       await teamCard(page, TEAM).waitFor({ state: 'visible', timeout: 30_000 });
       expect(await needItfSyncFlag(page)).toBeNull();
 
-      // 2. The network drops. Session-level emulation plus page.route, as in
-      //    queue-restart.spec.ts.
+      // 2. The API stops answering, all but AmIOnline, so the app does not
+      //    notice yet and keeps the team settings (online-only once it does)
+      //    open for the edits below.
+      const amIOnline = (url: URL) =>
+        url.href.startsWith(`${API_HOST}/api/AmIOnline`);
+      await page.route(
+        (url) => url.href.startsWith(API_HOST) && !amIOnline(url),
+        (route) => route.abort('internetdisconnected')
+      );
+
+      // 3. Edit while the network is down: team renames and a project
+      //    rename, N edits, so the backlog takes the ITF (R2). TT-7913 (R1/R3):
+      //    all are queued, travel in the ITF built from the queue, and leave
+      //    the queue once it is confirmed.
+      // With the project rename, N edits.
+      await renameTeamTimes(page, TEAM, TEAM_RENAMED, Math.max(1, E2E_N - 1));
+      await renameProject(page, PROJECT_RENAMED);
+      await expect
+        .poll(() => getRemoteQueueLength(page), { timeout: 15_000 })
+        .toBeGreaterThanOrEqual(E2E_N);
+
+      // 3b. Now the whole network drops: session-level emulation plus
+      //     page.route, as in queue-restart.spec.ts.
       await launched.app.evaluate(({ session }) =>
         session.defaultSession.enableNetworkEmulation({ offline: true })
       );
+      await page.unrouteAll();
       await page.route(`${API_HOST}/**`, (route) =>
         route.abort('internetdisconnected')
       );
       const browserOnLine = await page.evaluate(() => navigator.onLine);
       console.log(`navigator.onLine while emulated offline: ${browserOnLine}`);
-
-      // 3. Edit while the network is down: a team rename and a project
-      //    rename. TT-7913 (R1/R3): both are queued, travel in the ITF built
-      //    from the queue, and leave the queue once it is confirmed.
-      await renameTeam(page, TEAM, TEAM_RENAMED);
-      await renameProject(page, PROJECT_RENAMED);
-      await expect
-        .poll(() => getRemoteQueueLength(page), { timeout: 15_000 })
-        .toBeGreaterThan(0);
 
       // 4. Nobody switches to offline mode. The app notices the drop itself:
       //    DataChanges.updateBusy polls useCheckOnline every 5s while the

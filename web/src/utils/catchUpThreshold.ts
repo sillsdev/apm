@@ -8,6 +8,18 @@
  */
 export const CATCH_UP_THRESHOLD = 20;
 
+/**
+ * End-to-end builds only: the specs can't queue N edits through the UI once
+ * the app sees the network is down (the edit buttons go disabled), so an e2e
+ * build sets a lower N with VITE_E2E_CATCH_UP_THRESHOLD (read in main.tsx).
+ * A release build never sets it, so N stays CATCH_UP_THRESHOLD.
+ */
+let e2eThreshold: number | undefined;
+export const setE2eCatchUpThreshold = (value: string | undefined) => {
+  const n = Number(value);
+  e2eThreshold = value && Number.isInteger(n) && n > 0 ? n : undefined;
+};
+
 /** True when a backlog this size goes through the catch-up path. */
 export const isCatchUpBacklog = (backlog: number) =>
-  backlog >= CATCH_UP_THRESHOLD;
+  backlog >= (e2eThreshold ?? CATCH_UP_THRESHOLD);
