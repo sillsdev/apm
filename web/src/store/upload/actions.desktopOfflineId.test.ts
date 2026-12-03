@@ -314,6 +314,27 @@ describe('desktop Pending Uploads offline id (TT-7909)', () => {
       expect(mockedAxios.delete).not.toHaveBeenCalled();
     });
 
+    it('records the kept cloud row on the Pending Uploads row', async () => {
+      seedRow({ offlineId: 'oid-1' });
+      putsFailUntilRestored();
+
+      await retry();
+
+      expect(loadPendingMediaUploads()[0].keptMediafileId).toBe('42');
+    });
+
+    it('a retry whose PUT finishes clears the kept cloud row', async () => {
+      seedRow({ offlineId: 'oid-1', keptMediafileId: '42' });
+      // The PUT lands but the follow-up fails, so the row stays pending.
+      await retry({
+        cb: jest.fn(() => Promise.reject(new Error('pull failed'))),
+      });
+
+      const [row] = loadPendingMediaUploads();
+      expect(row.keptMediafileId).toBeUndefined();
+      expect(row.audioSentTo).toBe('42');
+    });
+
     it('still deletes the cloud row of an upload with no offline id', async () => {
       // A first project-resource upload is never queued, so it has no
       // Pending Uploads row and no offline id.

@@ -36,6 +36,7 @@ const saveUploadPendingBlob = jest.fn();
 const findUploadPendingKeyForIdentity = jest.fn();
 const recordUploadPendingFailure = jest.fn();
 const settleUploadPending = jest.fn();
+const clearUploadPendingKeptRow = jest.fn();
 const claimUploadPending = jest.fn();
 const releaseUploadPending = jest.fn();
 jest.mock('./uploadPendingBlobs', () => ({
@@ -45,6 +46,8 @@ jest.mock('./uploadPendingBlobs', () => ({
   recordUploadPendingFailure: (...a: unknown[]) =>
     recordUploadPendingFailure(...a),
   settleUploadPending: (...a: unknown[]) => settleUploadPending(...a),
+  clearUploadPendingKeptRow: (...a: unknown[]) =>
+    clearUploadPendingKeptRow(...a),
   claimUploadPending: (...a: unknown[]) => claimUploadPending(...a),
   releaseUploadPending: (...a: unknown[]) => releaseUploadPending(...a),
   newUploadPendingKey: () => 'new-key',
@@ -225,7 +228,7 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
     await settle();
 
     expect(cb).toHaveBeenCalledWith(0, false, undefined, expect.any(String));
-    expect(recordUploadPendingFailure).toHaveBeenCalledWith('new-key');
+    expect(recordUploadPendingFailure).toHaveBeenCalledWith('new-key', '42');
     expect(settleUploadPending).not.toHaveBeenCalled();
     expect(appendPendingMediaUpload).not.toHaveBeenCalled();
     expect(updatePendingMediaUpload).not.toHaveBeenCalled();
@@ -341,8 +344,19 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
       await settle();
 
       expect(mockedAxios.delete).not.toHaveBeenCalled();
-      expect(recordUploadPendingFailure).toHaveBeenCalledWith('queued-key');
+      // The kept row is recorded so a discard of the take can delete it.
+      expect(recordUploadPendingFailure).toHaveBeenCalledWith(
+        'queued-key',
+        '42'
+      );
       expect(settleUploadPending).not.toHaveBeenCalled();
+    });
+
+    it('clears the kept cloud row once the PUT finishes', async () => {
+      run({ pendingUploadIdToClearOnSuccess: 'queued-key' });
+      await settle();
+
+      expect(clearUploadPendingKeptRow).toHaveBeenCalledWith('queued-key');
     });
 
     it('still deletes the cloud row when the device save failed', async () => {
