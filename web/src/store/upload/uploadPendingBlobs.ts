@@ -344,9 +344,25 @@ export const claimUploadPending = (key: string): boolean => {
   return true;
 };
 
+const idleWaiters = new Set<() => void>();
+
 export const releaseUploadPending = (key: string): void => {
   inFlight.delete(key);
+  if (inFlight.size > 0) return;
+  idleWaiters.forEach((resolve) => resolve());
+  idleWaiters.clear();
 };
+
+/**
+ * TT-7913: resolves once no upload is in flight in this tab. A web catch-up
+ * waits for it before building its ITF, so a take the drain was sending
+ * finishes as a per-item upload (and is then on the server, not local-only)
+ * instead of also going in the ITF.
+ */
+export const whenUploadPendingIdle = (): Promise<void> =>
+  inFlight.size === 0
+    ? Promise.resolve()
+    : new Promise((resolve) => idleWaiters.add(resolve));
 
 export const isUploadPendingInFlight = (key: string): boolean =>
   inFlight.has(key);

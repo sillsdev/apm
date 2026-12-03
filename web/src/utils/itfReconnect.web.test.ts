@@ -21,9 +21,11 @@ import {
   cancelItfReconnect,
   dismissItfReconnect,
   getItfReconnectStatus,
+  isItfReconnectBusy,
   setItfReconnectRunner,
   startItfOnReconnect,
   subscribeItfReconnect,
+  subscribeItfReconnectSettled,
   whenItfReconnectSettled,
   type ItfReconnectRunner,
   type ItfReconnectStatus,
@@ -265,6 +267,43 @@ describe('web catch-up on reconnect (TT-7913)', () => {
     expect(calls).toContain('replay');
     expect(runner.reportError).toHaveBeenCalled();
   });
+
+  // TT-7913: the Upload Pending drain waits from the reconnect edge until
+  // the catch-up decision is carried out, whichever way it goes.
+  it.each([
+    ['below N (per item)', { checkDue: jest.fn(async () => false) }, 'idle'],
+    ['an ITF that is sent', {}, 'sent'],
+    [
+      'a failed ITF',
+      {
+        uploadItf: jest.fn(async () => {
+          throw new Error('network');
+        }),
+      },
+      'failed',
+    ],
+  ])(
+    'is busy from the edge, before checkDue answers, until %s settles',
+    async (_case, overrides, outcome) => {
+      const settled = jest.fn();
+      const unsubscribe = subscribeItfReconnectSettled(settled);
+      const due = deferred<boolean>();
+      const runner = makeRunner([], overrides);
+      const checkDue = runner.checkDue;
+      runner.checkDue = jest.fn(async (r: JSONAPISource | undefined) => {
+        await due.promise;
+        return checkDue(r);
+      });
+      startItfOnReconnect({ offline: false });
+      expect(isItfReconnectBusy()).toBe(true);
+      due.resolve(true);
+      await whenItfReconnectSettled();
+      expect(isItfReconnectBusy()).toBe(false);
+      expect(settled).toHaveBeenCalledTimes(1);
+      expect(getItfReconnectStatus()).toBe(outcome);
+      unsubscribe();
+    }
+  );
 
   it('needs no needItfSync flag on web, and never runs in offline mode', () => {
     makeRunner([]);
