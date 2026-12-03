@@ -9,26 +9,27 @@ type Reporter = Parameters<typeof logError>[1];
 /**
  * Web read path (local-first playback): returns the Local Media Blob for a
  * mediafile when this device has one, else undefined so the caller falls back
- * to the cloud. `id` is the Orbit mediafile id, or the clientTempId a
- * recording was saved under before it had one.
+ * to the cloud. `ids` are the ids the blob may be stored under
+ * (`localMediaBlobIds`): the Orbit mediafile id, or the clientTempId a
+ * recording was saved under before it had one, and their aliases.
  *
  * A failed IndexedDB read (private browsing, cleared or blocked site data) is
  * not fatal here: the cloud copy is still reachable, so it is logged as info
  * and treated as not found.
  */
 export const findLocalMediaBlob = async (
-  id: string,
+  ids: readonly string[],
   reporter: Reporter
 ): Promise<Blob | undefined> => {
-  if (!id) return undefined;
+  if (ids.length === 0) return undefined;
   let record;
   try {
-    record = await getLocalMediaBlob(id);
+    record = await getLocalMediaBlob(...ids);
   } catch (err) {
     logError(
       Severity.info,
       reporter,
-      `Local Media Blob read failed for ${id}; using cloud: ${String(err)}`
+      `Local Media Blob read failed for ${ids.join(', ')}; using cloud: ${String(err)}`
     );
     return undefined;
   }

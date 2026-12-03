@@ -21,7 +21,7 @@ jest.mock('../utils', () => ({
   Severity: { info: 0, error: 1, retry: 2 },
 }));
 jest.mock('../context/useGlobal', () => ({
-  useGlobal: () => [{ keyMap: {} }, jest.fn()],
+  useGlobal: () => [undefined, jest.fn()],
   useGetGlobal: () => () => false,
 }));
 jest.mock('react-redux', () => ({
@@ -62,7 +62,7 @@ describe('useFetchMediaUrl (web)', () => {
       expect(result.current.mediaState.status).toBe(MediaSt.FETCHED)
     );
     expect(result.current.mediaState.url).toBe('blob:local-1');
-    expect(mockFindLocalMediaBlob).toHaveBeenCalledWith(MEDIA_ID, undefined);
+    expect(mockFindLocalMediaBlob).toHaveBeenCalledWith([MEDIA_ID], undefined);
     expect(createObjectURL).toHaveBeenCalledWith(blob);
     expect(mockFetchUrl).not.toHaveBeenCalled();
   });

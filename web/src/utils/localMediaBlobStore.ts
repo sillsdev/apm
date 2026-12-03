@@ -367,11 +367,20 @@ export const putCloudBackedLocalMediaBlobIfAbsent = async (input: {
     return record;
   });
 
-/** Finds a blob by mediafile id or by the clientTempId it was saved under. */
+/**
+ * Finds a blob by mediafile id or by the clientTempId it was saved under.
+ * Given several ids (one media's aliases), returns the first that matches.
+ */
 export const getLocalMediaBlob = async (
-  id: string
+  ...ids: string[]
 ): Promise<LocalMediaBlobRecord | undefined> =>
-  inTransaction('readonly', 'default', (store) => findInStore(store, id));
+  inTransaction('readonly', 'default', async (store) => {
+    for (const id of ids) {
+      const found = await findInStore(store, id);
+      if (found) return found;
+    }
+    return undefined;
+  });
 
 export const listLocalMediaBlobsByStatus = async (
   status: LocalMediaStatus
