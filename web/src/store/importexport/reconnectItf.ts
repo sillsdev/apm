@@ -11,7 +11,12 @@ import type { OfflineProject, Plan, VProject } from '../../model';
 import { isCatchUpBacklog } from '../../utils/catchUpThreshold';
 import { clearNeedItfSync } from '../../utils/needItfSync';
 import { exportItfSync, type ItfSyncFile } from './itfSyncExport';
-import { buildQueueItf } from './queueItf';
+import { buildQueueItf, type QueueItfArchives } from './queueItf';
+import {
+  forgetQueueItfArchive,
+  loadQueueItfArchive,
+  saveQueueItfArchive,
+} from './queueItfArchiveStore';
 
 export interface ExportReconnectItfArgs {
   /** The remote whose queued edits the ITF sends. */
@@ -84,6 +89,25 @@ export const desktopItfDue = async (
 };
 
 /**
+ * The catch-up archive is kept in IndexedDB, so a retry of an unchanged
+ * backlog, in this session or after a restart, sends the same file and its
+ * multipart upload resumes (TT-7910) instead of starting over.
+ */
+const keptArchives: QueueItfArchives = {
+  load: loadQueueItfArchive,
+  save: saveQueueItfArchive,
+};
+
+/** Drops the kept catch-up archive. Never throws: losing it costs a rebuild. */
+export const forgetKeptQueueItf = async () => {
+  try {
+    await forgetQueueItfArchive();
+  } catch {
+    // The next build replaces it, or it lingers until then; nothing to undo.
+  }
+};
+
+/**
  * TT-7913 (R1): the queue-built ITF (TT-7912). Resolves undefined when the
  * queue holds nothing the import can apply; on desktop the flag is then
  * cleared, as an empty snapshot export does, and the queue replays per item.
@@ -95,8 +119,17 @@ export const queueItf = async ({
 }: Pick<ExportReconnectItfArgs, 'remote' | 'memory' | 'sourceDate'>): Promise<
   ItfSyncFile | undefined
 > => {
-  const itf = await buildQueueItf({ memory, remote, sourceDate });
-  if (!itf && isElectron) clearNeedItfSync();
+  const itf = await buildQueueItf({
+    memory,
+    remote,
+    sourceDate,
+    archives: keptArchives,
+  });
+  if (!itf) {
+    if (isElectron) clearNeedItfSync();
+    // Nothing left to send: a kept archive is for a backlog that is gone.
+    await forgetKeptQueueItf();
+  }
   return itf;
 };
 

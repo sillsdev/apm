@@ -1,6 +1,7 @@
 import type JSONAPISource from '@orbit/jsonapi';
 import { LocalKey } from './localUserKey';
 import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
+import { forgetQueueItfArchive } from '../store/importexport/queueItfArchiveStore';
 import {
   clearQueuedEditsSentByItf,
   holdRemoteQueueUntilReconnect,
@@ -89,7 +90,10 @@ export const markItfImported = async (
   remote: JSONAPISource | undefined,
   file: Pick<ItfSyncFile, 'taskIds'>
 ) => {
-  if (file.taskIds) await clearQueuedEditsSentByItf(remote, file.taskIds);
-  else clearNeedSnapshotItf();
+  if (file.taskIds) {
+    await clearQueuedEditsSentByItf(remote, file.taskIds);
+    // Sent: the kept archive must not be sent again (queueItfArchiveStore).
+    await forgetQueueItfArchive().catch(() => undefined);
+  } else clearNeedSnapshotItf();
   clearNeedItfSync();
 };
