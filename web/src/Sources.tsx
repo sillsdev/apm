@@ -68,7 +68,11 @@ import { orbitReset } from './crud/orbitReset';
 import { findRecords } from './crud/tryFindRecord';
 import { RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
-import { ignoreRemovedFromQueue } from './utils/itfQueue';
+import {
+  hasInterruptedQueueRewrite,
+  ignoreRemovedFromQueue,
+  recoverItfQueueRewrite,
+} from './utils/itfQueue';
 type StategyError = (...args: unknown[]) => unknown;
 
 const addRemoteLinkStrategies = (coordinator: Coordinator) => {
@@ -263,10 +267,19 @@ const sourcesImpl = async (
       if (coordinator.activated) {
         await coordinator.deactivate();
       }
+      // TT-7913: the app closed while a confirmed ITF's tasks were being
+      // removed. The queue must not send until that is finished below, or it
+      // would send tasks the ITF already carried.
+      const rewriteCutShort = await hasInterruptedQueueRewrite(
+        bucket,
+        'remote-requests'
+      );
       remote = new JSONAPISource({
         // TT-7913: a desktop start that may send a queue-built ITF keeps the
         // persisted queue from sending until that is done (see below).
-        requestQueueSettings: { autoProcess: !startupItfMayRun() },
+        requestQueueSettings: {
+          autoProcess: !startupItfMayRun() && !rewriteCutShort,
+        },
         schema: memory?.schema,
         keyMap: memory?.keyMap,
         // Persist the request queue on web too, so edits held while offline
@@ -293,6 +306,10 @@ const sourcesImpl = async (
         if (isUnauthorized(ex)) {
           await skipRemoteQueue(remote);
         }
+      }
+      if (rewriteCutShort) {
+        await recoverItfQueueRewrite(remote);
+        remote.requestQueue.autoProcess = !startupItfMayRun();
       }
       if (!coordinator.sourceNames.includes('remote')) {
         coordinator.addSource(remote);
