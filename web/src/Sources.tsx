@@ -68,6 +68,7 @@ import { orbitReset } from './crud/orbitReset';
 import { findRecords } from './crud/tryFindRecord';
 import { RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
+import { ignoreRemovedFromQueue } from './utils/itfQueue';
 type StategyError = (...args: unknown[]) => unknown;
 
 const addRemoteLinkStrategies = (coordinator: Coordinator) => {
@@ -117,6 +118,8 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
           if (!toSend) return;
           return (this.target as JSONAPISource).update(toSend, ...(rest as []));
         } as unknown as 'update',
+        // TT-7913: a task removed when a confirmed ITF carried it is no error.
+        catch: ignoreRemovedFromQueue,
         blocking: false,
       })
     );

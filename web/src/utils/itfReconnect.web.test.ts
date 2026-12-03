@@ -50,9 +50,10 @@ class FakeQueue {
   get length() {
     return this.tasks.length;
   }
-  clear = jest.fn(async () => {
-    this.tasks = [];
-  });
+  get currentProcessor() {
+    return undefined;
+  }
+  shift = jest.fn(async () => this.tasks.shift());
   push = jest.fn((task: Task) => {
     this.tasks.push(task);
     return new Promise<void>(() => undefined);
