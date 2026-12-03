@@ -78,6 +78,41 @@ export const queuedTaskId = (task: Task): string | undefined => {
 };
 
 /**
+ * TT-7913: why a task's own promise rejects when the queue is rebuilt: its
+ * edit went in a confirmed ITF, or the task is queued again behind it.
+ * Nothing to report.
+ */
+export class RemovedFromQueue extends Error {
+  constructor() {
+    super('Removed from the remote queue (sent in an ITF, or queued again)');
+    this.name = 'RemovedFromQueue';
+  }
+}
+
+/**
+ * The remote-update strategy's catch: a task removed by the rebuild is no
+ * error; anything else is passed on as before.
+ */
+export const ignoreRemovedFromQueue = (error: unknown): void => {
+  if (error instanceof Error && error.name === 'RemovedFromQueue') return;
+  throw error;
+};
+
+/**
+ * Empties the queue. TaskQueue#clear rejects every removed task's promise,
+ * which nothing handles for a task restored from the bucket (TT-7909 finding
+ * 4: one unhandled rejection per task, and Bugsnag keeps only 10 events a
+ * session). So the tasks go one at a time, each one's promise handled first.
+ */
+const removeAllTasks = async (queue: JSONAPISource['requestQueue']) => {
+  while (queue.length > 0) {
+    // The rejection below is on purpose; see RemovedFromQueue.
+    queue.currentProcessor?.settle().catch(() => undefined);
+    await queue.shift(new RemovedFromQueue());
+  }
+};
+
+/**
  * TT-7913 (R3): once the server confirms a queue-built ITF, the queued tasks
  * it carried (`taskIds`) were sent, so they leave the queue instead of
  * replaying. Tasks it could not carry, and edits queued after it was built,
@@ -103,7 +138,7 @@ export const clearQueuedEditsSentByItf = async (
     // TaskQueue cannot remove a task from the middle; rebuild it. With
     // autoProcess off nothing is sent while the kept tasks go back in.
     queue.autoProcess = false;
-    await queue.clear();
+    await removeAllTasks(queue);
     for (const task of keep) {
       // push() settles when the task is eventually sent; a send failure is
       // handled by the remote-update-fail strategy, not here.

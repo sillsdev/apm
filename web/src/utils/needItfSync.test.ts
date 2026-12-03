@@ -111,9 +111,7 @@ describe('markItfImported (TT-7913)', () => {
         return queue.entries.length;
       },
       skip: jest.fn().mockResolvedValue(undefined),
-      clear: jest.fn(async () => {
-        queue.entries = [];
-      }),
+      shift: jest.fn(async (): Promise<unknown> => queue.entries.shift()),
       push: jest.fn((task: unknown) => {
         queue.entries.push(task);
         return new Promise(() => undefined);
@@ -147,15 +145,15 @@ describe('markItfImported (TT-7913)', () => {
     markOfflineModeItf();
     const remote = makeRemote([passageEdit]);
     await markItfImported(remote, {});
-    expect(remote.requestQueue.clear).not.toHaveBeenCalled();
+    expect(remote.requestQueue.shift).not.toHaveBeenCalled();
     expect(remote.requestQueue.entries).toEqual([passageEdit]);
     expect(needSnapshotItf()).toBe(false);
     expect(needItfSync()).toBe(false);
   });
 
-  it('reports a failed clear instead of throwing', async () => {
+  it('reports a failed removal instead of throwing', async () => {
     const remote = makeRemote([passageEdit, teamRename]);
-    remote.requestQueue.clear.mockRejectedValueOnce(new Error('settling'));
+    remote.requestQueue.shift.mockRejectedValueOnce(new Error('settling'));
     await expect(
       markItfImported(remote, { taskIds: ['t1'] })
     ).resolves.toBeUndefined();

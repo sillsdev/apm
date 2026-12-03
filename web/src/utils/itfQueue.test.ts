@@ -15,8 +15,10 @@ jest.mock('./logErrorService', () => ({
 }));
 jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
 
+import { TaskQueue } from '@orbit/core';
 import {
   clearQueuedEditsSentByItf,
+  ignoreRemovedFromQueue,
   holdRemoteQueue,
   holdRemoteQueueUntilReconnect,
   isRemoteQueueHeld,
@@ -58,9 +60,10 @@ class FakeQueue {
   get empty() {
     return this.tasks.length === 0;
   }
-  clear = jest.fn(async () => {
-    this.tasks = [];
-  });
+  get currentProcessor() {
+    return undefined;
+  }
+  shift = jest.fn(async () => this.tasks.shift());
   push = jest.fn((task: Task) => {
     this.tasks.push(task);
     // A pushed task settles only when it is processed.
@@ -114,14 +117,14 @@ describe('clearQueuedEditsSentByItf (TT-7913)', () => {
   it('leaves the queue alone when none of it was sent', async () => {
     const queue = new FakeQueue([renameTeam]);
     await clearQueuedEditsSentByItf(remoteWith(queue), ['t-passage']);
-    expect(queue.clear).not.toHaveBeenCalled();
+    expect(queue.shift).not.toHaveBeenCalled();
     expect(queue.entries).toEqual([renameTeam]);
   });
 
   it('leaves an empty queue alone', async () => {
     const queue = new FakeQueue([]);
     await clearQueuedEditsSentByItf(remoteWith(queue), ['t-passage']);
-    expect(queue.clear).not.toHaveBeenCalled();
+    expect(queue.shift).not.toHaveBeenCalled();
   });
 
   it('keeps autoProcess off when the queue is held', async () => {
@@ -133,9 +136,9 @@ describe('clearQueuedEditsSentByItf (TT-7913)', () => {
     expect(queue.autoProcess).toBe(true);
   });
 
-  it('reports a failed clear instead of throwing', async () => {
+  it('reports a failed removal instead of throwing', async () => {
     const queue = new FakeQueue([editPassage, renameTeam]);
-    queue.clear.mockRejectedValueOnce(new Error('settling'));
+    queue.shift.mockRejectedValueOnce(new Error('settling'));
     await expect(
       clearQueuedEditsSentByItf(remoteWith(queue), ['t-passage'])
     ).resolves.toBeUndefined();
@@ -226,5 +229,80 @@ describe('holdRemoteQueueUntilReconnect (TT-7911)', () => {
     expect(isRemoteQueueHeld()).toBe(true);
     releaseItf();
     expect(isRemoteQueueHeld()).toBe(false);
+  });
+});
+
+/**
+ * TT-7913 (TT-7909 finding 4): removing the tasks an ITF sent must not leave
+ * one unhandled rejection per task (Bugsnag keeps only 10 events a session,
+ * so they hid every real error after a catch-up). Runs Orbit's own TaskQueue.
+ */
+describe('removing sent tasks from a real TaskQueue (TT-7913)', () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  beforeEach(() => {
+    unhandled.length = 0;
+    mockLogError.mockClear();
+    process.on('unhandledRejection', onUnhandled);
+  });
+  afterEach(() => {
+    process.off('unhandledRejection', onUnhandled);
+  });
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  /** Tasks restored from the bucket after a restart: nothing handles their
+   *  promises, which is where TaskQueue#clear's rejections went unhandled. */
+  const realQueue = (ids: string[]) => {
+    const stored = new Map<string, unknown>([
+      ['remote-requests', ids.map((id) => update(id, []))],
+    ]);
+    const bucket = {
+      getItem: async (key: string) => stored.get(key),
+      setItem: async (key: string, value: unknown) => {
+        stored.set(key, value);
+      },
+      removeItem: async (key: string) => {
+        stored.delete(key);
+      },
+    };
+    return new TaskQueue(
+      { perform: () => new Promise(() => undefined) },
+      {
+        name: 'remote-requests',
+        bucket: bucket as never,
+        autoProcess: false,
+      }
+    );
+  };
+
+  it('leaves no unhandled rejection for the tasks it removes', async () => {
+    const queue = realQueue(['t1', 't2', 't3']);
+    await queue.reified;
+    await clearQueuedEditsSentByItf(
+      { requestQueue: queue } as unknown as JSONAPISource,
+      ['t1', 't3']
+    );
+    await settle();
+    expect(queue.entries.map(queuedTaskId)).toEqual(['t2']);
+    expect(unhandled).toEqual([]);
+    expect(mockLogError).not.toHaveBeenCalled();
+  });
+
+  it('lets the remote-update strategy ignore a removed task, but not a real error', async () => {
+    const queue = realQueue([]);
+    // As JSONAPISource#update: awaits the push it made.
+    const update1 = (async () => {
+      await queue.push(update('t1', []));
+    })().catch(ignoreRemovedFromQueue);
+    await clearQueuedEditsSentByItf(
+      { requestQueue: queue } as unknown as JSONAPISource,
+      ['t1']
+    );
+    await update1;
+    await settle();
+    expect(unhandled).toEqual([]);
+    expect(() => ignoreRemovedFromQueue(new Error('HTTP 500'))).toThrow(
+      'HTTP 500'
+    );
   });
 });

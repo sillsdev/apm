@@ -77,9 +77,10 @@ class FakeQueue {
   get empty() {
     return this.tasks.length === 0;
   }
-  clear = jest.fn(async () => {
-    this.tasks = [];
-  });
+  get currentProcessor() {
+    return undefined;
+  }
+  shift = jest.fn(async () => this.tasks.shift());
   push = jest.fn((task: Task) => {
     this.tasks.push(task);
     return new Promise<void>(() => undefined);
@@ -312,7 +313,7 @@ describe('ITF on reconnect (TT-7911)', () => {
     expect(getItfReconnectStatus()).toBe('cancelled');
     expect(needItfSync()).toBe(true);
     // Nothing is dropped; every queued edit is replayed one at a time.
-    expect(queue.clear).not.toHaveBeenCalled();
+    expect(queue.shift).not.toHaveBeenCalled();
     expect(queue.sent).toEqual([editPassage, renameTeam]);
     expect(queue.autoProcess).toBe(true);
     expect(runner.afterSent).not.toHaveBeenCalled();

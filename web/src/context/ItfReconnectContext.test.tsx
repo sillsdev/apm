@@ -73,7 +73,8 @@ const mockQueue = {
   entries: [],
   length: 0,
   empty: true,
-  clear: jest.fn(async () => undefined),
+  currentProcessor: undefined,
+  shift: jest.fn(async () => undefined),
   push: jest.fn(),
 };
 const mockGlobals: Record<string, unknown> = {
