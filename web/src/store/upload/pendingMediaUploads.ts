@@ -3,6 +3,7 @@ import { UploadType } from '../../components/UploadType';
 import { remoteIdNum } from '../../crud/remoteId';
 import { MediaFileAttributes } from '../../model';
 import { evictMediaCache } from '../../utils/evictMediaCache';
+import { isServerMediafileId, queueKeptRowDelete } from './keptCloudRows';
 
 /**
  * Desktop pending-upload queue: localStorage rows pointing at staged files in
@@ -96,6 +97,11 @@ export interface PendingUploadRecord {
   offlineId?: string;
   /** Server mediafile id whose audio PUT finished for this take (TT-7909). */
   audioSentTo?: string;
+  /**
+   * Server mediafile a failed PUT left without audio (TT-7907). Kept so the
+   * retry PUTs to it; deleted if the user dismisses the take.
+   */
+  keptMediafileId?: string;
 }
 
 /** Identity for matching pending rows across different staged disk paths (TT-7347). */
@@ -243,6 +249,9 @@ export function appendPendingMediaUpload(
     ...(entry.restore ? { restore: entry.restore } : {}),
     offlineId: entry.offlineId ?? randomId(),
     ...(entry.audioSentTo ? { audioSentTo: entry.audioSentTo } : {}),
+    ...(entry.keptMediafileId
+      ? { keptMediafileId: entry.keptMediafileId }
+      : {}),
   };
   const next = loadPendingMediaUploads().filter((p) => {
     const samePath =
@@ -270,6 +279,7 @@ export function updatePendingMediaUpload(
       | 'restore'
       | 'offlineId'
       | 'audioSentTo'
+      | 'keptMediafileId'
     >
   >
 ): PendingUploadRecord | undefined {
@@ -318,7 +328,8 @@ export function pendingUploadOfflineFields(
 
 /**
  * Notes that the take's audio reached S3 for mediafile `mediafileId`, so a
- * retry that gets the same row back skips the PUT (TT-7909).
+ * retry that gets the same row back skips the PUT (TT-7909). That row now has
+ * audio, so it is no longer a kept empty row a Dismiss would delete (TT-7907).
  */
 export function markPendingUploadAudioSent(
   id: string,
@@ -327,8 +338,26 @@ export function markPendingUploadAudioSent(
   const items = loadPendingMediaUploads();
   if (!items.some((p) => p.id === id)) return;
   savePendingMediaUploads(
-    items.map((p) => (p.id === id ? { ...p, audioSentTo: mediafileId } : p))
+    items.map((p) =>
+      p.id === id
+        ? { ...p, audioSentTo: mediafileId, keptMediafileId: undefined }
+        : p
+    )
   );
+}
+
+/**
+ * The user drops a pending take (Dismiss, or its file is gone). Removes the
+ * row and queues the delete of the cloud row a failed PUT kept for it
+ * (TT-7907); the caller flushes the queue. Reads the row as stored now, so a
+ * stale Dismiss of a row a retry already finished does nothing.
+ */
+export function dismissPendingMediaUpload(id: string): void {
+  const row = loadPendingMediaUploads().find((p) => p.id === id);
+  if (!row) return;
+  removePendingMediaUpload(id);
+  if (isServerMediafileId(row.keptMediafileId))
+    queueKeptRowDelete(row.keptMediafileId);
 }
 
 /** Drop the passage's pending vernacular uploads, with optional extra filter. */
