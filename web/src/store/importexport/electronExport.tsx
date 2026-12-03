@@ -48,6 +48,10 @@ import {
   desktopExportBackend,
   type ExportBackend,
 } from './exportBackend';
+import { syncResource } from './syncResource';
+
+/** Exports the server's sync import reads (TT-7928: they carry local ids). */
+const SYNC_EXPORTS = [ExportType.ITF, ExportType.ITFBACKUP, ExportType.ITFSYNC];
 
 // If burrito export needs to work offline again, do NOT rebuild it here.
 // useCreateBurrito already writes the package locally; it just takes its
@@ -172,8 +176,16 @@ export async function electronExport(
     ) => {
       //put in the remoteIds for everything, then stringify
       // const ser = projRec?.keys?.remoteId ? onlineSerlzr : offlineSrlzr;
+      // TT-7928: the server's sync import reads the ITFs; there a record
+      // made offline, and a link to one, go under the local id
+      // (syncResource). A full export (PTF / full backup) keeps server ids
+      // only: the device imports those itself and reads ids as server ids.
       const resources = projRec?.keys?.remoteId
-        ? recs.map((r) => ser.serialize(r))
+        ? recs.map((r) =>
+            SYNC_EXPORTS.includes(expType)
+              ? syncResource(ser, r)
+              : ser.serialize(r)
+          )
         : recs.map((r) => {
             const ri = ser.serialize(r);
             ri.id = r.id;

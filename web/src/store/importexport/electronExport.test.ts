@@ -37,6 +37,8 @@ jest.mock('../../crud', () => ({
 jest.mock('../../serializers/getSerializer', () => ({
   getSerializer: () => ({
     serialize: (r: InitializedRecord) => ({ type: r.type, id: r.id }),
+    // syncResource (TT-7928) names relationship fields with it
+    serializerFor: () => undefined,
   }),
 }));
 jest.mock('../../utils', () => ({
