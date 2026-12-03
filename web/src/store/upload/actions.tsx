@@ -39,6 +39,8 @@ import {
 import {
   appendPendingMediaUpload,
   findPendingUploadIdForIdentity,
+  markPendingUploadAudioSent,
+  pendingUploadOfflineFields,
   PendingUploadIdentity,
   PendingUploadRecord,
   PendingUploadMediaRecord,
@@ -607,15 +609,23 @@ export const nextUpload =
             appendPendingMediaUpload(patch))
           : appendPendingMediaUpload(patch);
 
+      // Desktop: the Pending Uploads row for this take, written before the
+      // cloud attempt; its offline id goes on the POST (TT-7909).
+      let desktopRow: PendingUploadRecord | undefined;
       if (localAbsolutePath && queueForRetry) {
-        const pendingRecord = queueOnDesktop({
+        desktopRow = queueOnDesktop({
           localAbsolutePath,
           fileSize: size,
           uploadType,
           record: snapshotForPending(),
           ...(pendingRestore ? { restore: pendingRestore } : {}),
+          ...pendingUploadOfflineFields(
+            pendingIdToClear,
+            size,
+            Boolean(pendingUploadIdToClearOnSuccess)
+          ),
         });
-        pendingIdToClear = pendingRecord.id;
+        pendingIdToClear = desktopRow.id;
       }
 
       /**
@@ -704,16 +714,18 @@ export const nextUpload =
         await completeCB(false, savedOnDevice, statusNum, statusText);
       };
 
-      // The Upload Pending key is the offline id (TT-7907): the server answers
-      // a retried POST whose first response was lost with the row it already
-      // made, and a take's local-only record gives way to that row.
-      const postBody: MediaUpload = uploadPendingKey
+      // The offline id (web: the Upload Pending key, TT-7907; desktop: the
+      // Pending Uploads row's, TT-7909): the server answers a retried POST
+      // whose first response was lost with the row it already made, and a
+      // web take's local-only record gives way to that row.
+      const offlineId = uploadPendingKey ?? desktopRow?.offlineId;
+      const postBody: MediaUpload = offlineId
         ? {
             data: {
               ...vndRecord.data,
               attributes: {
                 ...vndRecord.data.attributes,
-                'offline-id': uploadPendingKey,
+                'offline-id': offlineId,
               },
             },
           }
@@ -788,6 +800,16 @@ export const nextUpload =
         await completeCB(true, mediaA, 0, '');
         return;
       }
+      // TT-7909: this take's audio already reached this row on an earlier
+      // attempt whose follow-up failed; the server can't tell us, so the row
+      // remembers. Don't send the audio again.
+      if (
+        desktopRow?.audioSentTo !== undefined &&
+        desktopRow.audioSentTo === String(mediaId)
+      ) {
+        await completeCB(true, mediaA, 0, '');
+        return;
+      }
 
       let lastNum = 0;
       let lastTxt = '';
@@ -795,6 +817,8 @@ export const nextUpload =
         try {
           const status = await uploadFile(mediaA, fileForPut, errorReporter);
           if (status.statusNum === 0) {
+            if (desktopRow && mediaId !== undefined)
+              markPendingUploadAudioSent(desktopRow.id, String(mediaId));
             await completeCB(true, mediaA, 0, '');
             return;
           }
