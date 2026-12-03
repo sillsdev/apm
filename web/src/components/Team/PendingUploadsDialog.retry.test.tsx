@@ -293,4 +293,50 @@ describe('PendingUploadsDialog Retry (TT-7363 / TT-7720)', () => {
 
     cleanup();
   });
+
+  it('Dismiss deletes the cloud row a failed PUT kept (TT-7907)', async () => {
+    const pending =
+      require('../../store/upload/pendingMediaUploads') as typeof import('../../store/upload/pendingMediaUploads');
+    pending.appendPendingMediaUpload({
+      localAbsolutePath: 'C:/mock/media/comment.mp3',
+      fileSize: 3,
+      uploadType: UploadType.Media,
+      record: {
+        planId: 'plan-1',
+        originalFile: 'comment.mp3',
+        contentType: 'audio/mpeg',
+        passageId: 'passage-1',
+        userId: 'user-1',
+      } as never,
+      keptMediafileId: '48464',
+    });
+    const axiosForActions = require('axios').default ?? require('axios');
+    (axiosForActions.delete as jest.Mock).mockResolvedValue({});
+
+    const React = require('react') as typeof import('react');
+    const { render, screen, cleanup, act } =
+      require('@testing-library/react/pure') as typeof import('@testing-library/react/pure');
+    const { PendingUploadsDialog } =
+      require('./PendingUploadsDialog') as typeof import('./PendingUploadsDialog');
+    render(
+      React.createElement(PendingUploadsDialog, {
+        open: true,
+        onClose: jest.fn(),
+      })
+    );
+
+    await act(async () => {
+      screen.getByText('Dismiss').closest('button')?.click();
+      for (let i = 0; i < 10; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    });
+
+    expect(pending.loadPendingMediaUploads()).toHaveLength(0);
+    expect(
+      (axiosForActions.delete as jest.Mock).mock.calls.map((c) => c[0])
+    ).toEqual(['https://api.test/api/mediafiles/48464']);
+
+    cleanup();
+  });
 });
