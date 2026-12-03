@@ -242,17 +242,22 @@ export function PassageDetailRecord() {
     }
   };
 
+  /** `keep`: web Upload Pending blob keys to spare (see afterUpload). */
   const clearPassagePending = (
-    filter?: Parameters<typeof clearPendingUploads>[3]
+    filter?: Parameters<typeof clearPendingUploads>[3],
+    keep?: readonly string[]
   ) => {
     if (isElectron) {
       if (filter) clearPendingUploads(keyMap, plan, passageId, filter);
       else clearPendingUploads(keyMap, plan, passageId);
       return;
     }
+    const query = passagePendingQuery();
     // Promise.resolve: callers/tests may return void from a stub.
     void Promise.resolve(
-      clearUploadPendingForPassage(project, passagePendingQuery(), filter)
+      keep
+        ? clearUploadPendingForPassage(project, query, filter, { keep })
+        : clearUploadPendingForPassage(project, query, filter)
     ).catch((err: unknown) =>
       logError(
         Severity.error,
@@ -288,7 +293,9 @@ export function PassageDetailRecord() {
           mediaRemoteIds[0]
         : undefined;
     if (id) {
-      clearPassagePending();
+      // A file imported offline is a local-only mediafile whose id is its
+      // Upload Pending blob key: drop the takes it replaces, not its audio.
+      clearPassagePending(undefined, mediaRemoteIds);
       loadLatest();
       markCompleteForBold();
     }

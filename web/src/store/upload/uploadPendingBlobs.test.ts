@@ -214,6 +214,22 @@ describe('uploadPendingBlobs', () => {
     ).toEqual(['busy', 'keep-filter', 'keep-other'].sort());
   });
 
+  it('spares the blobs named in keep when clearing a passage', async () => {
+    await save('older-take');
+    await save('imported-key', { originalFile: 'import.wav' });
+
+    await clearUploadPendingForPassage(
+      'proj1',
+      { planId: 'plan1', passageId: 'pass1', artifactTypeId: null },
+      undefined,
+      { keep: ['imported-key'] }
+    );
+
+    expect((await listUploadPendingEntries('proj1')).map((e) => e.key)).toEqual(
+      ['imported-key']
+    );
+  });
+
   it('counts a failed attempt and keeps the blob Upload Pending', async () => {
     await save('k1');
     await recordUploadPendingFailure('k1');
