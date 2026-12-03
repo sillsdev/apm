@@ -654,6 +654,12 @@ export const nextUpload =
         };
       };
 
+      // The offline id (web: the Upload Pending key, TT-7907; desktop: the
+      // Pending Uploads row's, TT-7909): the server answers a retried POST
+      // whose first response was lost with the row it already made, and a
+      // web take's local-only record gives way to that row.
+      const offlineId = uploadPendingKey ?? desktopRow?.offlineId;
+
       const finalizeTerminalFailure = async (
         remoteId: number | undefined,
         postSucceeded: boolean,
@@ -662,10 +668,14 @@ export const nextUpload =
       ): Promise<void> => {
         let cloudRowDeleted = !postSucceeded || remoteId === undefined;
         let failedRemoteMediaId: number | undefined;
+        // TT-7907: with an offline id the retry gets this row back and PUTs
+        // to it, so keep it. Deleting it (archiving) made the retry create a
+        // new row and send the audio again. Until then the row has no audio.
         if (
           postSucceeded &&
           remoteId !== undefined &&
-          !Number.isNaN(remoteId)
+          !Number.isNaN(remoteId) &&
+          !offlineId
         ) {
           cloudRowDeleted = await deleteMediaAfterFailedUploadWithRetries(
             remoteId,
@@ -714,11 +724,6 @@ export const nextUpload =
         await completeCB(false, savedOnDevice, statusNum, statusText);
       };
 
-      // The offline id (web: the Upload Pending key, TT-7907; desktop: the
-      // Pending Uploads row's, TT-7909): the server answers a retried POST
-      // whose first response was lost with the row it already made, and a
-      // web take's local-only record gives way to that row.
-      const offlineId = uploadPendingKey ?? desktopRow?.offlineId;
       const postBody: MediaUpload = offlineId
         ? {
             data: {
