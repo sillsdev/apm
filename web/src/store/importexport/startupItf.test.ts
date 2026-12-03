@@ -77,6 +77,10 @@ class FakeQueue {
     this.tasks.push(task);
     return new Promise<void>(() => undefined);
   });
+  unshift = jest.fn((task: Task) => {
+    this.tasks.unshift(task);
+    return new Promise<void>(() => undefined);
+  });
 }
 
 const deferred = <T>() => {

@@ -98,25 +98,82 @@ export const ignoreRemovedFromQueue = (error: unknown): void => {
   throw error;
 };
 
+type RequestQueue = JSONAPISource['requestQueue'];
+
 /**
- * Empties the queue. TaskQueue#clear rejects every removed task's promise,
- * which nothing handles for a task restored from the bucket (TT-7909 finding
- * 4: one unhandled rejection per task, and Bugsnag keeps only 10 events a
- * session). So the tasks go one at a time, each one's promise handled first.
+ * What a queue rewrite must leave: `keep` in order at the front, then any
+ * other task that is not in `sentIds`. Stored beside the queue before the
+ * rewrite starts and removed once it is done, so a restart part-way through
+ * can finish it (recoverItfQueueRewrite) instead of losing the kept tasks.
  */
-const removeAllTasks = async (queue: JSONAPISource['requestQueue']) => {
-  while (queue.length > 0) {
+interface QueueRewrite {
+  sentIds: string[];
+  keep: Task[];
+}
+
+const rewriteKey = (queueName: string) => `${queueName}-itf-rewrite`;
+
+const isQueueRewrite = (value: unknown): value is QueueRewrite => {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    Array.isArray(v.sentIds) &&
+    v.sentIds.every((id) => typeof id === 'string') &&
+    Array.isArray(v.keep)
+  );
+};
+
+/** A task's identity: its transform id, or its content when it has none. */
+const taskSignature = (task: Task) =>
+  queuedTaskId(task) ?? JSON.stringify(task);
+
+/** The queue's bucket and name, when it persists (it does in the app). */
+const storageOf = (queue: RequestQueue) => {
+  const { bucket, name } = queue;
+  return bucket && name ? { bucket, key: rewriteKey(name), name } : undefined;
+};
+
+/**
+ * Makes the queue `rewrite.keep` followed by every task added since the
+ * rewrite began. TaskQueue cannot remove a task from the middle, so the
+ * tasks there now leave from the front and the kept ones go back in front.
+ * An edit pushed meanwhile joins the end and is never removed. Each removed
+ * task's promise is handled first: TaskQueue#clear's rejections went
+ * unhandled for tasks restored from the bucket (TT-7909 finding 4), and
+ * Bugsnag keeps only 10 events a session.
+ */
+const rewriteQueue = async (queue: RequestQueue, rewrite: QueueRewrite) => {
+  // Counted before any await, as `rewrite` was built from these same tasks:
+  // a task pushed from here on is not among them and stays.
+  const present = queue.length;
+  const storage = storageOf(queue);
+  // Durable first: from here a restart finishes the rewrite instead.
+  if (storage) await storage.bucket.setItem(storage.key, rewrite as never);
+  for (let n = 0; n < present; n++) {
     // The rejection below is on purpose; see RemovedFromQueue.
     queue.currentProcessor?.settle().catch(() => undefined);
     await queue.shift(new RemovedFromQueue());
+  }
+  for (const task of [...rewrite.keep].reverse()) {
+    // unshift() settles when the task is eventually sent; a send failure is
+    // handled by the remote-update-fail strategy, not here.
+    queue.unshift(task).catch(() => undefined);
+  }
+  await queue.reified;
+  if (storage) {
+    // unshift() can't be awaited for its write, so store the result here;
+    // only then is the rewrite record no longer needed.
+    await storage.bucket.setItem(storage.name, queue.entries as never);
+    await storage.bucket.removeItem(storage.key);
   }
 };
 
 /**
  * TT-7913 (R3): once the server confirms a queue-built ITF, the queued tasks
  * it carried (`taskIds`) were sent, so they leave the queue instead of
- * replaying. Tasks it could not carry, and edits queued after it was built,
- * stay in order for the caller to replay.
+ * replaying. Tasks it could not carry, and edits queued after it was built or
+ * while this runs, stay in order for the caller to replay; if the app closes
+ * part-way, recoverItfQueueRewrite finishes the job on the next start.
  * Never sends anything itself and never throws: a failure is reported and the
  * queue then replays on top of the ITF, which the import tolerates.
  */
@@ -135,22 +192,74 @@ export const clearQueuedEditsSentByItf = async (
       return id === undefined || !sent.has(id);
     });
     if (keep.length === queue.length) return;
-    // TaskQueue cannot remove a task from the middle; rebuild it. With
-    // autoProcess off nothing is sent while the kept tasks go back in.
+    // With autoProcess off nothing is sent while the queue is rebuilt.
     queue.autoProcess = false;
-    await removeAllTasks(queue);
-    for (const task of keep) {
-      // push() settles when the task is eventually sent; a send failure is
-      // handled by the remote-update-fail strategy, not here.
-      queue.push(task).catch(() => undefined);
-    }
-    await queue.reified;
+    await rewriteQueue(queue, { sentIds: [...sent], keep });
   } catch (error) {
-    logError(
-      Severity.error,
-      bugsnagClient,
-      error instanceof Error ? error : new Error(String(error))
-    );
+    reportError(error);
+  } finally {
+    queue.autoProcess = autoProcess;
+  }
+};
+
+const reportError = (error: unknown) =>
+  logError(
+    Severity.error,
+    bugsnagClient,
+    error instanceof Error ? error : new Error(String(error))
+  );
+
+/**
+ * True when a queue rewrite was cut short (see QueueRewrite). Read before
+ * the remote is created, so its queue does not start sending tasks an ITF
+ * already carried. `queueName` is the remote's, plus `-requests`.
+ */
+export const hasInterruptedQueueRewrite = async (
+  bucket: { getItem: (key: string) => Promise<unknown> },
+  queueName: string
+) => {
+  try {
+    return (await bucket.getItem(rewriteKey(queueName))) !== undefined;
+  } catch (error) {
+    reportError(error);
+    return false;
+  }
+};
+
+/**
+ * Startup: finishes a queue rewrite the app closed during. The queue then
+ * holds the kept tasks, in order, then every other unsent task. Safe to run
+ * again if the app closes during this too. Never throws.
+ */
+export const recoverItfQueueRewrite = async (
+  remote: JSONAPISource | undefined
+) => {
+  const queue = remote?.requestQueue;
+  const storage = queue && storageOf(queue);
+  if (!queue || !storage) return;
+  const autoProcess = queue.autoProcess;
+  try {
+    await queue.reified;
+    const saved: unknown = await storage.bucket.getItem(storage.key);
+    if (saved === undefined) return;
+    if (!isQueueRewrite(saved)) {
+      await storage.bucket.removeItem(storage.key);
+      throw new Error('unreadable remote queue rewrite record; removed');
+    }
+    const sent = new Set(saved.sentIds);
+    const kept = new Set(saved.keep.map(taskSignature));
+    const rest = queue.entries.filter((t) => {
+      const id = queuedTaskId(t);
+      return !(id !== undefined && sent.has(id)) && !kept.has(taskSignature(t));
+    });
+    queue.autoProcess = false;
+    // Everything to keep goes in the record, so this run is safe to cut short.
+    await rewriteQueue(queue, {
+      sentIds: saved.sentIds,
+      keep: [...saved.keep, ...rest],
+    });
+  } catch (error) {
+    reportError(error);
   } finally {
     queue.autoProcess = autoProcess;
   }
