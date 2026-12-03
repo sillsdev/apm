@@ -37,6 +37,10 @@ export function ResourceCard({
   badge,
   sx = [],
 }: IProps) {
+  // Currently, cards are either audio resources or visual resources. If we want cards to be able to have both
+  // in the future, we just need a reliable way to detect the presence or absence of a visual resource to be viewed
+  // (can an audio have a transcription? would we want to include or exclude that?)
+  // so we know whether to show the eye icon
   const isAudio = /^audio/.test(mediaContentType(row.mediafile));
   // TODO cleanup: hard-coded English defaults, shown when a resource has no
   // category; localize them or show nothing.
