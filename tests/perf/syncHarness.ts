@@ -225,8 +225,8 @@ export async function installPathOverride(
       const response = await route.fetch();
       const body = await response.text();
       const patched = body.replace(
-        /backlog\s*>=\s*CATCH_UP_THRESHOLD/,
-        "(globalThis.__tt7909ForcePath === 'itf' ? true : globalThis.__tt7909ForcePath === 'perItem' ? false : backlog >= CATCH_UP_THRESHOLD)"
+        /backlog\s*>=\s*(\(e2eThreshold\s*\?\?\s*CATCH_UP_THRESHOLD\)|CATCH_UP_THRESHOLD)/,
+        "(globalThis.__tt7909ForcePath === 'itf' ? true : globalThis.__tt7909ForcePath === 'perItem' ? false : $&)"
       );
       if (patched === body)
         throw new Error(
