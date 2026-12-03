@@ -241,3 +241,63 @@ describe('buildQueueItf', () => {
     expect(desktop.taskIds).toEqual(web.taskIds);
   });
 });
+
+describe('buildQueueItf: kept archive', () => {
+  const passageEdit = () =>
+    task({
+      op: 'replaceAttribute',
+      record: id('passage', 'ps1'),
+      attribute: 'state',
+      value: 'transcribed',
+    });
+
+  it('sends the kept archive again for the same backlog', async () => {
+    await setup();
+    const kept = new Map<string, { buffer: Uint8Array; fileName: string }>();
+    const archives = {
+      load: async (fingerprint: string) => {
+        const a = kept.get(fingerprint);
+        return a && { fingerprint, ...a };
+      },
+      save: async (a: {
+        fingerprint: string;
+        buffer: Uint8Array;
+        fileName: string;
+      }) => {
+        kept.set(a.fingerprint, { buffer: a.buffer, fileName: a.fileName });
+      },
+    };
+    const args = { memory, sourceDate: SOURCE_DATE, archives };
+
+    const first = await buildQueueItf({
+      ...args,
+      remote: queue(passageEdit()),
+    });
+    resetTaskIds();
+    const again = await buildQueueItf({
+      ...args,
+      remote: queue(passageEdit()),
+    });
+
+    expect(again?.buffer).toBe(first?.buffer);
+    expect(again?.fileName).toBe(first?.fileName);
+    expect(again?.taskIds).toEqual(['t1']);
+    expect(kept.size).toBe(1);
+  });
+
+  it('still builds when the kept archive cannot be read or saved', async () => {
+    await setup();
+    const itf = await buildQueueItf({
+      memory,
+      remote: queue(passageEdit()),
+      sourceDate: SOURCE_DATE,
+      archives: {
+        load: () => Promise.reject(new Error('blocked')),
+        save: () => Promise.reject(new Error('quota')),
+      },
+    });
+
+    expect(itf?.fileName).toMatch(/\.itf$/);
+    expect(itf?.taskIds).toEqual(['t1']);
+  });
+});
