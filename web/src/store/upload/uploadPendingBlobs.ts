@@ -10,13 +10,16 @@ import bugsnagClient from '../../auth/bugsnagClient';
 import { UploadType } from '../../components/UploadType';
 import {
   deleteLocalMediaBlob,
+  getLocalMediaBlob,
   incrementLocalMediaBlobRetry,
   listLocalMediaBlobsByProject,
   listLocalMediaBlobsByStatus,
   markLocalMediaBlobCloudBacked,
   putLocalMediaBlob,
+  updateLocalMediaBlobUploadRequest,
   type LocalMediaBlobRecord,
 } from '../../utils/localMediaBlobStore';
+import { isServerMediafileId, queueKeptRowDelete } from './keptCloudRows';
 import { logError, Severity } from '../../utils/logErrorService';
 import {
   pendingUploadIdentityKey,
@@ -52,6 +55,11 @@ export interface UploadPendingRequest {
   uploadType: UploadType;
   record: PendingUploadMediaRecord;
   restore?: PendingUploadRestore;
+  /**
+   * Server mediafile a failed PUT left without audio (TT-7907). Kept so the
+   * drain PUTs to it; deleted if the user discards the take.
+   */
+  keptMediafileId?: string;
 }
 
 export interface UploadPendingEntry {
@@ -104,7 +112,13 @@ const toEntry = (row: LocalMediaBlobRecord): UploadPendingEntry | undefined => {
     );
     return undefined;
   }
-  const { record } = row.uploadRequest;
+  const { record, keptMediafileId, ...rest } = row.uploadRequest;
+  // A kept id that isn't a server id can't be acted on; drop it, keep the take.
+  const request: UploadPendingRequest = {
+    record,
+    ...rest,
+    ...(isServerMediafileId(keptMediafileId) ? { keptMediafileId } : {}),
+  };
   return {
     key: row.key,
     projectId: row.projectId,
@@ -112,7 +126,7 @@ const toEntry = (row: LocalMediaBlobRecord): UploadPendingEntry | undefined => {
       type: row.contentType || record.contentType,
     }),
     retryCount: row.retryCount,
-    request: row.uploadRequest,
+    request,
   };
 };
 
@@ -206,9 +220,29 @@ export const discardUploadPendingBlob = async (
   key: string
 ): Promise<boolean> => {
   if (!key) return false;
+  const keptRow = await keptMediafileIdOf(key);
   const ok = await deleteLocalMediaBlob(key);
-  if (ok) notifyUploadPendingChanged();
+  if (ok) {
+    if (keptRow) queueKeptRowDelete(keptRow);
+    notifyUploadPendingChanged();
+  }
   return ok;
+};
+
+/**
+ * The cloud row a failed PUT kept for this still-pending take (TT-7907), to
+ * delete when the take is discarded. None for a take that is uploading now
+ * (that upload may PUT to the same row; `evenInFlight` is for that upload's
+ * own re-save) or already Cloud-backed.
+ */
+const keptMediafileIdOf = async (
+  key: string,
+  options: { evenInFlight?: boolean } = {}
+): Promise<string | undefined> => {
+  if (!options.evenInFlight && isUploadPendingInFlight(key)) return undefined;
+  const row = await getLocalMediaBlob(key);
+  if (row?.status !== 'uploadPending') return undefined;
+  return toEntry(row)?.request.keptMediafileId;
 };
 
 /**
@@ -243,22 +277,51 @@ export const saveUploadPendingBlob = async (args: {
   request: UploadPendingRequest;
 }): Promise<void> => {
   const { key, projectId, file, request } = args;
+  // Each attempt re-saves the blob; its POST (same key, so same offline id)
+  // gets back the row an earlier failed PUT kept, so keep that on record.
+  const keptMediafileId = await keptMediafileIdOf(key, { evenInFlight: true });
   await putLocalMediaBlob({
     clientTempId: key,
     projectId,
     status: 'uploadPending',
     blob: file,
     contentType: file.type || request.record.contentType,
-    uploadRequest: request,
+    uploadRequest: keptMediafileId ? { ...request, keptMediafileId } : request,
   });
   notifyUploadPendingChanged();
 };
 
-/** A cloud attempt failed; the blob stays Upload Pending for a later retry. */
+/**
+ * A cloud attempt failed; the blob stays Upload Pending for a later retry.
+ * `keptMediafileId` is the server row a failed PUT kept for it (TT-7907).
+ */
 export const recordUploadPendingFailure = async (
-  key: string
+  key: string,
+  keptMediafileId?: string
 ): Promise<void> => {
   await incrementLocalMediaBlobRetry(key);
+  if (keptMediafileId)
+    await updateLocalMediaBlobUploadRequest(key, (request) => ({
+      // Safe: saveUploadPendingBlob stored an object here; toEntry
+      // validates the whole request when it is read back.
+      ...(request as object),
+      keptMediafileId,
+    }));
+};
+
+/**
+ * The PUT finished, so the kept cloud row now has audio and a discard must
+ * not delete it (TT-7907).
+ */
+export const clearUploadPendingKeptRow = async (key: string): Promise<void> => {
+  await updateLocalMediaBlobUploadRequest(key, (request) => {
+    if (typeof request !== 'object' || request === null) return request;
+    const { keptMediafileId: _cleared, ...rest } = request as Record<
+      string,
+      unknown
+    >;
+    return rest;
+  });
 };
 
 /**
