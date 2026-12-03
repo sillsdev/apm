@@ -664,4 +664,28 @@ describe('PassageDetailRecord pending upload warn on web', () => {
     expect(mockStartRecording).toHaveBeenCalledTimes(1);
     expect(mockLogError).toHaveBeenCalled();
   });
+
+  it('keeps the audio of a file imported offline and drops the take it replaces', async () => {
+    // The passage's Upload Pending blobs. Offline, Load File saves the file
+    // as `imported-key`, and its local-only mediafile id is that key.
+    const pendingBlobs = new Set(['older-take', 'imported-key']);
+    mockClearUploadPendingForPassage.mockImplementation(
+      async (...args: unknown[]) => {
+        const options = args[3] as { keep?: readonly string[] } | undefined;
+        for (const key of [...pendingBlobs])
+          if (!options?.keep?.includes(key)) pendingBlobs.delete(key);
+      }
+    );
+    renderRecord();
+
+    await act(async () => {
+      await capturedUploaderProps!.finish!(['imported-key']);
+    });
+
+    await waitFor(() =>
+      expect(mockClearUploadPendingForPassage).toHaveBeenCalled()
+    );
+    // Its only copy of the audio, for playback now and the upload later.
+    expect([...pendingBlobs]).toEqual(['imported-key']);
+  });
 });
