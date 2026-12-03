@@ -5,12 +5,7 @@ interface IProps extends Omit<CardProps, 'sx'> {
   sx?: SxProps<Theme>;
 }
 
-export function InternalizationResourceCard({
-  done,
-  sx = [],
-  children,
-  ...rest
-}: IProps) {
+export function InternalizeCard({ done, sx = [], children, ...rest }: IProps) {
   return (
     <Card
       elevation={0}
@@ -40,4 +35,4 @@ export function InternalizationResourceCard({
   );
 }
 
-export default InternalizationResourceCard;
+export default InternalizeCard;
