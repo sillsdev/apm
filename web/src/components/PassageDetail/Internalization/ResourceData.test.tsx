@@ -23,6 +23,7 @@ jest.mock('../../../context/usePassageDetailContext', () => ({
 }));
 jest.mock('../../../crud', () => ({
   ArtifactCategoryType: { Resource: 'resource' },
+  SCRIPTURE_CATEGORY_SLUG: 'scripture',
   useOrganizedBy: () => ({ getOrganizedBy: () => 'Section' }),
 }));
 // Unused here (no media); mocked to keep their app-wide import chains out.

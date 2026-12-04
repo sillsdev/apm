@@ -11,7 +11,11 @@ import {
 } from '@mui/material';
 import React, { useState, type RefObject } from 'react';
 import { shallowEqual, useSelector } from 'react-redux';
-import { ArtifactCategoryType, useOrganizedBy } from '../../../crud';
+import {
+  ArtifactCategoryType,
+  SCRIPTURE_CATEGORY_SLUG,
+  useOrganizedBy,
+} from '../../../crud';
 import {
   IPassageDetailArtifactsStrings,
   MediaFileD,
@@ -168,7 +172,9 @@ export function ResourceData(props: IProps) {
           <SelectArtifactCategory
             allowNew
             initCategory={
-              defaultCategoryToScripture ? { slug: 'scripture' } : initCategory
+              defaultCategoryToScripture
+                ? { slug: SCRIPTURE_CATEGORY_SLUG }
+                : initCategory
             }
             onCategoryChange={onCategoryChange}
             required={false}
