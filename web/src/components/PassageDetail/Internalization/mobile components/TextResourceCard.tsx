@@ -7,8 +7,10 @@ import {
   Typography,
 } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
+import { shallowEqual, useSelector } from 'react-redux';
 import { IRow } from '../../../../context/PassageDetailContext';
-import { SectionResourceD } from '../../../../model';
+import { IMediaActionsStrings, SectionResourceD } from '../../../../model';
+import { mediaActionsSelector } from '../../../../selector';
 import { WrapTitle } from '../../../../control/WrapTitle';
 import { useMemo } from 'react';
 import { ResourceCardEditActions } from './ResourceCardEditActions';
@@ -39,12 +41,14 @@ export function TextResourceCard({
   onDone,
   onEdit,
   onDelete,
-  // TODO cleanup: hard-coded English default, shown when a resource has no
-  // category; localize it or show nothing?
-  subtitle = 'Translation Resource',
+  subtitle,
   badge,
   sx = [],
 }: IProps) {
+  const tm: IMediaActionsStrings = useSelector(
+    mediaActionsSelector,
+    shallowEqual
+  );
   const statusColor = useMemo(
     () => (row.done ? 'grey.400' : 'grey.700'),
     [row.done]
@@ -162,8 +166,7 @@ export function TextResourceCard({
             // - markdown opens the text dialog
             // - pdf/images/other files open the media/file viewer
             onClick={() => onView(row.id)}
-            // TODO cleanup: hard-coded English; localize?
-            aria-label={`View ${row.artifactName}`}
+            aria-label={`${tm.view} ${row.artifactName}`}
             sx={{ px: 1.5 }}
           >
             <VisibilityIcon fontSize="medium" />

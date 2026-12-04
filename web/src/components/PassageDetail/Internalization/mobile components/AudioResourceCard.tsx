@@ -31,9 +31,7 @@ export function AudioResourceCard({
   onDone,
   onEdit,
   onDelete,
-  // TODO cleanup: hard-coded English default, shown when a resource has no
-  // category; localize it or show nothing.
-  subtitle = 'Scripture',
+  subtitle,
   badge,
   sx = [],
 }: IProps) {
