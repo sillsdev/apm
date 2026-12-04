@@ -63,26 +63,12 @@ import {
 import { requestedSchema } from '../../schema';
 import { MainAPI } from '@model/main-api';
 import { findRecords } from '../../crud/tryFindRecord';
+import { shouldUseMultipart, uploadMultipart } from './multipartUpload';
+import { createMultipartApi } from './multipartApi';
 
 const ipc = window?.api as MainAPI;
 
-const MULTIPART_THRESHOLD = 100 * 1024 * 1024; // 100 MB
 const MAX_FILE_SIZE = 50 * 1024 * 1024 * 1024; // 50 GB
-const PART_SIZE = 64 * 1024 * 1024; // 64 MB
-const MAX_CONCURRENT_PARTS = 4;
-const MAX_TOTAL_PARTS = 10000; //s3 limit
-
-interface MultipartInitiateResponse {
-  uploadId: string;
-  key: string;
-  filename: string;
-  parts: string[];
-}
-
-interface UploadedPart {
-  partNumber: number;
-  etag: string;
-}
 
 export const exportComplete = () => (dispatch: any) => {
   dispatch({
@@ -460,7 +446,7 @@ const extractOrganizationRemoteIdFromImportResponse = (
   return undefined;
 };
 
-interface ProcessImportFileParams {
+export interface ProcessImportFileParams {
   filename: string;
   file: Blob | File;
   itf: boolean;
@@ -473,7 +459,21 @@ interface ProcessImportFileParams {
   dispatch: any;
   /** When true, upload/process still runs but `IMPORT_SUCCESS` is not dispatched (use for multi-file batch). */
   suppressSuccessDispatch?: boolean;
+  /**
+   * TT-7911: cancels the import until the server starts applying it. Checked
+   * before the upload and again before the first import request; once that
+   * request is sent the import runs to the end, because stopping between
+   * chunks would leave it half applied.
+   */
+  signal?: AbortSignal;
 }
+
+const throwIfCancelled = (signal: AbortSignal | undefined) => {
+  if (signal?.aborted)
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new DOMException('Import cancelled', 'AbortError');
+};
 
 export interface ProcessImportFileResult {
   organizationRemoteId?: number;
@@ -535,103 +535,6 @@ const gatewayTimeoutDelayMs = (attemptIndexZeroBased: number): number => {
   return exp + jitter;
 };
 
-const isRetryableStatus = (status: number) =>
-  status === 0 || status >= 500 || status === 429;
-const isExpiredUrlError = (err: unknown) => {
-  const msg = err instanceof Error ? err.message.toLowerCase() : '';
-  return (
-    msg.includes('expired') ||
-    msg.includes('signature') ||
-    msg.includes('authorization') ||
-    msg.includes('forbidden') ||
-    msg.includes('403')
-  );
-};
-const tryUploadPart = (
-  file: Blob,
-  partNumber: number,
-  url: string
-): Promise<UploadedPart> => {
-  return new Promise<UploadedPart>((resolve, reject) => {
-    const start = (partNumber - 1) * PART_SIZE;
-    const end = Math.min(start + PART_SIZE, file.size);
-    const slice = file.slice(start, end);
-
-    const xhr = new XMLHttpRequest();
-    xhr.open('PUT', url, true);
-    xhr.send(slice);
-
-    xhr.onload = () => {
-      if (xhr.status < 300) {
-        const etag = xhr.getResponseHeader('ETag') ?? '';
-        resolve({ partNumber, etag });
-      } else {
-        reject(new Error(`Part ${partNumber} upload failed: ${xhr.status}`));
-      }
-    };
-    xhr.onerror = () => {
-      reject(new Error(`Part ${partNumber} upload failed`));
-    };
-  });
-};
-const getPartUrl = async (
-  filename: string,
-  partNumber: number,
-  uploadId: string,
-  token: string | null
-): Promise<string> => {
-  const response = await Axios.post(
-    `${API_CONFIG.host}/api/s3Files/multipart/part`,
-    {
-      uploadId: uploadId,
-      filename: filename,
-      folder: 'imports',
-      partNumber: partNumber,
-    },
-    { headers: { Authorization: 'Bearer ' + token } }
-  );
-  return response.data.url;
-};
-
-const uploadPart = async (
-  filename: string,
-  uploadId: string,
-  file: Blob,
-  partNumber: number,
-  url: string,
-  token: string | null,
-  maxAttempts = 5
-): Promise<UploadedPart> => {
-  let lastError: unknown;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      return await tryUploadPart(file, partNumber, url);
-    } catch (err: any) {
-      lastError = err;
-
-      const message = err instanceof Error ? err.message : String(err);
-      const statusMatch = message.match(/:\s*(\d{3})$/);
-      const status = statusMatch ? Number(statusMatch[1]) : NaN;
-
-      if (isExpiredUrlError(err)) {
-        url = await getPartUrl(filename, partNumber, uploadId, token);
-      } else if (!Number.isNaN(status) && !isRetryableStatus(status)) {
-        throw err;
-      }
-
-      if (attempt === maxAttempts) {
-        throw lastError;
-      }
-
-      const baseDelay = 250;
-      const delay = baseDelay * 2 ** (attempt - 1) + Math.random() * baseDelay;
-      await sleep(delay);
-    }
-  }
-
-  throw lastError;
-};
 const singlepartUpload = async (
   file: Blob,
   filename: string,
@@ -645,75 +548,7 @@ const singlepartUpload = async (
   return response.data.message; //filename
 };
 
-const multipartUpload = async (
-  file: Blob,
-  filename: string,
-  token: string | null
-): Promise<string> => {
-  const totalParts = Math.ceil(file.size / PART_SIZE);
-  if (totalParts > MAX_TOTAL_PARTS) {
-    //this is 640GB which we will never reach
-    throw new Error(
-      `File exceeds maximum size of ${(MAX_TOTAL_PARTS * PART_SIZE) / (1024 * 1024 * 1024)} GB`
-    );
-  }
-  const authHeaders = { Authorization: 'Bearer ' + token };
-
-  const initResponse = await Axios.post(
-    `${API_CONFIG.host}/api/s3Files/multipart/initiate`,
-    {
-      filename,
-      folder: 'imports',
-      contentType: (file as File).type || 'application/octet-stream',
-      parts: totalParts,
-    },
-    { headers: authHeaders }
-  );
-  const {
-    uploadId,
-    key,
-    filename: uploadedFilename,
-    parts,
-  } = initResponse.data as MultipartInitiateResponse;
-  try {
-    const uploaded: UploadedPart[] = [];
-    let idx = 0;
-    while (idx < parts.length) {
-      const batch = parts.slice(idx, idx + MAX_CONCURRENT_PARTS);
-      const results = await Promise.all(
-        batch.map((p, i) =>
-          uploadPart(uploadedFilename, uploadId, file, idx + 1 + i, p, token)
-        )
-      );
-      uploaded.push(...results);
-      idx += MAX_CONCURRENT_PARTS;
-    }
-
-    await Axios.post(
-      `${API_CONFIG.host}/api/s3Files/multipart/complete`,
-      {
-        uploadId,
-        key,
-        parts: uploaded.sort((a, b) => a.partNumber - b.partNumber),
-      },
-      { headers: authHeaders }
-    );
-    return uploadedFilename;
-  } catch (err) {
-    try {
-      await Axios.post(
-        `${API_CONFIG.host}/api/s3Files/multipart/abort`,
-        { uploadId, key },
-        { headers: authHeaders }
-      );
-    } catch {
-      /* swallow abort error so it doesn't mask the original */
-    }
-    throw err;
-  }
-};
-
-const processImportFile = async ({
+export const processImportFile = async ({
   filename,
   file,
   itf,
@@ -725,7 +560,9 @@ const processImportFile = async ({
   completemsg,
   dispatch,
   suppressSuccessDispatch = false,
+  signal,
 }: ProcessImportFileParams): Promise<ProcessImportFileResult> => {
+  throwIfCancelled(signal);
   if (file.size > MAX_FILE_SIZE) {
     const err = new Error(`${MAX_FILE_SIZE / (1024 * 1024 * 1024)} GB`);
     logError(Severity.error, errorReporter, err.message);
@@ -739,8 +576,15 @@ const processImportFile = async ({
   let uploadedFilename: string;
 
   try {
-    if (file.size >= MULTIPART_THRESHOLD) {
-      uploadedFilename = await multipartUpload(file, filename, token);
+    if (shouldUseMultipart(file.size)) {
+      // TT-7910: ITF uploads resume after a dropped connection.
+      uploadedFilename = await uploadMultipart({
+        file,
+        filename,
+        api: createMultipartApi(token),
+        resumable: itf,
+        errorReporter,
+      });
     } else {
       uploadedFilename = await singlepartUpload(file, filename, token);
     }
@@ -757,6 +601,8 @@ const processImportFile = async ({
     throw err;
   }
 
+  // Last point a cancel can stop the import: nothing has been applied yet.
+  throwIfCancelled(signal);
   dispatch({
     payload: pendingmsg,
     type: IMPORT_PENDING,
@@ -949,6 +795,22 @@ export const importFromExternal =
     }
   };
 
+/** Where an uploaded ITF is applied: the whole account (sync) or one project. */
+export const itfImportTarget = (
+  projectid: number
+): Pick<ProcessImportFileParams, 'getProcessUrl' | 'getInitialStart'> =>
+  projectid === 0
+    ? {
+        getProcessUrl: (uploadedFilename) =>
+          `${API_CONFIG.host}/api/offlineData/sync/${uploadedFilename}/`,
+        getInitialStart: () => '0/0',
+      }
+    : {
+        getProcessUrl: (uploadedFilename) =>
+          `${API_CONFIG.host}/api/offlineData/project/import/${projectid}/${uploadedFilename}/`,
+        getInitialStart: () => '0',
+      };
+
 const importFromElectron =
   (
     filename: string,
@@ -968,14 +830,7 @@ const importFromElectron =
       filename,
       file,
       itf: true,
-      getProcessUrl: (uploadedFilename) => {
-        if (projectid === 0) {
-          return `${API_CONFIG.host}/api/offlineData/sync/${uploadedFilename}/`;
-        }
-        //import the itf into the project
-        return `${API_CONFIG.host}/api/offlineData/project/import/${projectid}/${uploadedFilename}/`;
-      },
-      getInitialStart: () => (projectid === 0 ? '0/0' : '0'),
+      ...itfImportTarget(projectid),
       token,
       errorReporter,
       pendingmsg,

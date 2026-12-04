@@ -27,6 +27,7 @@ import IndexedDBSource from '@orbit/indexeddb';
 import * as actions from '../store';
 import { ReplaceRelatedRecord } from '../model/baseModel';
 import { pullRemoteToMemory } from '../crud/syncToMemory';
+import { adoptServerCopy, offlineIdOf } from '../crud/offlineIdCopy';
 import {
   offlineProjectIdsForDeleted,
   offlineProjectsFor,
@@ -141,6 +142,29 @@ export const processDataChanges = async (pdc: {
       return false;
     }
   };
+  /** Pulled rows that carry an offline-id (see adoptServerCopy). */
+  const pulledCopies: RecordIdentity[] = [];
+  /**
+   * After every changed table is in, so a pulled record pointing at another
+   * pulled copy (a passage at its new section) is pointed at the local record
+   * whatever order the tables came in. One record at a time: each reads what
+   * the ones before it changed.
+   */
+  const adoptPulledCopies = async () => {
+    for (const pulled of pulledCopies.splice(0)) {
+      const adoption = adoptServerCopy(
+        memory,
+        pulled,
+        new RecordTransformBuilder()
+      );
+      if (!adoption) continue;
+      const { operations, local } = adoption;
+      await backup.sync(() => operations);
+      await memory.sync(() => operations);
+      // The server id now names the local record.
+      memory.keyMap?.pushRecord(local);
+    }
+  };
   const processTableChanges = async (
     transforms: RecordTransform[],
     isUser: boolean,
@@ -173,27 +197,6 @@ export const processDataChanges = async (pdc: {
       setRelated(newOps, tb, relationship, record, '');
     };
 
-    const DeleteLocalCopy = (
-      offlineId: string | undefined | null,
-      type: string,
-      tb: RecordTransformBuilder,
-      localOps: RecordOperation[]
-    ) => {
-      if (offlineId) {
-        const myRecord = findRecord(memory, type, offlineId);
-        if (myRecord) {
-          localOps.push(
-            tb
-              .removeRecord({
-                type: type,
-                id: offlineId,
-              })
-              .toOperation()
-          );
-        }
-      }
-    };
-
     for (const tr of transforms) {
       const tb = new RecordTransformBuilder();
       const localOps: RecordOperation[] = [];
@@ -216,6 +219,10 @@ export const processDataChanges = async (pdc: {
       for (const o of myOps) {
         if (o.op === 'updateRecord') {
           upRec = o as UpdateRecordOperation;
+          // TT-7913: a row created from this device's local record (ITF or
+          // drain); the local record takes it over once all tables are in.
+          if (offlineIdOf(upRec.record))
+            pulledCopies.push({ type: upRec.record.type, id: upRec.record.id });
           if (
             !upRec.record.relationships &&
             !(isUser && upRec.record.type !== 'user')
@@ -232,12 +239,6 @@ export const processDataChanges = async (pdc: {
 
             case 'mediafile':
               //await CheckUploadLocal(upRec);
-              DeleteLocalCopy(
-                upRec.record.attributes?.offlineId as string | undefined,
-                upRec.record.type,
-                tb,
-                localOps
-              );
               if (upRec.record.relationships?.passage === undefined)
                 resetRelated(localOps, tb, 'passage', upRec.record);
               const localId = remoteIdGuid(
@@ -270,19 +271,6 @@ export const processDataChanges = async (pdc: {
 
             case 'user':
               SetUserLanguage(memory, user, setLanguage);
-              break;
-
-            case 'discussion':
-            case 'comment':
-            case 'intellectualproperty':
-            case 'orgkeytermtarget':
-            case 'passagestatechange':
-              DeleteLocalCopy(
-                upRec.record.attributes?.offlineId as string | undefined,
-                upRec.record.type,
-                tb,
-                localOps
-              );
               break;
 
             case 'invitation':
@@ -352,6 +340,7 @@ export const processDataChanges = async (pdc: {
           );
       }
     }
+    await adoptPulledCopies();
     setDataChangeCount(deletes.length);
     const tb: RecordTransformBuilder = new RecordTransformBuilder();
     const removedOfflineIds = new Set<string>();

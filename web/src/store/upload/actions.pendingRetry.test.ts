@@ -5,6 +5,7 @@ import { type MediaFileAttributes } from '../../model';
 
 jest.mock('../../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', sizeLimit: '500' },
+  isElectron: true,
 }));
 jest.mock('../../utils/typeLimit', () => ({
   typeLimit: () => 500,
@@ -33,6 +34,9 @@ jest.mock('./pendingMediaUploads', () => ({
     removeMatchingPendingUploads(...args),
   findPendingUploadIdForIdentity: (...args: unknown[]) =>
     findPendingUploadIdForIdentity(...args),
+  // TT-7909 offline-id fields; covered in actions.desktopOfflineId.test.ts.
+  pendingUploadOfflineFields: () => ({}),
+  markPendingUploadAudioSent: jest.fn(),
 }));
 
 jest.mock('../../utils', () => ({

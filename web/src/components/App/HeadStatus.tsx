@@ -9,7 +9,7 @@ import { IMainStrings, ISharedStrings, IState } from '../../model';
 import { useGlobal, useGetGlobal } from '../../context/useGlobal';
 import { isElectron } from '../../../api-variable';
 import { LocalKey } from '../../utils/localUserKey';
-import { markNeedItfSync } from '../../utils/needItfSync';
+import { markOfflineModeItf } from '../../utils/needItfSync';
 import { useCheckOnline } from '../../utils/useCheckOnline';
 import { mainSelector, sharedSelector } from '../../selector';
 import { useSnackBar } from '../../hoc/SnackBar';
@@ -72,7 +72,7 @@ export const HeadStatus = (props: IProps) => {
     // Either leaving online (start of an offline session) or returning from
     // offline. Marking on the way back also covers sessions that began before
     // this flag existed.
-    markNeedItfSync();
+    markOfflineModeItf();
     localStorage.setItem(LocalKey.plan, getGlobal('plan'));
     handleMenu('Logout', !getGlobal('offline') ? 'cloud' : null);
   };

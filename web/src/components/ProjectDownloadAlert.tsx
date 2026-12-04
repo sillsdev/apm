@@ -6,18 +6,19 @@ import {
   IProjectDownloadStrings,
   OfflineProject,
   ProjectD,
-  OrganizationD,
   SectionD,
   PassageD,
   ISharedStrings,
   SectionArray,
 } from '../model';
 import ProjectDownload from './ProjectDownload';
-import { dataPath, LocalKey, PathType } from '../utils';
+import { LocalKey } from '../utils';
 import {
   isSuccessfulMediaFetch,
   shouldCloseMissingFilesDialog,
 } from '../utils/missingDownloadCompletion';
+import { checkOnDevice, hasRoomToDownload } from '../utils/mediaOnDevice';
+import { logError, Severity } from '../utils/logErrorService';
 import {
   related,
   useProjectPlans,
@@ -28,9 +29,7 @@ import {
   ArtifactTypeSlug,
   useFetchUrlNow,
   IPlanMedia,
-  remoteIdGuid,
 } from '../crud';
-import { mediaFileName } from '../crud/media';
 import { isElectron } from '../../api-variable';
 import { useOrbitData } from '../hoc/useOrbitData';
 import { projectDownloadSelector, sharedSelector } from '../selector';
@@ -40,9 +39,6 @@ import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import BigDialog from '../hoc/BigDialog';
 import { BigDialogBp } from '../hoc/BigDialogBp';
 import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
   Box,
   DialogActions,
   DialogContent,
@@ -52,9 +48,6 @@ import {
   Grid,
   IconButton,
   LinearProgress,
-  List,
-  ListItem,
-  ListItemText,
   Radio,
   RadioGroup,
   Stack,
@@ -63,8 +56,6 @@ import {
 } from '@mui/material';
 import { Button } from '../control';
 import { formatTime } from '../control/formatTime';
-import { DataGrid } from '@mui/x-data-grid';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
   useProjectDefaults,
   projDefFilterParam,
@@ -73,30 +64,30 @@ import {
 import { ISTFilterState } from './Sheet/filterMenu';
 import stringReplace from 'react-string-replace';
 import { MarkDownType, UriLinkType } from '../utils/contentType';
-import { RecordKeyMap } from '@orbit/records';
+import MissingFilesDialog from './MissingFilesDialog';
+import ProjectDownloadDetails, { Limits, mb } from './ProjectDownloadDetails';
 
 interface PlanProject {
   [planId: string]: string;
 }
 
-interface Limits {
-  minSec: string;
-  maxSec: string;
-  filtered: number;
-  missing: number;
-  total: number;
-}
+/**
+ * Desktop "project" amount downloads a PTF ZIP, which adds packaging overhead
+ * to the media bytes. Web downloads media blobs only.
+ */
+const PROJECT_PACKAGE_OVERHEAD_BYTES = isElectron ? 580000 : 0;
 
 interface IProps {
   cb: (cancel?: boolean) => void;
+  /** Limit the scan to this project (web keeps one project loaded, ADR 0017). */
+  projectId?: string;
 }
 
 export const ProjectDownloadAlert = (props: IProps) => {
-  const { cb } = props;
+  const { cb, projectId: onlyProjectId } = props;
   const t: IProjectDownloadStrings = useSelector(projectDownloadSelector);
   const ts: ISharedStrings = useSelector(sharedSelector);
   const offlineProjects = useOrbitData<OfflineProject[]>('offlineproject');
-  const organizations = useOrbitData<OrganizationD[]>('organization');
   const projects = useOrbitData<ProjectD[]>('project');
   const mediafiles = useOrbitData<MediaFileD[]>('mediafile');
   const { slugFromId } = useArtifactType();
@@ -112,6 +103,7 @@ export const ProjectDownloadAlert = (props: IProps) => {
   const [needyIds, setNeedyIds] = React.useState<string[]>([]);
   const [missingIds, setMissingIds] = React.useState<string[]>([]);
   const [filteredIds, setFilteredIds] = React.useState<string[]>([]);
+  const [projectMediaIds, setProjectMediaIds] = React.useState<string[]>([]);
   const [limits] = React.useState<Map<string, Limits>>(
     new Map<string, Limits>()
   );
@@ -124,6 +116,8 @@ export const ProjectDownloadAlert = (props: IProps) => {
   const [downAmt, setDownAmt] = React.useState('missing');
   const [showMissingFiles, setShowMissingFiles] = React.useState(false);
   const [downloadIncomplete, setDownloadIncomplete] = React.useState(false);
+  const [notEnoughSpace, setNotEnoughSpace] = React.useState(false);
+  const [errorReporter] = useGlobal('errorReporter');
   const projectPlans = useProjectPlans();
   const fetchUrl = useFetchUrlNow();
 
@@ -163,7 +157,9 @@ export const ProjectDownloadAlert = (props: IProps) => {
       return { projectIds: [] as string[], missingIds: [] as string[] };
     }
     const ops = offlineProjects.filter(
-      (op) => op?.attributes?.offlineAvailable
+      (op) =>
+        op?.attributes?.offlineAvailable &&
+        (!onlyProjectId || related(op, 'project') === onlyProjectId)
     );
     const planIds = Array<string>();
     const planProject: PlanProject = {};
@@ -186,24 +182,22 @@ export const ProjectDownloadAlert = (props: IProps) => {
     limits.clear();
     const newMissingIds: string[] = [];
     const newFilteredIds: string[] = [];
+    const newProjectMediaIds: string[] = [];
     let missingSize = 0;
     for (const m of mediaInfo) {
       if (
         isDownloadable(m) &&
         (related(m.media, 'artifactType') || related(m.media, 'passage'))
       ) {
-        const local = { localname: '' };
-        const path = await dataPath(
-          m.media.attributes?.audioUrl ||
-            m.media.attributes?.s3file ||
-            m.media.attributes?.originalFile ||
-            '',
-          PathType.MEDIA,
-          local
+        const { fileKey, missing: missingOnDevice } = await checkOnDevice(
+          m,
+          memory,
+          errorReporter
         );
-        const fileName = local.localname;
-        if (fileNames.has(fileName)) continue;
-        fileNames.add(fileName);
+        if (fileNames.has(fileKey)) continue;
+        fileNames.add(fileKey);
+        const remoteOrId = m.media?.keys?.remoteId || m.media.id;
+        newProjectMediaIds.push(remoteOrId);
         const fileSize = m.media?.attributes?.filesize || 5000;
         const proj = planProject[m.plan];
         const projRec = projects.find((p) => p.id === proj);
@@ -225,12 +219,11 @@ export const ProjectDownloadAlert = (props: IProps) => {
         }
         const limit = limits.get(proj);
         if (limit) limit.total += fileSize;
-        if (path !== local.localname) {
-          console.log('Needing download:', path, local.localname);
+        if (missingOnDevice) {
           needyProject.add(proj);
           missingSize += fileSize;
           if (limit) limit.missing += fileSize;
-          newMissingIds.push(m.media?.keys?.remoteId || m.media.id);
+          newMissingIds.push(remoteOrId);
           if (!organizedBy) setOrganizedBy(getOrganizedBy(true, m.plan));
           if (!organizedByPl) setOrganizedByPl(getOrganizedBy(false, m.plan));
           const artSlug = slugFromId(
@@ -243,7 +236,7 @@ export const ProjectDownloadAlert = (props: IProps) => {
           ].includes(artSlug);
           if (incSlug) {
             if (limit) limit.filtered += fileSize;
-            newFilteredIds.push(m.media?.keys?.remoteId || m.media.id);
+            newFilteredIds.push(remoteOrId);
           } else {
             const passId = related(m.media, 'passage') as string;
             const passRec = findRecord(memory, 'passage', passId) as
@@ -257,15 +250,20 @@ export const ProjectDownloadAlert = (props: IProps) => {
               (filterState.maxSection === -1 || seq <= filterState.maxSection)
             ) {
               if (limit) limit.filtered += fileSize;
-              newFilteredIds.push(m.media?.keys?.remoteId || m.media.id);
+              newFilteredIds.push(remoteOrId);
             }
           }
+        } else if (!isElectron) {
+          // Web "project" amount still lists offlineAvailable projects even
+          // when every Local Media Blob is already present.
+          needyProject.add(proj);
         }
         if (limit) limits.set(proj, limit);
       }
     }
     setMissingIds(newMissingIds);
     setFilteredIds(newFilteredIds);
+    setProjectMediaIds(newProjectMediaIds);
     // Default radio is "missing"; seed size from missing bytes, not full project.
     if (downloadSize !== missingSize) {
       setDownloadSize(missingSize);
@@ -291,62 +289,88 @@ export const ProjectDownloadAlert = (props: IProps) => {
     handleClose(true)();
   };
 
+  // A failed file is reported and the loop moves on; the re-scan afterwards
+  // shows the user how many are still missing (TT-6932).
+  const downloadIds = async (ids: string[]) => {
+    let n = 0;
+    for (const id of ids) {
+      if (cancelRef.current) break;
+      try {
+        const path = await fetchUrl({
+          id,
+          cancelled: () => cancelRef.current,
+        });
+        if (!isSuccessfulMediaFetch(path, ts.expiredToken)) {
+          logError(
+            Severity.error,
+            errorReporter,
+            `missing file download failed ${id}: ${path}`
+          );
+        }
+      } catch (e) {
+        logError(
+          Severity.error,
+          errorReporter,
+          `missing file download error ${id}: ${String(e)}`
+        );
+      }
+      n++;
+      setProgress(ids.length > 0 ? (n / ids.length) * 100 : 100);
+    }
+  };
+
+  /** Re-scan disk/IDB; only close when nothing remains missing (TT-6932). */
+  const finishAfterDownload = async () => {
+    if (cancelRef.current) {
+      handleClose(true)();
+      return;
+    }
+    const scan = await getNeedyRemoteIds({ force: true });
+    setNeedyIds(scan.projectIds);
+    setDownloading(false);
+    setProgress(0);
+    if (shouldCloseMissingFilesDialog(scan.missingIds.length)) {
+      handleClose(false)();
+    } else {
+      setDownloadIncomplete(true);
+    }
+  };
+
   const handleDownload = async () => {
     if (sizeMb <= 0) {
       handleClose(false)();
       return;
     }
+    // A cancel from an earlier pass must not stop this one.
+    cancelRef.current = false;
     setDownloadIncomplete(false);
+    if (downAmt === 'project' && isElectron) {
+      setDownloading(true);
+      setDownloadOpen(true);
+      return;
+    }
+    if (!(await hasRoomToDownload(downloadSize, errorReporter))) {
+      setNotEnoughSpace(true);
+      return;
+    }
+    setNotEnoughSpace(false);
     setDownloading(true);
     if (downAmt === 'project') {
-      setDownloadOpen(true);
+      // Web: full offline prep downloads all downloadable media into IDB
+      // (desktop "project" uses a PTF ZIP via ProjectDownload).
+      await downloadIds(projectMediaIds);
+      await finishAfterDownload();
     } else if (downAmt === 'filtered') {
-      let n = 0;
-      for (const id of filteredIds) {
-        if (cancelRef.current) break;
-        await fetchUrl({ id, cancelled: () => false });
-        n++;
-        setProgress((n / filteredIds.length) * 100);
-      }
+      await downloadIds(filteredIds);
       handleClose()();
     } else if (downAmt === 'missing') {
-      const ids = [...missingIds];
-      let n = 0;
-      for (const id of ids) {
-        if (cancelRef.current) break;
-        try {
-          const path = await fetchUrl({
-            id,
-            cancelled: () => cancelRef.current,
-          });
-          if (!isSuccessfulMediaFetch(path, ts.expiredToken)) {
-            console.warn('missing file download failed', id, path);
-          }
-        } catch (e) {
-          console.warn('missing file download error', id, e);
-        }
-        n++;
-        setProgress(ids.length > 0 ? (n / ids.length) * 100 : 100);
-      }
-      if (cancelRef.current) {
-        handleClose(true)();
-        return;
-      }
-      // Re-scan disk; only close when nothing remains missing (TT-6932).
-      const scan = await getNeedyRemoteIds({ force: true });
-      setNeedyIds(scan.projectIds);
-      setDownloading(false);
-      setProgress(0);
-      if (shouldCloseMissingFilesDialog(scan.missingIds.length)) {
-        handleClose(false)();
-      } else {
-        setDownloadIncomplete(true);
-      }
+      await downloadIds([...missingIds]);
+      await finishAfterDownload();
     }
   };
 
   React.useEffect(() => {
-    if (isElectron && tokenCtx?.state?.accessToken && !downloadingRef.current) {
+    if (tokenCtx?.state?.accessToken && !downloadingRef.current) {
       getNeedyRemoteIds().then((scan) => {
         if (sizeRef.current === 0) {
           handleClose(false)();
@@ -359,16 +383,13 @@ export const ProjectDownloadAlert = (props: IProps) => {
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [offlineProjects, projects, mediafiles]);
 
-  const mb = (bytes: number) =>
-    bytes > 0 ? Math.ceil(bytes / 1024 / 1024 + 0.5) : 0;
-
   const sizeMb = useMemo(() => mb(downloadSize), [downloadSize]);
 
   const szOfVal = (proj: string, value: string) => {
     if (value === 'filtered' || value === 'missing')
       return limits.get(proj)?.[value] || 0;
     const total = limits.get(proj)?.total || 0;
-    return total > 0 ? total + 580000 : 0;
+    return total > 0 ? total + PROJECT_PACKAGE_OVERHEAD_BYTES : 0;
   };
 
   const handleChangeAmt = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -406,6 +427,11 @@ export const ProjectDownloadAlert = (props: IProps) => {
         >
           <Box>
             <DialogContent>
+              {notEnoughSpace && (
+                <Typography color="error" sx={{ mb: 1, fontSize: 'small' }}>
+                  {t.notEnoughSpace.replace('{0}', `~${sizeMb}`)}
+                </Typography>
+              )}
               {downloadIncomplete && (
                 <Typography color="error" sx={{ mb: 1, fontSize: 'small' }}>
                   {ts.mediaError} ({missingIds.length})
@@ -426,67 +452,11 @@ export const ProjectDownloadAlert = (props: IProps) => {
                   </Button>
                 </Stack>
               )}
-              <Accordion>
-                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                  <Typography>{t.projectDetails}</Typography>
-                </AccordionSummary>
-                <AccordionDetails>
-                  <DataGrid
-                    rows={Array.from(needyIds).map((id) => {
-                      const project = projects.find((p) => p.id === id);
-                      const teamId = related(project, 'organization') as string;
-                      const team = organizations.find((o) => o.id === teamId);
-                      const { minSec, maxSec, filtered, missing, total } =
-                        limits.get(id) || {};
-                      return {
-                        id: id,
-                        team: team?.attributes?.name,
-                        name: project?.attributes?.name,
-                        minSec: minSec || 0,
-                        maxSec: maxSec !== '-1' ? maxSec || 0 : '∞',
-                        filtered: mb(filtered || 0),
-                        missing: mb(missing || 0),
-                        total: mb(total || 0),
-                      };
-                    })}
-                    columns={[
-                      { field: 'team', headerName: t.team, width: 150 },
-                      { field: 'name', headerName: t.project, width: 150 },
-                      {
-                        field: 'minSec',
-                        headerName: t.min.replace('{0}', organizedBy),
-                        width: 110,
-                        align: 'center',
-                      },
-                      {
-                        field: 'maxSec',
-                        headerName: t.max.replace('{0}', organizedBy),
-                        width: 110,
-                        align: 'center',
-                      },
-                      {
-                        field: 'filtered',
-                        headerName: t.filtered,
-                        width: 100,
-                        align: 'center',
-                      },
-                      {
-                        field: 'missing',
-                        headerName: t.missing,
-                        width: 100,
-                        align: 'center',
-                      },
-                      {
-                        field: 'total',
-                        headerName: t.total,
-                        width: 90,
-                        align: 'center',
-                      },
-                    ]}
-                    disableRowSelectionOnClick
-                  />
-                </AccordionDetails>
-              </Accordion>
+              <ProjectDownloadDetails
+                needyIds={needyIds}
+                limits={limits}
+                organizedBy={organizedBy}
+              />
               <Grid container sx={{ pt: 2 }}>
                 <Grid
                   size={{ md: 6 }}
@@ -575,44 +545,11 @@ export const ProjectDownloadAlert = (props: IProps) => {
         </BigDialog>
       )}
       <ProjectDownload open={downloadOpen} projectIds={needyIds} finish={cb} />
-      <BigDialog
-        title={t.missingFiles}
+      <MissingFilesDialog
         isOpen={showMissingFiles}
-        onOpen={() => setShowMissingFiles(false)}
-        bp={BigDialogBp.md}
-      >
-        <Box>
-          <DialogContent>
-            {missingIds.length === 0 ? (
-              <Typography>No missing files.</Typography> // This will never happen because the button is disabled when there are no missing files.
-            ) : (
-              <List>
-                {missingIds.map((id) => {
-                  const localid =
-                    remoteIdGuid(
-                      'mediafile',
-                      id,
-                      memory?.keyMap as RecordKeyMap
-                    ) || id;
-                  const mediaFile = findRecord(memory, 'mediafile', localid) as
-                    MediaFileD | undefined;
-                  const fileName = mediaFileName(mediaFile) || id;
-                  return (
-                    <ListItem key={id}>
-                      <ListItemText primary={fileName} />
-                    </ListItem>
-                  );
-                })}
-              </List>
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button color="primary" onClick={() => setShowMissingFiles(false)}>
-              {ts.close || 'Close'}
-            </Button>
-          </DialogActions>
-        </Box>
-      </BigDialog>
+        onClose={() => setShowMissingFiles(false)}
+        missingIds={missingIds}
+      />
     </div>
   );
 };

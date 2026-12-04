@@ -69,6 +69,7 @@ import {
   useDataChanges,
   doSort,
   clearNeedItfSync,
+  clearNeedSnapshotItf,
 } from '../utils';
 import { Button, ActionRow } from '../control';
 import { useSelector } from 'react-redux';
@@ -201,13 +202,23 @@ interface IProps {
   planName?: string;
   syncBuffer?: Buffer | undefined;
   syncFile?: string | undefined;
+  /** TT-7913: change report of a web catch-up import already done; shown only. */
+  report?: string;
   isOpen: boolean;
   offerPtf: boolean;
   onOpen: (val: boolean) => void;
 }
 export function ImportTab(props: IProps) {
-  const { isOpen, onOpen, project, planName, syncBuffer, syncFile, offerPtf } =
-    props;
+  const {
+    isOpen,
+    onOpen,
+    project,
+    planName,
+    syncBuffer,
+    syncFile,
+    offerPtf,
+    report,
+  } = props;
   const t: IImportStrings = useSelector(importSelector, shallowEqual);
   const ta: IActivityStateStrings = useSelector(activitySelector, shallowEqual);
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
@@ -381,8 +392,12 @@ export function ImportTab(props: IProps) {
       syncBuffer,
       lastStarted: lastItfSyncBuffer,
       offerPtf,
+      hasReport: Boolean(report),
     });
-    if (action === 'sync' && syncBuffer && syncFile) {
+    if (action === 'report' && report) {
+      setChangeData(getChangeData(report));
+      setImportTitle(t.onlineChangeReport);
+    } else if (action === 'sync' && syncBuffer && syncFile) {
       lastItfSyncBuffer = syncBuffer;
       uploadSyncITF(syncBuffer, syncFile);
     } else if (action === 'choose') {
@@ -1056,7 +1071,11 @@ export function ImportTab(props: IProps) {
       } else {
         if (importStatus.complete) {
           //import completed ok but might have message
-          if (syncFile) clearNeedItfSync();
+          // TT-7913: the startup sync is the snapshot ITF of offline mode.
+          if (syncFile) {
+            clearNeedItfSync();
+            clearNeedSnapshotItf();
+          }
           const chdata = getChangeData(importStatus.errMsg);
           setChangeData([...changeData].concat(chdata));
           const syncExtra = userVisibleImportErrMsg(importStatus.errMsg);
@@ -1103,7 +1122,9 @@ export function ImportTab(props: IProps) {
       disableEnforceFocus
     >
       <DialogTitle id="importDlg">
-        {syncBuffer ? t.importSync : t.importProject + ' ' + (planName || '')}
+        {syncBuffer || report
+          ? t.importSync
+          : t.importProject + ' ' + (planName || '')}
       </DialogTitle>
       <DialogContent>
         <div>

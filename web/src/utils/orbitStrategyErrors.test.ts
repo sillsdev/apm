@@ -27,6 +27,7 @@ import { updateError } from './orbitStrategyErrors';
 import { OrbitNetworkErrorRetries } from '../../api-variable';
 import { Severity } from './logErrorService';
 import type { IApiError } from '../model';
+import { holdRemoteQueue } from './itfQueue';
 
 const deleteOps = (): RecordOperation[] => [
   { op: 'removeRecord', record: { type: 'plan', id: 'p1' } },
@@ -171,5 +172,139 @@ describe('updateError — non-network failures are unchanged', () => {
     });
 
     expect(showMessage).toHaveBeenCalledWith('Entity has been deleted already');
+  });
+});
+
+/**
+ * Web offline: Orbit edits made while the browser is offline (including
+ * DevTools "Offline") are held at the head of the remote queue, not undone.
+ * useCheckOnline's offline→online edge calls orbitReset → queue.retry(), which
+ * sends them in order.
+ */
+describe('updateError — held while the browser is offline', () => {
+  let onLine: jest.SpyInstance<boolean, []>;
+  beforeEach(() => {
+    jest.useFakeTimers();
+    onLine = jest
+      .spyOn(window.navigator, 'onLine', 'get')
+      .mockReturnValue(false);
+  });
+  afterEach(() => {
+    onLine.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it('never rolls back, skips, or raises a fatal error while offline', () => {
+    const { skip, memory, orbitError, failTimes } = setup();
+
+    failTimes(makeTransform('tx-offline'), OrbitNetworkErrorRetries * 3);
+
+    expect(skip).not.toHaveBeenCalled();
+    expect(memory.rollback).not.toHaveBeenCalled();
+    const fatal = orbitError.mock.calls.filter(
+      (c) => (c[0] as IApiError)?.response?.status !== Severity.retry
+    );
+    expect(fatal).toHaveLength(0);
+  });
+
+  it('does not schedule retries while offline (the online edge resumes)', () => {
+    const { retry, failTimes } = setup();
+
+    failTimes(makeTransform('tx-offline'), 3);
+
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it('tells the user once that changes are waiting', () => {
+    const { retryToasts, failTimes } = setup();
+
+    failTimes(makeTransform('tx-offline'), 4);
+
+    expect(retryToasts()).toHaveLength(1);
+  });
+
+  it('gives the full retry budget once back online', () => {
+    const { retry, skip, handler, failTimes } = setup();
+    const tx = makeTransform('tx-offline');
+
+    failTimes(tx, OrbitNetworkErrorRetries * 2);
+    onLine.mockReturnValue(true);
+    // Fails once online (flaky link): normal bounded retry resumes.
+    handler(tx, new Error('Failed to fetch'));
+    jest.runOnlyPendingTimers();
+
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(skip).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * TT-7911: a retry timer started before the connection came back must not
+ * replay the queue while a reconnect ITF holds it; the ITF settles the queue.
+ */
+describe('updateError — held by a reconnect ITF', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('does not fire a pending retry while the queue is held', () => {
+    const { retry, handler } = setup();
+
+    handler(makeTransform('tx-itf'), new Error('Failed to fetch'));
+    const release = holdRemoteQueue(undefined);
+    try {
+      jest.runOnlyPendingTimers();
+      expect(retry).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
+  });
+
+  it('waits instead of giving up while held (no skip, rollback or retry)', () => {
+    const { retry, skip, memory, orbitError, failTimes } = setup();
+    const release = holdRemoteQueue(undefined);
+    try {
+      failTimes(makeTransform('tx-held'), OrbitNetworkErrorRetries * 3);
+    } finally {
+      release();
+    }
+
+    expect(retry).not.toHaveBeenCalled();
+    expect(skip).not.toHaveBeenCalled();
+    expect(memory.rollback).not.toHaveBeenCalled();
+    const fatal = orbitError.mock.calls.filter(
+      (c) => (c[0] as IApiError)?.response?.status !== Severity.retry
+    );
+    expect(fatal).toHaveLength(0);
+  });
+
+  it('attempts before and during a hold do not count toward giving up', () => {
+    const { retry, skip, handler, failTimes } = setup();
+    const tx = makeTransform('tx-held');
+    failTimes(tx, OrbitNetworkErrorRetries - 1);
+    // The last allowed attempt's timer is pending when the disconnect holds.
+    handler(tx, new Error('Failed to fetch'));
+    const release = holdRemoteQueue(undefined);
+    jest.runOnlyPendingTimers();
+    release();
+    retry.mockClear();
+
+    // The release replays the queue; a flaky link gets the full budget again.
+    failTimes(tx, OrbitNetworkErrorRetries);
+
+    expect(skip).not.toHaveBeenCalled();
+    expect(retry).toHaveBeenCalledTimes(OrbitNetworkErrorRetries);
+  });
+
+  it('a retry timer from before a hold does not fire after its release', () => {
+    const { retry, handler } = setup();
+
+    handler(makeTransform('tx-held'), new Error('Failed to fetch'));
+    const release = holdRemoteQueue(undefined);
+    release();
+    // The release's own replay sends the queue; a second retry() could
+    // resend an in-flight request.
+    jest.runOnlyPendingTimers();
+
+    expect(retry).not.toHaveBeenCalled();
   });
 });
