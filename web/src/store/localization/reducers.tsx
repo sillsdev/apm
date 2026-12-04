@@ -1481,7 +1481,7 @@ const initialState = {
 	"publishLevel": new LocalizedStrings({
 		"en": {
 			"none": "Not Published - not visible outside this project",
-			"bibleRequired": "You must have set up a Bible Id and Name in the Team Settings to publish to {0} or {1}.",
+			"bibleRequired": "A Bible Id and Bible Name are required to publish to {0} or {1}.",
 			"beta": "Beta - visible on the {0} website when using the beta parameter (not available in the app)",
 			"public": "Public - visible to everyone using {0} website or app",
 		}

@@ -143,6 +143,18 @@ export const useBible = () => {
     return memory.update(ops);
   };
 
+  const saveBible = async (
+    bible: BibleD,
+    bibleMediafile: string,
+    isoMediafile: string,
+    ownerOrganization: string
+  ) => {
+    if (bible.id)
+      await updateBible(bible, bibleMediafile, isoMediafile, ownerOrganization);
+    else
+      await createBible(bible, bibleMediafile, isoMediafile, ownerOrganization);
+  };
+
   const getPublishingData = (label: string, bible?: Bible) => {
     if (!bible) return undefined;
     return getParam(label, bible.attributes?.publishingData);
@@ -158,6 +170,7 @@ export const useBible = () => {
     getOrgBibleRec,
     createBible,
     updateBible,
+    saveBible,
     getPublishingData,
     setPublishingData,
   };
