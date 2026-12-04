@@ -20,7 +20,9 @@ import {
 import { PassageTypeEnum } from '../../../model/passageTypeEnum';
 import { passageTypeFromRef } from '../../../control/passageTypeFromRef';
 import { passageDetailArtifactsSelector } from '../../../selector';
-import SelectArtifactCategory from '../../Sheet/SelectArtifactCategory';
+import SelectArtifactCategory, {
+  type InitCategory,
+} from '../../Sheet/SelectArtifactCategory';
 import { ResourceTypeEnum } from './ResourceTypeEnum';
 import { MarkDownType, UriLinkType } from '../../../utils/contentType';
 import { NON_FILE_UPLOAD_TYPES, UploadType } from '../../UploadType';
@@ -51,7 +53,7 @@ const radioToResourceKind = (value: string): ResourceTypeEnum =>
 interface IProps {
   media?: MediaFileD | undefined;
   uploadType?: UploadType | undefined;
-  initCategory: string;
+  initCategory?: InitCategory | undefined;
   initDescription: string;
   /** Controlled resource scope; parent owns this so radios stay in sync on remount. */
   resourceKind?: ResourceTypeEnum | undefined;
@@ -90,6 +92,12 @@ export function ResourceData(props: IProps) {
   const { getOrganizedBy } = useOrganizedBy();
   const { section, passage } = usePassageDetailContext();
   const [text, setText] = useState(media?.attributes?.originalFile ?? '');
+  // TT-7735 If General Resource is chosen, the category should default to Scripture.
+  // This may wipe a previously chosen category when the user first selects General Resource,
+  // but is sticky so it won't wipe when they unselect or reselect General Resource.
+  const [defaultCategoryToScripture, setDefaultCategoryToScripture] = useState(
+    resourceKind === ResourceTypeEnum.projectResource
+  );
   const t: IPassageDetailArtifactsStrings = useSelector(
     passageDetailArtifactsSelector,
     shallowEqual
@@ -114,7 +122,10 @@ export function ResourceData(props: IProps) {
   );
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    onResourceKindChange?.(radioToResourceKind(event.target.value));
+    const kind = radioToResourceKind(event.target.value);
+    if (kind === ResourceTypeEnum.projectResource)
+      setDefaultCategoryToScripture(true);
+    onResourceKindChange?.(kind);
   };
   const handleChangeDescription = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -156,7 +167,9 @@ export function ResourceData(props: IProps) {
         <Grid size={{ xs: 12, sm: 6 }}>
           <SelectArtifactCategory
             allowNew
-            initCategory={initCategory || ''}
+            initCategory={
+              defaultCategoryToScripture ? { slug: 'scripture' } : initCategory
+            }
             onCategoryChange={onCategoryChange}
             required={false}
             scripture={ArtCatScr.highlight}

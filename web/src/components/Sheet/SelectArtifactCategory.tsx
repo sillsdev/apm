@@ -21,9 +21,11 @@ import { useOrbitData } from '../../hoc/useOrbitData';
 import { useGlobal } from '../../context/useGlobal';
 import { ArtCatScr } from './ArtCatScr';
 
+export type InitCategory = { id: string } | { slug: string };
+
 interface IProps {
   id?: string | undefined;
-  initCategory: string;
+  initCategory?: InitCategory | undefined;
   onCategoryChange?: ((artifactCategoryId: string) => void) | undefined;
   required: boolean;
   allowNew?: boolean | undefined;
@@ -72,7 +74,10 @@ export const SelectArtifactCategory = (props: IProps) => {
   } = props;
   const artifactCategories =
     useOrbitData<ArtifactCategory[]>('artifactcategory');
-  const [categoryId, setCategoryId] = useState(initCategory);
+  const initId = initCategory && 'id' in initCategory ? initCategory.id : '';
+  const initSlug =
+    initCategory && 'slug' in initCategory ? initCategory.slug : undefined;
+  const [categoryId, setCategoryId] = useState(initId);
   const [org] = useGlobal('organization');
   const t: ISelectArtifactCategoryStrings = useSelector(
     selectArtifactCategory,
@@ -93,8 +98,17 @@ export const SelectArtifactCategory = (props: IProps) => {
   const [inputVal, setInputVal] = useState(currentName);
 
   useEffect(() => {
-    if (!gettingCategories) setCategoryId(initCategory);
-  }, [initCategory, gettingCategories]);
+    if (gettingCategories) return;
+    if (initSlug === undefined) {
+      setCategoryId(initId);
+      return;
+    }
+    const matches = artifactCategorys.filter((c) => c.slug === initSlug);
+    const match = matches.find((c) => c.org === org) ?? matches[0];
+    setCategoryId(match?.id ?? '');
+    // Not the initCategory object because callers pass a fresh literal each render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initId, initSlug, gettingCategories]);
 
   // Keep the Autocomplete input text in sync with the committed category.
   useEffect(() => {

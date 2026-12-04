@@ -95,7 +95,6 @@ export function AddResourceWizard({
                   metaData: (
                     <ResourceData
                       uploadType={w.uploadType}
-                      initCategory=""
                       onCategoryChange={w.handleCategory}
                       categorySaveRef={w.categorySaveRef}
                       initDescription={w.initDescription}

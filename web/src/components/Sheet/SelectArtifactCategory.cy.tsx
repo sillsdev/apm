@@ -14,7 +14,9 @@ import DataProvider from '../../hoc/DataProvider';
 import SnackBarProvider from '../../hoc/SnackBar';
 import { ArtifactCategoryType } from '../../crud';
 import localizationReducer from '../../store/localization/reducers';
-import SelectArtifactCategory from './SelectArtifactCategory';
+import SelectArtifactCategory, {
+  type InitCategory,
+} from './SelectArtifactCategory';
 
 const TEAM_ID = 'team-1';
 
@@ -108,6 +110,41 @@ const noteCategories: RecordsByKey = {
       note: true,
       color: '',
       specialuse: 'chapter',
+    },
+    relationships: {
+      organization: { data: { type: 'organization', id: TEAM_ID } },
+      titleMediafile: { data: null },
+    },
+  },
+  // A global and a team Scripture resource category share the slug (TT-7735).
+  'artifactcategory:scr-global': {
+    id: 'scr-global',
+    type: 'artifactcategory',
+    keys: { remoteId: '104' },
+    attributes: {
+      categoryname: 'scripture',
+      discussion: false,
+      resource: true,
+      note: false,
+      color: '',
+      specialuse: '',
+    },
+    relationships: {
+      organization: { data: null },
+      titleMediafile: { data: null },
+    },
+  },
+  'artifactcategory:scr-team': {
+    id: 'scr-team',
+    type: 'artifactcategory',
+    keys: { remoteId: '105' },
+    attributes: {
+      categoryname: 'scripture',
+      discussion: false,
+      resource: true,
+      note: false,
+      color: '',
+      specialuse: '',
     },
     relationships: {
       organization: { data: { type: 'organization', id: TEAM_ID } },
@@ -225,7 +262,11 @@ describe('SelectArtifactCategory (TT-7656)', () => {
     cy.intercept('GET', '**/api/AmIOnline/', { statusCode: 200, body: {} });
   });
 
-  const mountSelect = () => {
+  const mountSelect = (
+    type = ArtifactCategoryType.Note,
+    initCategory: InitCategory = { id: 'cat1' },
+    categorySaveRef?: { current: (() => Promise<string>) | null }
+  ) => {
     memory = createMockMemory(noteCategories);
     cy.mount(
       <Provider store={mockStore}>
@@ -233,10 +274,11 @@ describe('SelectArtifactCategory (TT-7656)', () => {
           <DataProvider dataStore={memory}>
             <SnackBarProvider>
               <SelectArtifactCategory
-                type={ArtifactCategoryType.Note}
-                initCategory="cat1"
+                type={type}
+                initCategory={initCategory}
                 required={false}
                 allowNew
+                categorySaveRef={categorySaveRef}
               />
             </SnackBarProvider>
           </DataProvider>
@@ -279,5 +321,16 @@ describe('SelectArtifactCategory (TT-7656)', () => {
     // Typed text must survive — late setCategoryId(init) + setInputVal(currentName)
     // used to wipe it when categories finally arrived.
     categoryInput().should('have.value', 'My New Category');
+  });
+
+  it("resolves an initial slug to the team's own category (TT-7735)", () => {
+    const saveRef: { current: (() => Promise<string>) | null } = {
+      current: null,
+    };
+    mountSelect(ArtifactCategoryType.Resource, { slug: 'scripture' }, saveRef);
+
+    categoryInput().should('have.value', 'Scripture');
+    // Untouched field: save returns the resolved id, the team's over the global.
+    cy.then(() => saveRef.current?.()).should('eq', 'scr-team');
   });
 });
