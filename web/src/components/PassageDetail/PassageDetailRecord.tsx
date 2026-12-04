@@ -342,6 +342,9 @@ export function PassageDetailRecord() {
 
   const handleUpload = () => {
     saveIfChanged(() => {
+      // Never rejects: the web blob-store check logs and fails open (false),
+      // and the desktop localStorage read swallows parse errors. Failing open
+      // only skips the replace warning; Upload still opens (ADR 0016).
       void passageHasPendingUpload().then((pending) => {
         if (pending) setPendingUploadWarning('upload');
         else setUploadVisible(true);
