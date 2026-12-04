@@ -48,6 +48,7 @@ jest.mock('react-redux', () => ({
     audioScripture: 'Audio Scripture',
     allResources: 'All Resources',
     research: 'Research',
+    general: 'General',
     ai: 'AI',
   }),
 }));
@@ -87,21 +88,10 @@ jest.mock('../../../crud', () => ({
   ArtifactTypeSlug: { Resource: 'resource' },
 }));
 
-jest.mock('./useRowTypeLabel', () => ({
-  useRowTypeLabel:
-    () =>
-    ({
-      isGeneralResource,
-      artifactTypeSlug,
-    }: {
-      isGeneralResource: boolean;
-      artifactTypeSlug: string;
-    }) =>
-      isGeneralResource
-        ? 'General'
-        : artifactTypeSlug === 'airesource'
-          ? 'AI'
-          : 'Linked',
+// The real useRowTypeLabel runs; only its type-name lookup is stubbed.
+jest.mock('../../../crud/useLocalizedArtifactType', () => ({
+  useLocalizedArtifactType: () => (slug: string) =>
+    ({ linked: 'Linked' })[slug] ?? slug,
 }));
 
 const mockArtifactTypesResult = [
