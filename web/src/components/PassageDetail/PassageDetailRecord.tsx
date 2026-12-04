@@ -132,12 +132,11 @@ export function PassageDetailRecord() {
   const { save } = usePassageAudioSave({
     passageId,
     currentBlob,
-    edited,
+    savedBlob,
     enabled: canRecord && !recording && !busy,
     performedBy: speaker,
     mimeType: saveAsWav ? 'audio/wav' : undefined,
-    onStored: (blob) =>
-      setSavedBlob((prev) => (prev === savedBlob ? blob : prev)),
+    onStored: setSavedBlob,
   });
 
   useEffect(() => {
