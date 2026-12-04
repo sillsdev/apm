@@ -6,20 +6,18 @@ import {
   IProjectDownloadStrings,
   OfflineProject,
   ProjectD,
-  OrganizationD,
   SectionD,
   PassageD,
   ISharedStrings,
   SectionArray,
 } from '../model';
 import ProjectDownload from './ProjectDownload';
-import { dataPath, LocalKey, PathType } from '../utils';
+import { LocalKey } from '../utils';
 import {
   isSuccessfulMediaFetch,
   shouldCloseMissingFilesDialog,
 } from '../utils/missingDownloadCompletion';
-import { isLocalMediaMissing } from '../utils/isLocalMediaMissing';
-import { hasStorageRoomFor } from '../utils/storageRoom';
+import { checkOnDevice, hasRoomToDownload } from '../utils/mediaOnDevice';
 import { logError, Severity } from '../utils/logErrorService';
 import {
   related,
@@ -31,10 +29,7 @@ import {
   ArtifactTypeSlug,
   useFetchUrlNow,
   IPlanMedia,
-  remoteIdGuid,
 } from '../crud';
-import { mediaFileName } from '../crud/media';
-import { localMediaBlobIds } from '../crud/localMediaBlobIds';
 import { isElectron } from '../../api-variable';
 import { useOrbitData } from '../hoc/useOrbitData';
 import { projectDownloadSelector, sharedSelector } from '../selector';
@@ -44,9 +39,6 @@ import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import BigDialog from '../hoc/BigDialog';
 import { BigDialogBp } from '../hoc/BigDialogBp';
 import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
   Box,
   DialogActions,
   DialogContent,
@@ -56,9 +48,6 @@ import {
   Grid,
   IconButton,
   LinearProgress,
-  List,
-  ListItem,
-  ListItemText,
   Radio,
   RadioGroup,
   Stack,
@@ -67,8 +56,6 @@ import {
 } from '@mui/material';
 import { Button } from '../control';
 import { formatTime } from '../control/formatTime';
-import { DataGrid } from '@mui/x-data-grid';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
   useProjectDefaults,
   projDefFilterParam,
@@ -77,18 +64,11 @@ import {
 import { ISTFilterState } from './Sheet/filterMenu';
 import stringReplace from 'react-string-replace';
 import { MarkDownType, UriLinkType } from '../utils/contentType';
-import { RecordKeyMap } from '@orbit/records';
+import MissingFilesDialog from './MissingFilesDialog';
+import ProjectDownloadDetails, { Limits, mb } from './ProjectDownloadDetails';
 
 interface PlanProject {
   [planId: string]: string;
-}
-
-interface Limits {
-  minSec: string;
-  maxSec: string;
-  filtered: number;
-  missing: number;
-  total: number;
 }
 
 /**
@@ -108,7 +88,6 @@ export const ProjectDownloadAlert = (props: IProps) => {
   const t: IProjectDownloadStrings = useSelector(projectDownloadSelector);
   const ts: ISharedStrings = useSelector(sharedSelector);
   const offlineProjects = useOrbitData<OfflineProject[]>('offlineproject');
-  const organizations = useOrbitData<OrganizationD[]>('organization');
   const projects = useOrbitData<ProjectD[]>('project');
   const mediafiles = useOrbitData<MediaFileD[]>('mediafile');
   const { slugFromId } = useArtifactType();
@@ -173,35 +152,6 @@ export const ProjectDownloadAlert = (props: IProps) => {
     m.media.attributes.contentType !== MarkDownType &&
     m.media.attributes.contentType !== UriLinkType;
 
-  /** Desktop: a file under dataPath. Web: a Local Media Blob in IndexedDB. */
-  const checkOnDevice = async (
-    m: IPlanMedia
-  ): Promise<{ fileKey: string; missing: boolean }> => {
-    const mediaKey = m.media.id || m.media?.keys?.remoteId || '';
-    if (!isElectron) {
-      return {
-        fileKey: mediaKey,
-        missing: await isLocalMediaMissing(
-          localMediaBlobIds(memory, m.media.id),
-          errorReporter
-        ),
-      };
-    }
-    const local = { localname: '' };
-    const path = await dataPath(
-      m.media.attributes?.audioUrl ||
-        m.media.attributes?.s3file ||
-        m.media.attributes?.originalFile ||
-        '',
-      PathType.MEDIA,
-      local
-    );
-    return {
-      fileKey: local.localname || mediaKey,
-      missing: path !== local.localname,
-    };
-  };
-
   const getNeedyRemoteIds = async (opts?: { force?: boolean }) => {
     if (downloadingRef.current && !opts?.force) {
       return { projectIds: [] as string[], missingIds: [] as string[] };
@@ -239,7 +189,11 @@ export const ProjectDownloadAlert = (props: IProps) => {
         isDownloadable(m) &&
         (related(m.media, 'artifactType') || related(m.media, 'passage'))
       ) {
-        const { fileKey, missing: missingOnDevice } = await checkOnDevice(m);
+        const { fileKey, missing: missingOnDevice } = await checkOnDevice(
+          m,
+          memory,
+          errorReporter
+        );
         if (fileNames.has(fileKey)) continue;
         fileNames.add(fileKey);
         const remoteOrId = m.media?.keys?.remoteId || m.media.id;
@@ -395,11 +349,7 @@ export const ProjectDownloadAlert = (props: IProps) => {
       setDownloadOpen(true);
       return;
     }
-    // Web offline prep writes to IndexedDB; stop before filling the quota.
-    if (
-      !isElectron &&
-      !(await hasStorageRoomFor(downloadSize, errorReporter))
-    ) {
+    if (!(await hasRoomToDownload(downloadSize, errorReporter))) {
       setNotEnoughSpace(true);
       return;
     }
@@ -432,9 +382,6 @@ export const ProjectDownloadAlert = (props: IProps) => {
     } else cb();
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [offlineProjects, projects, mediafiles]);
-
-  const mb = (bytes: number) =>
-    bytes > 0 ? Math.ceil(bytes / 1024 / 1024 + 0.5) : 0;
 
   const sizeMb = useMemo(() => mb(downloadSize), [downloadSize]);
 
@@ -505,67 +452,11 @@ export const ProjectDownloadAlert = (props: IProps) => {
                   </Button>
                 </Stack>
               )}
-              <Accordion>
-                <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                  <Typography>{t.projectDetails}</Typography>
-                </AccordionSummary>
-                <AccordionDetails>
-                  <DataGrid
-                    rows={Array.from(needyIds).map((id) => {
-                      const project = projects.find((p) => p.id === id);
-                      const teamId = related(project, 'organization') as string;
-                      const team = organizations.find((o) => o.id === teamId);
-                      const { minSec, maxSec, filtered, missing, total } =
-                        limits.get(id) || {};
-                      return {
-                        id: id,
-                        team: team?.attributes?.name,
-                        name: project?.attributes?.name,
-                        minSec: minSec || 0,
-                        maxSec: maxSec !== '-1' ? maxSec || 0 : '∞',
-                        filtered: mb(filtered || 0),
-                        missing: mb(missing || 0),
-                        total: mb(total || 0),
-                      };
-                    })}
-                    columns={[
-                      { field: 'team', headerName: t.team, width: 150 },
-                      { field: 'name', headerName: t.project, width: 150 },
-                      {
-                        field: 'minSec',
-                        headerName: t.min.replace('{0}', organizedBy),
-                        width: 110,
-                        align: 'center',
-                      },
-                      {
-                        field: 'maxSec',
-                        headerName: t.max.replace('{0}', organizedBy),
-                        width: 110,
-                        align: 'center',
-                      },
-                      {
-                        field: 'filtered',
-                        headerName: t.filtered,
-                        width: 100,
-                        align: 'center',
-                      },
-                      {
-                        field: 'missing',
-                        headerName: t.missing,
-                        width: 100,
-                        align: 'center',
-                      },
-                      {
-                        field: 'total',
-                        headerName: t.total,
-                        width: 90,
-                        align: 'center',
-                      },
-                    ]}
-                    disableRowSelectionOnClick
-                  />
-                </AccordionDetails>
-              </Accordion>
+              <ProjectDownloadDetails
+                needyIds={needyIds}
+                limits={limits}
+                organizedBy={organizedBy}
+              />
               <Grid container sx={{ pt: 2 }}>
                 <Grid
                   size={{ md: 6 }}
@@ -654,44 +545,11 @@ export const ProjectDownloadAlert = (props: IProps) => {
         </BigDialog>
       )}
       <ProjectDownload open={downloadOpen} projectIds={needyIds} finish={cb} />
-      <BigDialog
-        title={t.missingFiles}
+      <MissingFilesDialog
         isOpen={showMissingFiles}
-        onOpen={() => setShowMissingFiles(false)}
-        bp={BigDialogBp.md}
-      >
-        <Box>
-          <DialogContent>
-            {missingIds.length === 0 ? (
-              <Typography>No missing files.</Typography> // This will never happen because the button is disabled when there are no missing files.
-            ) : (
-              <List>
-                {missingIds.map((id) => {
-                  const localid =
-                    remoteIdGuid(
-                      'mediafile',
-                      id,
-                      memory?.keyMap as RecordKeyMap
-                    ) || id;
-                  const mediaFile = findRecord(memory, 'mediafile', localid) as
-                    MediaFileD | undefined;
-                  const fileName = mediaFileName(mediaFile) || id;
-                  return (
-                    <ListItem key={id}>
-                      <ListItemText primary={fileName} />
-                    </ListItem>
-                  );
-                })}
-              </List>
-            )}
-          </DialogContent>
-          <DialogActions>
-            <Button color="primary" onClick={() => setShowMissingFiles(false)}>
-              {ts.close || 'Close'}
-            </Button>
-          </DialogActions>
-        </Box>
-      </BigDialog>
+        onClose={() => setShowMissingFiles(false)}
+        missingIds={missingIds}
+      />
     </div>
   );
 };
