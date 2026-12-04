@@ -1,4 +1,4 @@
-﻿import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { useGlobal } from '../../../context/useGlobal';
 import logError, { Severity } from '../../../utils/logErrorService';
 import {
