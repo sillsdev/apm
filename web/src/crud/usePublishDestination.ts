@@ -8,6 +8,33 @@ export enum PublishDestinationEnum {
   PropagateSection,
 }
 
+/** Destinations that publish under the team's Bible Id. */
+export const bibleDestinations = [
+  PublishDestinationEnum.AkuoBeta,
+  PublishDestinationEnum.AkuoPublic,
+  PublishDestinationEnum.OBTHelps,
+];
+
+export const usesBible = (destinations: PublishDestinationEnum[]) =>
+  destinations.some((d) => bibleDestinations.includes(d));
+
+/** Default destinations; ones needing a Bible only when the team has one. */
+export const publishDefaults = (
+  hasPublishing: boolean,
+  shared: boolean,
+  hasBible: boolean
+) => {
+  const destinations: PublishDestinationEnum[] = [];
+  if (shared) destinations.push(PublishDestinationEnum.Internalization);
+  // obthelps.org is only offered with publishing rows
+  if (shared && hasPublishing)
+    destinations.push(PublishDestinationEnum.OBTHelps);
+  if (hasPublishing) destinations.push(PublishDestinationEnum.AkuoPublic);
+  return hasBible
+    ? destinations
+    : destinations.filter((d) => !bibleDestinations.includes(d));
+};
+
 export const usePublishDestination = () => {
   const isPublished = (destinations: PublishDestinationEnum[]) => {
     return (
@@ -19,15 +46,6 @@ export const usePublishDestination = () => {
     );
   };
 
-  const getDefaults = (hasPublishing: boolean, shared: boolean) => {
-    const destinations: PublishDestinationEnum[] = [];
-    if (shared) destinations.push(PublishDestinationEnum.Internalization);
-    // obthelps.org is only offered with publishing rows
-    if (shared && hasPublishing)
-      destinations.push(PublishDestinationEnum.OBTHelps);
-    if (hasPublishing) destinations.push(PublishDestinationEnum.AkuoPublic);
-    return destinations;
-  };
   //TODO?: pass in the project defaults for destinations
   const getPublishTo = (
     publishTo: string,
@@ -37,7 +55,9 @@ export const usePublishDestination = () => {
   ) => {
     const destinations: PublishDestinationEnum[] = [];
     if ((publishTo || '{}') === '{}') {
-      return noDefault ? destinations : getDefaults(hasPublishing, shared);
+      return noDefault
+        ? destinations
+        : publishDefaults(hasPublishing, shared, true);
     }
     const json = JSON.parse(publishTo);
     if (json['Beta'] === 'true')
@@ -108,7 +128,6 @@ export const usePublishDestination = () => {
   return {
     getPublishTo,
     setPublishTo,
-    getDefaults,
     isPublished,
     publishStatus,
   };
