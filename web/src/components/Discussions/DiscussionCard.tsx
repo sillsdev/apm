@@ -999,7 +999,7 @@ export const DiscussionCard = (props: IProps) => {
                 )}
                 <SelectArtifactCategory
                   id={`category-${discussion.id}`}
-                  initCategory={editCategory}
+                  initCategory={editCategory ? { id: editCategory } : undefined}
                   onCategoryChange={onCategoryChange}
                   onNewDraft={onCategoryNewDraft}
                   categorySaveRef={categorySaveRef}
