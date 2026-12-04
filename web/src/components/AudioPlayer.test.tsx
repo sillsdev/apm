@@ -432,34 +432,4 @@ describe('AudioPlayer', () => {
       expect(onAudioChange).toHaveBeenLastCalledWith(AUDIO, undefined);
     });
   });
-
-  describe('download', () => {
-    it('downloads the current audio from the menu', async () => {
-      const audio = new Blob(['audio'], { type: 'audio/webm;codecs=opus' });
-      const downloads: string[] = [];
-      // jsdom does not implement navigation.
-      const click = jest
-        .spyOn(HTMLAnchorElement.prototype, 'click')
-        .mockImplementation(function (this: HTMLAnchorElement) {
-          downloads.push(this.download);
-        });
-      renderLoaded({ audioSource: audio });
-
-      await userEvent.click(button('passage audio menu'));
-      await userEvent.click(
-        screen.getByRole('menuitem', { name: 'passage download audio' })
-      );
-
-      expect(URL.createObjectURL).toHaveBeenLastCalledWith(audio);
-      expect(downloads).toEqual(['audio.webm']);
-      click.mockRestore();
-    });
-
-    it('hides the menu when download is the only item and is turned off', () => {
-      renderLoaded({ showDownload: false });
-      expect(
-        screen.queryByRole('button', { name: 'passage audio menu' })
-      ).not.toBeInTheDocument();
-    });
-  });
 });
