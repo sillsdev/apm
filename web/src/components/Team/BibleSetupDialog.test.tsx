@@ -1,0 +1,125 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import type { OrganizationD } from '../../model';
+
+const mockSaveBible = jest.fn();
+const mockWaitForToolSaves = jest.fn();
+const mockLogError = jest.fn();
+const mockBible = { type: 'bible', attributes: { bibleId: 'ENGNEW' } };
+let mockIsComplete = true;
+let expansionProps: {
+  expanded?: boolean;
+  onRecording: (recording: boolean) => void;
+};
+
+jest.mock('react-redux', () => ({
+  useSelector: () => ({
+    publishing: 'Publishing',
+    cancel: 'Cancel',
+    save: 'Save',
+  }),
+  shallowEqual: jest.fn(),
+}));
+jest.mock('../../selector', () => ({ cardsSelector: jest.fn() }));
+jest.mock('../../crud/useBible', () => ({
+  useBible: () => ({ saveBible: mockSaveBible }),
+}));
+jest.mock('../../context/useGlobal', () => ({
+  useGlobal: () => ['reporter', jest.fn()],
+}));
+jest.mock('../../context/useWaitForToolSaves', () => ({
+  useWaitForToolSaves: () => mockWaitForToolSaves,
+}));
+jest.mock('../../utils/logErrorService', () => ({
+  Severity: { error: 'error' },
+  logError: (...args: unknown[]) => mockLogError(...args),
+}));
+jest.mock('../useBibleSetup', () => ({
+  useBibleRequiredText: () => 'A Bible is required',
+}));
+jest.mock('./useBibleSettings', () => ({
+  useBibleSettings: () => ({
+    setValue: jest.fn(),
+    getSaveValues: () => ({
+      bible: mockBible,
+      bibleMediafile: 'm1',
+      isoMediafile: 'm2',
+    }),
+    isComplete: mockIsComplete,
+    hasInvalidId: false,
+    expansionProps: {},
+  }),
+}));
+jest.mock('../PublishExpansion', () => {
+  const MockPublishExpansion = (props: typeof expansionProps) => {
+    expansionProps = props;
+    return null;
+  };
+  MockPublishExpansion.displayName = 'MockPublishExpansion';
+  return { __esModule: true, default: MockPublishExpansion };
+});
+
+import BibleSetupDialog from './BibleSetupDialog';
+
+const team = { id: 'team-1' } as OrganizationD;
+
+describe('BibleSetupDialog (TT-7924)', () => {
+  beforeEach(() => {
+    mockSaveBible.mockReset().mockResolvedValue(undefined);
+    mockWaitForToolSaves.mockReset().mockResolvedValue(undefined);
+    mockLogError.mockReset();
+    mockIsComplete = true;
+  });
+
+  const save = () => screen.getByRole('button', { name: 'Save' });
+
+  it('shows the warning with the Bible settings open', () => {
+    render(<BibleSetupDialog team={team} onClose={jest.fn()} />);
+    expect(screen.getByText('A Bible is required')).toBeInTheDocument();
+    expect(expansionProps.expanded).toBe(true);
+  });
+
+  it('cannot save until the Bible id and name are set', () => {
+    mockIsComplete = false;
+    render(<BibleSetupDialog team={team} onClose={jest.fn()} />);
+    expect(save()).toBeDisabled();
+  });
+
+  it('cannot save while recording', () => {
+    render(<BibleSetupDialog team={team} onClose={jest.fn()} />);
+    act(() => expansionProps.onRecording(true));
+    expect(save()).toBeDisabled();
+  });
+
+  it('saves the Bible for the team after recordings save, then closes', async () => {
+    const onClose = jest.fn();
+    render(<BibleSetupDialog team={team} onClose={onClose} />);
+    fireEvent.click(save());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mockWaitForToolSaves).toHaveBeenCalled();
+    expect(mockSaveBible).toHaveBeenCalledWith(mockBible, 'm1', 'm2', 'team-1');
+  });
+
+  it('reports a failed save and stays open', async () => {
+    mockSaveBible.mockRejectedValue(new Error('offline'));
+    const onClose = jest.fn();
+    render(<BibleSetupDialog team={team} onClose={onClose} />);
+    fireEvent.click(save());
+    await waitFor(() => expect(mockLogError).toHaveBeenCalled());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(save()).toBeEnabled();
+  });
+
+  it('closes without saving on Cancel', () => {
+    const onClose = jest.fn();
+    render(<BibleSetupDialog team={team} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalled();
+    expect(mockSaveBible).not.toHaveBeenCalled();
+  });
+});
