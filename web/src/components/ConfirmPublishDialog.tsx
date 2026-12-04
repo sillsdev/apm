@@ -1,11 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useGlobal } from '../context/useGlobal';
 import {
-  DialogMode,
   ICardsStrings,
-  OrganizationD,
-  OrganizationBibleD,
-  BibleD,
   IAlertStrings,
   IMediaTabStrings,
   IPlanSheetStrings,
@@ -42,18 +37,16 @@ import {
 } from '../selector';
 import {
   PublishLevelEnum,
-  useBible,
+  publishDefaults,
   useOrganizedBy,
-  usePublishDestination,
+  usesBible,
 } from '../crud';
-import { useCommitTeamSettings } from '../crud/useCommitTeamSettings';
-import { useUserCanPublish } from '../utils';
-import TeamDialog, { ITeamDialog } from './Team/TeamDialog';
-import { useOrbitData } from '../hoc/useOrbitData';
+import { useBibleRequiredText, useBibleSetup } from './useBibleSetup';
+import BibleSetupDialog from './Team/BibleSetupDialog';
 import ShowLink from '../control/ShowLink';
 import { PublishDestinationEnum } from '../crud';
 import { PassageTypeEnum } from '../model/passageType';
-import { Akuo, Aquifer, ObtHelps } from '../assets/brands';
+import { Akuo, Aquifer } from '../assets/brands';
 import { Button } from '../control/Button';
 
 interface IProps {
@@ -102,34 +95,21 @@ function ConfirmPublishDialog(props: IProps) {
     publishLevelSelector,
     shallowEqual
   );
-  const { getDefaults } = usePublishDestination();
   const p: IPublishToStrings = useSelector(publishToSelector, shallowEqual);
   const { getOrganizedBy } = useOrganizedBy();
-  const [org] = useGlobal('organization');
-  const { getOrgBible } = useBible();
-  // Subscribed so saving the Bible from TeamDialog re-renders and re-enables Akuo/OBT.
-  useOrbitData<OrganizationBibleD[]>('organizationbible');
-  useOrbitData<BibleD[]>('bible');
-  const hasBible = Boolean(org && getOrgBible(org)?.attributes?.bibleName);
+  const { hasBible, needsBible, setupTeam } = useBibleSetup(
+    hasPublishing,
+    sharedProject
+  );
+  const bibleRequired = useBibleRequiredText();
   const cardStrings: ICardsStrings = useSelector(cardsSelector, shallowEqual);
-  const { canUserPublish } = useUserCanPublish();
-  const commitTeamSettings = useCommitTeamSettings();
   // Opens by itself only for publishing rows; otherwise the warning offers a button.
-  const [teamOpen, setTeamOpen] = useState(hasPublishing);
-  const teams = useOrbitData<OrganizationD[]>('organization');
-  const team = teams.find((t) => t.id === org);
-  // Destinations that need a Bible: Akuo and obthelps.org with publishing
-  // rows, and the Akuo levels for a project that isn't shared.
-  const needsBible = !hasBible && (hasPublishing || !sharedProject);
-  const canSetupBible = needsBible && canUserPublish && team;
-  const bibleRequired = l.bibleRequired
-    .replace('{0}', Akuo)
-    .replace('{1}', ObtHelps);
+  const [setupOpen, setSetupOpen] = useState(hasPublishing);
   const [open, setOpen] = useState(true);
   const [propagate, setPropagate] = useState(true);
   const [value, setValuex] = useState(
     current.length === 0 && !noDefaults
-      ? getDefaults(hasPublishing, sharedProject)
+      ? publishDefaults(hasPublishing, sharedProject, hasBible)
       : current
   );
   const [doingIt, setDoingIt] = useState(false);
@@ -361,10 +341,10 @@ function ConfirmPublishDialog(props: IProps) {
               {bibleRequired}
             </Typography>
           )}
-          {canSetupBible && !teamOpen && (
+          {setupTeam && !setupOpen && (
             <Box>
-              <Button id="bibleSetup" onClick={() => setTeamOpen(true)}>
-                {cardStrings.teamSettings}
+              <Button id="bibleSetup" onClick={() => setSetupOpen(true)}>
+                {cardStrings.publishing}
               </Button>
             </Box>
           )}
@@ -479,23 +459,17 @@ function ConfirmPublishDialog(props: IProps) {
           variant="contained"
           color="primary"
           disabled={
-            value === current ||
-            (!hasBible && (akuoValue !== PublishLevelEnum.None || obtChosen)) ||
-            doingIt
+            value === current || (!hasBible && usesBible(value)) || doingIt
           }
           autoFocus
         >
           {alertStrings.yes}
         </Button>
       </DialogActions>
-      {canSetupBible && teamOpen && (
-        <TeamDialog
-          mode={DialogMode.edit}
-          values={{ team } as ITeamDialog}
-          isOpen={teamOpen}
-          onOpen={setTeamOpen}
-          onCommit={commitTeamSettings}
-          fromPublish
+      {setupTeam && setupOpen && (
+        <BibleSetupDialog
+          team={setupTeam}
+          onClose={() => setSetupOpen(false)}
         />
       )}
     </Dialog>
