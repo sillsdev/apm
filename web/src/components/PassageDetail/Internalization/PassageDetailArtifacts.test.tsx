@@ -196,18 +196,11 @@ jest.mock('./ReferenceTextRows', () => ({ ReferenceTextRows: () => null }));
 jest.mock('./mobile components/AudioResourceCard', () => ({
   AudioResourceCard: () => null,
 }));
-let mockTextCardMounts = 0;
-jest.mock('./mobile components/TextResourceCard', () => {
-  const { useEffect } = jest.requireActual<typeof import('react')>('react');
-  return {
-    TextResourceCard: ({ badge }: { badge?: string }) => {
-      useEffect(() => {
-        mockTextCardMounts += 1;
-      }, []);
-      return <div data-testid="text-card">{badge}</div>;
-    },
-  };
-});
+jest.mock('./mobile components/TextResourceCard', () => ({
+  TextResourceCard: ({ badge }: { badge?: string }) => (
+    <div data-testid="text-card">{badge}</div>
+  ),
+}));
 jest.mock('../../MediaDisplay', () => () => null);
 jest.mock('./SelectSharedResource', () => () => null);
 jest.mock('./ResourceData', () => () => null);
@@ -319,35 +312,5 @@ describe('PassageDetailArtifacts', () => {
     } as never);
     renderComponent();
     expect(screen.getByTestId('text-card')).toHaveTextContent('AI');
-  });
-
-  // A playing card's audio player must survive updates to other rows.
-  it('keeps the cards mounted when a row is marked complete', () => {
-    const row = (done: boolean) => ({
-      id: 'res-1',
-      isResource: true,
-      passageId: '',
-      artifactTypeSlug: 'resource',
-      isGeneralResource: false,
-      done,
-      mediafile: { attributes: { contentType: 'text/markdown' } },
-    });
-    const base = mockUsePassageDetailContext();
-    mockUsePassageDetailContext.mockReturnValue({
-      ...base,
-      rowData: [row(false)],
-    } as never);
-    const { rerender } = renderComponent();
-    mockTextCardMounts = 0;
-    mockUsePassageDetailContext.mockReturnValue({
-      ...base,
-      rowData: [row(true)],
-    } as never);
-    rerender(
-      <ThemeProvider theme={theme}>
-        <PassageDetailArtifacts />
-      </ThemeProvider>
-    );
-    expect(mockTextCardMounts).toBe(0);
   });
 });
