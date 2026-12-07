@@ -157,6 +157,34 @@ describe('buildQueueItf: local-only takes', () => {
     expect(itf.taskIds).toEqual(['t1']);
   });
 
+  it('includes a record made offline whose create waited for its take', async () => {
+    // splitLocalOnlyOps holds back the whole create of a record linked to a
+    // local-only take (e.g. a prompt's section resource), so the queue
+    // never carried it.
+    await setup([
+      localTake('take-key', 'take.webm'),
+      rec(
+        'discussion',
+        'held-d',
+        undefined,
+        { subject: 'Prompt' },
+        { mediafile: one('mediafile', 'take-key') }
+      ),
+    ]);
+    await putTake('take-key', 'uploadPending');
+    const itf = await build([]);
+    if (!itf) throw new Error('expected an ITF');
+    const discussions = await (
+      await open(itf)
+    ).table('data/I_discussions.json');
+    expect(find(discussions, 'held-d')).toMatchObject({
+      attributes: { subject: 'Prompt' },
+      relationships: {
+        mediafile: { data: { type: 'mediafiles', id: 'take-key' } },
+      },
+    });
+  });
+
   it('leaves out a take whose audio is not on this device', async () => {
     await setup([
       localTake('no-blob', 'lost.webm'),

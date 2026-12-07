@@ -110,18 +110,32 @@ export const splitLocalOnlyOps = (
       .filter((op) => op.op === 'addRecord')
       .map((op) => (op as { record: RecordIdentity }).record.id)
   );
+  const recordOf = (op: RecordOperation) =>
+    (op as { record?: RecordIdentity }).record;
+  const keyOf = (r: RecordIdentity) => `${r.type}:${r.id}`;
+  // A record this transform creates with a link to a local-only take (e.g.
+  // the section resource of a prompt recorded offline) is only complete with
+  // that take, so all of its create waits for the take.
+  const heldCreates = new Map<string, string>();
   for (const op of ops) {
-    const rec = (op as { record?: RecordIdentity }).record;
+    const rec = recordOf(op);
+    const take = relatedIdentities(op).find(isLocal);
+    if (rec && take && added.has(rec.id)) heldCreates.set(keyOf(rec), take.id);
+  }
+  for (const op of ops) {
+    const rec = recordOf(op);
     if (isLocal(rec)) {
       if (op.op === 'removeRecord' && rec) removedLocalOnly.push(rec.id);
       else if (rec && !added.has(rec.id)) held.push({ take: rec.id, op });
       continue;
     }
-    const take = relatedIdentities(op).find(isLocal);
+    const take =
+      (rec && heldCreates.get(keyOf(rec))) ??
+      relatedIdentities(op).find(isLocal)?.id;
     if (take) {
       // The server can't resolve a local id yet (e.g. a section resource
       // pointing at an offline take).
-      held.push({ take: take.id, op });
+      held.push({ take, op });
       continue;
     }
     kept.push(op);
@@ -141,7 +155,8 @@ export const splitLocalOnlyOps = (
  * every reference to the take names `serverRecordId` instead, the record in
  * memory that now stands for the server row. Replayed through memory.update,
  * they reach the server through the remote queue. Changes to records
- * removed since are left out.
+ * removed since are left out, and so is a held create the server already
+ * has (a queue-built ITF sends it with the take).
  */
 export const heldOpsToReplay = (
   memory: Lookup,
@@ -153,6 +168,13 @@ export const heldOpsToReplay = (
       ? { type: 'mediafile', id: serverRecordId }
       : r;
   const exists = (r: RecordIdentity) => Boolean(memory.cache?.getRecordSync(r));
+  // A create the ITF already sent: the record has a server id, or a pulled
+  // row carries its id as offline-id (not adopted yet).
+  const onServer = (r: RecordIdentity) =>
+    Boolean(memory.keyMap?.idToKey(r.type, 'remoteId', r.id)) ||
+    (memory.cache?.getRecordsSync(r.type) ?? []).some(
+      (row) => offlineIdOf(row) === r.id
+    );
   return held.flatMap(({ take, op }) => {
     const o = op as {
       record?: RecordIdentity;
@@ -162,6 +184,7 @@ export const heldOpsToReplay = (
     const to = swap(take);
     // A change to a record removed since would fail the whole replay.
     if (o.record && !exists(to(o.record))) return [];
+    if (op.op === 'addRecord' && o.record && onServer(o.record)) return [];
     return {
       ...op,
       ...(o.record ? { record: { ...o.record, ...to(o.record) } } : {}),
@@ -211,4 +234,42 @@ export const resolveMediafileIdForServer = (
     remoteIdByOfflineId(memory, id);
   if (remote) return remote;
   return isLocalOnlyMediafile(memory, id) ? undefined : id;
+};
+
+/** The Upload Pending record fields that name other records by id. */
+export interface PendingRecordIds {
+  passageId?: unknown;
+  sourceMediaId?: unknown;
+}
+
+/**
+ * The Upload Pending record with the ids it names as the server knows them,
+ * or undefined while one of them is not on the server yet, so the drain
+ * waits for a later pass. A take recorded offline names a record by local id
+ * when that record was made offline too: a passage added to the sheet
+ * offline (sent by the remote queue), or another take (e.g. the Careful
+ * Speech take an LWC translation was recorded against).
+ */
+export const resolvePendingRecordForServer = <T extends PendingRecordIds>(
+  memory: Lookup,
+  record: T
+): T | undefined => {
+  const out = { ...record };
+  const passageId = typeof out.passageId === 'string' ? out.passageId : '';
+  if (passageId && !/^\d+$/.test(passageId)) {
+    const remote = memory.keyMap?.idToKey('passage', 'remoteId', passageId);
+    if (remote) out.passageId = remote;
+    // Added offline and not sent yet: the remote queue sends it first.
+    else if (memory.cache?.getRecordSync({ type: 'passage', id: passageId }))
+      return undefined;
+  }
+  if (out.sourceMediaId) {
+    const sourceMediaId = resolveMediafileIdForServer(
+      memory,
+      String(out.sourceMediaId)
+    );
+    if (sourceMediaId === undefined) return undefined;
+    out.sourceMediaId = sourceMediaId;
+  }
+  return out;
 };

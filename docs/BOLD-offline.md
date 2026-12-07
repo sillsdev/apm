@@ -13,6 +13,13 @@ The Careful Speech → LWC translation prototype is in place. On web, a take rec
 
 LWC takes link to the vernacular passage media, which already has a server id, so offline LWC recordings don't depend on the careful speech takes being uploaded first. The drain still converts a local `sourceMediaId` to its server id, or waits, in case another step needs it.
 
+## Adding passages and prompts offline (TT-7904)
+
+- **Sheet edits offline:** sheet editors and BOLD "Add Story or Passage" users can add sections and passages while offline (this replaces the TT-7521 online-only rule). The save goes to the local copy ([sheetSaveMode.ts](web/src/components/Sheet/sheetSaveMode.ts)), and the remote queue sends it when the connection returns, or the catch-up ITF does for a backlog of N.
+- **Takes on a new passage:** the drain sends a take with its passage's server id. While the passage is still waiting in the remote queue, the drain waits for a later pass ([resolvePendingRecordForServer](web/src/crud/localOnlyMedia.ts)).
+- **Prompt offline:** the prompt can be recorded offline. Its section resource is created entirely on this device, and the whole create waits for its take, so the server never gets a section resource without its audio. The catch-up ITF sends it as a new row, and a replay skips it once the server has it.
+- **Discarding a prompt take** ("don't save" when leaving the step) no longer deletes the saved prompt.
+
 ## To test
 
 1. Set DevTools to **Offline** and record careful speech for every clause. Each save should be quick, with no 5-retry wait.
@@ -24,6 +31,6 @@ LWC takes link to the vernacular passage media, which already has a server id, s
 ## Limits of this prototype
 
 - **Edits to an offline take aren't sent.** For example, a transcription or segments change made while the take is still local-only isn't sent to the server. When it uploads, the server's version (the values at record time) replaces it. Careful/LWC transcription done offline on these takes would hit this.
-- **Links from other records to an offline take are kept on this device only.** A section resource is one example, and an info message is logged. Careful Speech and LWC don't create such links.
+- **Links from other records to an offline take are kept on this device** until the take is uploaded, then replayed. A record created with such a link (a prompt's section resource) waits as a whole.
 - **Online but before the drain:** if you're back online and record something linked to a take that's still local, that upload's POST is rejected. In practice the drain runs as soon as you reconnect.
 - Other upload types haven't been reviewed for this flow.

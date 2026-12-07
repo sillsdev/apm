@@ -11,14 +11,10 @@ export const useProjectPermissions = (
   proj?: string
 ): {
   canEditSheet: boolean;
-  canEditSheetBase: boolean;
   canPublish: boolean;
 } => {
   const [canEditSheet, setCanEditSheet] = useState(false);
-  const [canEditSheetBase, setCanEditSheetBase] = useState(false);
   const [canPublish, setCanPublish] = useState(false);
-  const [isOffline] = useGlobal('offline'); //verified this is not used in a function 2/18/25
-  const [offlineOnly] = useGlobal('offlineOnly');
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
   const { userIsAdmin, userIsOrgAdmin } = useRole();
@@ -50,8 +46,8 @@ export const useProjectPermissions = (
         myGroups.findIndex((g) => g.id === editgroup) > -1) ||
       (Boolean(edituser) && edituser === user);
 
-    setCanEditSheetBase(editSheetBase ?? false);
-    setCanEditSheet((!(isOffline && !offlineOnly) && editSheetBase) ?? false);
+    // Offline sheet edits are saved locally and synced later (TT-7904).
+    setCanEditSheet(editSheetBase ?? false);
 
     const publishgroup = related(projectRec, 'publishgroup');
     const publishuser = related(projectRec, 'publishuser');
@@ -63,7 +59,7 @@ export const useProjectPermissions = (
         (Boolean(publishuser) && publishuser === user)) ??
         false
     );
-  }, [projectRec, myGroups, isAdmin, user, isOffline, offlineOnly]);
+  }, [projectRec, myGroups, isAdmin, user]);
 
-  return { canEditSheet, canEditSheetBase, canPublish };
+  return { canEditSheet, canPublish };
 };
