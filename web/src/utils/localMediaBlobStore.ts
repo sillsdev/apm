@@ -21,6 +21,7 @@
  */
 
 import bugsnagClient from '../auth/bugsnagClient';
+import { idbStore, requestResult } from './idbStore';
 import { logError, Severity } from './logErrorService';
 
 export const LOCAL_MEDIA_DB_NAME = 'localMedia';
@@ -139,95 +140,23 @@ const durabilityFor = (
     ? 'strict'
     : 'relaxed';
 
-let dbPromise: Promise<IDBDatabase> | undefined;
-
-const openDb = (): Promise<IDBDatabase> => {
-  if (!dbPromise) {
-    dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(LOCAL_MEDIA_DB_NAME, DB_VERSION);
-      request.onupgradeneeded = () => {
-        const store = request.result.createObjectStore(STORE, {
-          keyPath: 'key',
-        });
-        store.createIndex(BY_STATUS, 'status');
-        store.createIndex(BY_PROJECT, 'projectId');
-        store.createIndex(BY_PROJECT_STATUS, ['projectId', 'status']);
-        store.createIndex(BY_CLIENT_TEMP_ID, 'clientTempId');
-      };
-      request.onsuccess = () => {
-        const db = request.result;
-        // Another tab upgrading the schema needs this connection closed.
-        db.onversionchange = () => {
-          db.close();
-          dbPromise = undefined;
-        };
-        resolve(db);
-      };
-      request.onerror = () => reject(request.error);
-      request.onblocked = () =>
-        reject(new Error(`${LOCAL_MEDIA_DB_NAME} open blocked`));
-    });
-    // A failed open must not poison every later call.
-    dbPromise.catch(() => {
-      dbPromise = undefined;
-    });
-  }
-  return dbPromise;
-};
+const db = idbStore(LOCAL_MEDIA_DB_NAME, DB_VERSION, (database) => {
+  const store = database.createObjectStore(STORE, { keyPath: 'key' });
+  store.createIndex(BY_STATUS, 'status');
+  store.createIndex(BY_PROJECT, 'projectId');
+  store.createIndex(BY_PROJECT_STATUS, ['projectId', 'status']);
+  store.createIndex(BY_CLIENT_TEMP_ID, 'clientTempId');
+});
 
 /** Closes the cached connection (tests, and before deleting the database). */
-export const closeLocalMediaDb = async (): Promise<void> => {
-  const pending = dbPromise;
-  dbPromise = undefined;
-  if (!pending) return;
-  try {
-    (await pending).close();
-  } catch {
-    // Open already failed; there is no connection to close.
-  }
-};
+export const closeLocalMediaDb = db.close;
 
-const requestResult = <T>(request: IDBRequest<T>): Promise<T> =>
-  new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-
-/**
- * Runs `work` in one transaction and resolves with its value only after the
- * transaction commits (`complete`), so callers never treat an uncommitted
- * write as saved.
- */
-const inTransaction = async <T>(
+/** One transaction on the blobs store, resolved after it commits. */
+const inTransaction = <T>(
   mode: IDBTransactionMode,
   durability: IDBTransactionDurability,
   work: (store: IDBObjectStore) => Promise<T>
-): Promise<T> => {
-  const db = await openDb();
-  const tx = db.transaction(STORE, mode, { durability });
-  const committed = new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'));
-  });
-  let result: T;
-  try {
-    result = await work(tx.objectStore(STORE));
-  } catch (err) {
-    // Abort throws if the transaction already finished; either way the
-    // original error is the one to report.
-    try {
-      tx.abort();
-    } catch {
-      /* already finished */
-    }
-    // The abort rejection of `committed` is expected; `err` is the cause.
-    committed.catch(() => undefined);
-    throw err;
-  }
-  await committed;
-  return result;
-};
+): Promise<T> => db.transaction(STORE, mode, work, durability);
 
 const findInStore = async (
   store: IDBObjectStore,
