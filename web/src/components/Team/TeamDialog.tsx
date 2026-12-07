@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useGlobal } from '../../context/useGlobal';
+import { logError, Severity } from '../../utils/logErrorService';
 import Confirm from '../AlertDialog';
 import {
   TextField,
@@ -88,6 +89,7 @@ export function TeamDialog(props: IProps) {
   const { personalTeam } = ctx.state;
   const t: ICardsStrings = useSelector(cardsSelector, shallowEqual);
   const [memory] = useGlobal('memory');
+  const [errorReporter] = useGlobal('errorReporter');
   const [process, setProcess] = useState<string>();
   const [processOptions, setProcessOptions] = useState<OptionType[]>([]);
   const savingRef = useRef(false);
@@ -151,7 +153,13 @@ export function TeamDialog(props: IProps) {
   const handleCommit = (process: string | undefined) => async () => {
     if (savingRef.current) return;
     setSaving(true);
-    await waitForToolSaves();
+    try {
+      await waitForToolSaves();
+    } catch (err) {
+      logError(Severity.error, errorReporter, err as Error);
+      setSaving(false);
+      return;
+    }
     const current =
       mode === DialogMode.edit && values?.team
         ? values.team

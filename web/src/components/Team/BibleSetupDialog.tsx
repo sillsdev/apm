@@ -38,11 +38,10 @@ export function BibleSetupDialog(props: IProps) {
 
   const handleSave = async () => {
     setSaving(true);
-    await waitForToolSaves();
-    const { bible, bibleMediafile, isoMediafile } = bibleSettings.getSaveValues(
-      team.id
-    );
     try {
+      await waitForToolSaves();
+      const { bible, bibleMediafile, isoMediafile } =
+        bibleSettings.getSaveValues(team.id);
       if (bible) await saveBible(bible, bibleMediafile, isoMediafile, team.id);
       onClose();
     } catch (err) {
@@ -54,7 +53,7 @@ export function BibleSetupDialog(props: IProps) {
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={saving ? undefined : onClose}
       aria-labelledby="bibleSetupDlg"
       disableEnforceFocus
     >

@@ -115,6 +115,27 @@ describe('BibleSetupDialog (TT-7924)', () => {
     expect(save()).toBeEnabled();
   });
 
+  it('reports a recording that does not finish saving, without saving the Bible', async () => {
+    mockWaitForToolSaves.mockRejectedValue(new Error('waitForIt failed'));
+    const onClose = jest.fn();
+    render(<BibleSetupDialog team={team} onClose={onClose} />);
+    fireEvent.click(save());
+    await waitFor(() => expect(mockLogError).toHaveBeenCalled());
+    expect(mockSaveBible).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(save()).toBeEnabled();
+  });
+
+  it('cannot be closed with Escape while saving', async () => {
+    mockWaitForToolSaves.mockReturnValue(new Promise(() => {}));
+    const onClose = jest.fn();
+    render(<BibleSetupDialog team={team} onClose={onClose} />);
+    fireEvent.click(save());
+    await waitFor(() => expect(save()).toBeDisabled());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('closes without saving on Cancel', () => {
     const onClose = jest.fn();
     render(<BibleSetupDialog team={team} onClose={onClose} />);
