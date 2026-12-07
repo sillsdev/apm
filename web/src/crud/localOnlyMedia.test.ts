@@ -6,6 +6,7 @@ import {
 } from '@orbit/records';
 import type Memory from '@orbit/memory';
 import {
+  heldOpsToReplay,
   isLocalOnlyMediafile,
   resolveMediafileIdForServer,
   splitLocalOnlyOps,
@@ -113,6 +114,19 @@ describe('splitLocalOnlyOps', () => {
     expect(toSend?.operations).toEqual([passageOp]);
   });
 
+  it('holds an edit to a local-only take for replay instead of losing it', () => {
+    const { memory } = setup([media('k1', 'local-media:k1')]);
+    const edit = {
+      op: 'replaceAttribute',
+      record: { type: 'mediafile', id: 'k1' },
+      attribute: 'transcription',
+      value: 'offline words',
+    } as RecordOperation;
+    const split = splitLocalOnlyOps(memory, tx([edit]));
+    expect(split.toSend).toBeUndefined();
+    expect(split.held).toEqual([{ take: 'k1', op: edit }]);
+  });
+
   it('reports removed local-only takes so their blobs are discarded', () => {
     const { memory } = setup([media('k1', 'local-media:k1')]);
     const split = splitLocalOnlyOps(
@@ -138,7 +152,7 @@ describe('splitLocalOnlyOps', () => {
     } as RecordOperation;
     const split = splitLocalOnlyOps(memory, tx([link]));
     expect(split.toSend).toBeUndefined();
-    expect(split.droppedLinks).toEqual([link]);
+    expect(split.held).toEqual([{ take: 'k1', op: link }]);
   });
 });
 
@@ -175,5 +189,44 @@ describe('resolveMediafileIdForServer', () => {
     const { memory, keyMap } = setup([media('g1', 'https://s3/x.ogg', 'k1')]);
     keyMap.pushRecord({ type: 'mediafile', id: 'g1', keys: { remoteId: '7' } });
     expect(resolveMediafileIdForServer(memory, 'k1')).toBe('7');
+  });
+});
+
+describe('heldOpsToReplay', () => {
+  const edit = (id: string) =>
+    ({
+      op: 'replaceAttribute',
+      record: { type: 'mediafile', id },
+      attribute: 'segments',
+      value: '{"regions":"[]"}',
+    }) as RecordOperation;
+  const link = (id: string) =>
+    ({
+      op: 'replaceRelatedRecord',
+      record: { type: 'sectionresource', id: 's1' },
+      relationship: 'mediafile',
+      relatedRecord: { type: 'mediafile', id },
+    }) as RecordOperation;
+  const secRes: InitializedRecord = { type: 'sectionresource', id: 's1' };
+
+  it('points edits and links at the server record that replaced the take', () => {
+    const { memory } = setup([media('g1', 'https://s3/x.ogg', 'k1'), secRes]);
+    const held = [
+      { take: 'k1', op: edit('k1') },
+      { take: 'k1', op: link('k1') },
+    ];
+    expect(heldOpsToReplay(memory, held, 'g1')).toEqual([
+      edit('g1'),
+      link('g1'),
+    ]);
+  });
+
+  it('skips changes to records removed since, so the rest still replay', () => {
+    const { memory } = setup([media('g1', 'https://s3/x.ogg', 'k1')]);
+    const held = [
+      { take: 'k1', op: link('k1') },
+      { take: 'k1', op: edit('k1') },
+    ];
+    expect(heldOpsToReplay(memory, held, 'g1')).toEqual([edit('g1')]);
   });
 });

@@ -61,12 +61,13 @@ import { updateConsultantWorkflowStep } from './crud/updateConsultantWorkflowSte
 import { serializersSettings } from './serializers/serializersFor';
 import { splitLocalOnlyOps } from './crud/localOnlyMedia';
 import { discardUploadPendingBlob } from './store/upload/uploadPendingBlobs';
+import { holdUploadPendingOps } from './store/upload/uploadPendingHeldOps';
 import bugsnagClient from './auth/bugsnagClient';
 import { requestedSchema } from './schema';
 import { logLoginAnalytics } from './crud/logLoginAnalytics';
 import { orbitReset } from './crud/orbitReset';
 import { findRecords } from './crud/tryFindRecord';
-import { RecordTransform } from '@orbit/records';
+import { RecordOperation, RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
 import {
   hasInterruptedQueueRewrite,
@@ -98,7 +99,7 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
         // until the Upload Pending drain creates them (see localOnlyMedia).
         action: function (this: RequestStrategy, ...args: unknown[]) {
           const [transform, ...rest] = args as [RecordTransform, ...unknown[]];
-          const { toSend, removedLocalOnly, droppedLinks } = splitLocalOnlyOps(
+          const { toSend, removedLocalOnly, held } = splitLocalOnlyOps(
             this.source as Memory,
             transform
           );
@@ -112,11 +113,18 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
               )
             );
           }
-          if (droppedLinks.length > 0) {
-            logError(
-              Severity.info,
-              bugsnagClient,
-              `${droppedLinks.length} link(s) to an offline recording kept on this device`
+          // Replayed once the take is on the server (completePendingUploadRetry,
+          // or processDataChanges when the pull adopts it).
+          const byTake = new Map<string, RecordOperation[]>();
+          for (const { take, op } of held)
+            byTake.set(take, [...(byTake.get(take) ?? []), op]);
+          for (const [take, ops] of byTake) {
+            void holdUploadPendingOps(take, ops).catch((err: unknown) =>
+              logError(
+                Severity.error,
+                bugsnagClient,
+                infoMsg(err as Error, `hold changes to offline take ${take}`)
+              )
             );
           }
           if (!toSend) return;
