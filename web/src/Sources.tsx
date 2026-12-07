@@ -31,7 +31,7 @@ import {
   needItfSync,
   needSnapshotItf,
   clearNeedItfSync,
-  shouldStartItfReconnect,
+  mayRunStartupItf,
   recoverBackupSyncFail,
 } from './utils';
 import { isUnauthorized } from './utils/httpError';
@@ -53,6 +53,8 @@ import {
 import {
   sendStartupItfs,
   startupItfSteps,
+  webStartupItfSteps,
+  type StartupItfSteps,
 } from './store/importexport/startupItf';
 import { restoreBackup } from './crud/restoreBackup';
 import { AlertSeverity } from './hoc/SnackBar';
@@ -60,7 +62,11 @@ import { updateBackTranslationType } from './crud/updateBackTranslationType';
 import { updateConsultantWorkflowStep } from './crud/updateConsultantWorkflowStep';
 import { serializersSettings } from './serializers/serializersFor';
 import { splitLocalOnlyOps } from './crud/localOnlyMedia';
-import { discardUploadPendingBlob } from './store/upload/uploadPendingBlobs';
+import {
+  discardUploadPendingBlob,
+  settleUploadPendingFromItf,
+} from './store/upload/uploadPendingBlobs';
+import { serverMediafileId } from './context/webCatchUpRunner';
 import { holdUploadPendingOps } from './store/upload/uploadPendingHeldOps';
 import bugsnagClient from './auth/bugsnagClient';
 import { requestedSchema } from './schema';
@@ -235,9 +241,10 @@ const sourcesImpl = async (
   let datachangeremote: JSONAPISource = {} as JSONAPISource;
 
   const offline = !tokenState.accessToken;
-  /** A desktop online start after an offline session sends an ITF. */
+  /** The startup ITF step runs (and holds the queue until it decides): on
+   *  desktop after an offline session, on web at every online start. */
   const startupItfMayRun = () =>
-    shouldStartItfReconnect({ isElectron, offline, needItf: needItfSync() });
+    mayRunStartupItf({ isElectron, offline, needItf: needItfSync() });
   // A fresh coordinator has no remote yet. Until this login installs one,
   // cancel only when logout has cleared the session. After that, also require
   // the remote sync strategies — the local `remote` object can still answer
@@ -449,6 +456,23 @@ const sourcesImpl = async (
 
   let syncReport: string | undefined;
   let pullAfterItf = false;
+  /** Upload Pending takes a confirmed startup ITF carried (web). */
+  let itfTakes: string[] = [];
+  /** Sends the startup ITFs the steps name; see sendStartupItfs. */
+  const sendStartupSteps = async (steps: StartupItfSteps) => {
+    const sent = await sendStartupItfs({
+      remote,
+      memory,
+      backup,
+      getOfflineProject,
+      token: tokenState.accessToken,
+      errorReporter,
+      steps,
+    });
+    syncReport = sent.report;
+    pullAfterItf = sent.sent;
+    itfTakes = sent.uploadPendingKeys ?? [];
+  };
   if (!offline && isElectron) {
     // Go Online clears authId so goRemote is usually true; that skips the
     // !goRemote restore path, while RestoreBackupOnMount is still racing.
@@ -471,18 +495,21 @@ const sourcesImpl = async (
         snapshotDue: needSnapshotItf(),
       });
       if (!steps.queue && !steps.snapshot) clearNeedItfSync();
-      const sent = await sendStartupItfs({
-        remote,
-        memory,
-        backup,
-        getOfflineProject,
-        token: tokenState.accessToken,
-        errorReporter,
-        steps,
-      });
-      syncReport = sent.report;
-      pullAfterItf = sent.sent;
+      await sendStartupSteps(steps);
     }
+  } else if (!offline && !goRemote && startupItfMayRun()) {
+    // TT-7904: the web app reopened in town after work in the village (the
+    // spec's main case). A backlog (queued edits plus local takes) of N or
+    // more goes in the catch-up ITF, with upload resume and a change report,
+    // before the queue sends anything; below N the queue replays per item
+    // once this start is done. goRemote skipped the backup restore, so there
+    // is no memory to build an ITF from: that queue replays per item.
+    await sendStartupSteps(
+      webStartupItfSteps({
+        queued: await queuedTaskCount(remote),
+        takes: await localTakeCount(memory),
+      })
+    );
   }
   ensureOnline();
   /* set the user from the token - must be done after the backup is loaded and after changes to offline are recorded */
@@ -492,8 +519,9 @@ const sourcesImpl = async (
     // order); remote-update-fail is already attached and skips a task the
     // server rejects.
     // Desktop (TT-7905): this used to skip unconditionally, which dropped the
-    // oldest queued offline edit on every online start. TT-7913: the startup
-    // queue ITF above cleared the tasks it carried; what is left sends now.
+    // oldest queued offline edit on every online start. TT-7913 / TT-7904:
+    // the startup queue ITF above (desktop and web) cleared the tasks it
+    // carried; what is left sends now.
     if (remote.requestQueue) remote.requestQueue.autoProcess = true;
     await remote.activated;
     console.log(`Activated remote for user: ${tokData.sub}`);
@@ -524,6 +552,22 @@ const sourcesImpl = async (
       console.log(`Forcing data changes`);
       await forceDataChanges();
       console.log(`Forcing complete`);
+    }
+    // TT-7904: the pull brought the rows of the takes the web ITF carried, so
+    // they settle Cloud-backed now, before a project opens and its Upload
+    // Pending drain could send them a second time.
+    if (itfTakes.length > 0) {
+      try {
+        await settleUploadPendingFromItf(itfTakes, (key) =>
+          serverMediafileId(memory, key)
+        );
+      } catch (err: unknown) {
+        logError(
+          Severity.error,
+          errorReporter,
+          infoMsg(err as Error, 'Settle startup ITF takes failed: ')
+        );
+      }
     }
     await logLoginAnalytics(tokenState.accessToken, errorReporter);
   }

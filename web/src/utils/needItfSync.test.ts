@@ -5,6 +5,7 @@ import {
   markNeedItfSync,
   markNeedItfSyncOnDisconnect,
   markOfflineModeItf,
+  mayRunStartupItf,
   needItfSync,
   needSnapshotItf,
   shouldStartItfReconnect,
@@ -68,6 +69,21 @@ describe('needItfSync', () => {
         needItf: true,
       })
     ).toBe(false);
+  });
+
+  // TT-7904: reopening the web app in town is the spec's main case. The
+  // backlog decides (webStartupItfSteps), so every online web start asks.
+  it('asks for the catch-up at every online web start, never offline', () => {
+    const web = { isElectron: false, needItf: false };
+    expect(mayRunStartupItf({ ...web, offline: false })).toBe(true);
+    expect(mayRunStartupItf({ ...web, offline: true })).toBe(false);
+    // Desktop still goes by its flag alone.
+    expect(mayRunStartupItf({ ...web, isElectron: true, offline: false })).toBe(
+      false
+    );
+    expect(
+      mayRunStartupItf({ isElectron: true, offline: false, needItf: true })
+    ).toBe(true);
   });
 
   // TT-7913: the web catch-up runner decides on the backlog itself.

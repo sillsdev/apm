@@ -49,7 +49,11 @@ import {
   needItfSync,
   needSnapshotItf,
 } from '../../utils/needItfSync';
-import { sendStartupItfs, startupItfSteps } from './startupItf';
+import {
+  sendStartupItfs,
+  startupItfSteps,
+  webStartupItfSteps,
+} from './startupItf';
 
 const update = (id: string): Task => ({
   type: 'update',
@@ -161,6 +165,35 @@ describe('startupItfSteps (TT-7913)', () => {
   });
 });
 
+describe('webStartupItfSteps (TT-7904)', () => {
+  const N = CATCH_UP_THRESHOLD;
+
+  it('replays a backlog below N per item when the web app reopens', () => {
+    expect(webStartupItfSteps({ queued: N - 2, takes: 1 })).toEqual({
+      queue: false,
+      snapshot: false,
+    });
+  });
+
+  it('sends the catch-up ITF at N, local takes counting as well', () => {
+    expect(webStartupItfSteps({ queued: N - 1, takes: 1 })).toEqual({
+      queue: true,
+      snapshot: false,
+    });
+    expect(webStartupItfSteps({ queued: 0, takes: N })).toEqual({
+      queue: true,
+      snapshot: false,
+    });
+  });
+
+  it('never sends a snapshot: web has no offline-mode ITF', () => {
+    expect(webStartupItfSteps({ queued: 0, takes: 0 })).toEqual({
+      queue: false,
+      snapshot: false,
+    });
+  });
+});
+
 describe('sendStartupItfs (TT-7913)', () => {
   let statuses: ItfReconnectStatus[];
   let progress: (number | undefined)[];
@@ -212,6 +245,29 @@ describe('sendStartupItfs (TT-7913)', () => {
     expect(isRemoteQueueHeld()).toBe(false);
     expect(queue.autoProcess).toBe(true);
     expect(getItfReconnectStatus()).toBe('sent');
+  });
+
+  // TT-7904: web settles them once the pull brings the rows (Sources).
+  it('names the Upload Pending takes a confirmed import carried', async () => {
+    const { send } = setup();
+    mockBuild.mockResolvedValue({ ...queueFile, uploadPendingKeys: ['k1'] });
+    mockUpload.mockResolvedValue(queueReport);
+
+    expect(await send({ queue: true, snapshot: false })).toEqual({
+      sent: true,
+      report: queueReport,
+      uploadPendingKeys: ['k1'],
+    });
+  });
+
+  it('names no takes when the import is not confirmed', async () => {
+    const { send } = setup();
+    mockBuild.mockResolvedValue({ ...queueFile, uploadPendingKeys: ['k1'] });
+    mockUpload.mockRejectedValue(new Error('500'));
+
+    expect(await send({ queue: true, snapshot: false })).toEqual({
+      sent: false,
+    });
   });
 
   it('runs both as one bar, queue in the first half, and ends in one report', async () => {

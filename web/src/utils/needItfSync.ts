@@ -62,6 +62,21 @@ export const shouldStartItfReconnect = ({
   webCatchUp?: boolean;
 }) => !offline && (isElectron ? needItf : webCatchUp);
 
+/** At an online start (Sources): whether the startup ITF step runs, so the
+ *  remote queue is held until it has decided. Desktop goes by its flag. Web
+ *  keeps none (TT-7904): every online web start asks, and the backlog decides
+ *  (webStartupItfSteps), as a web reconnect does. */
+export const mayRunStartupItf = ({
+  isElectron,
+  offline,
+  needItf,
+}: {
+  isElectron: boolean;
+  offline: boolean;
+  needItf: boolean;
+}) =>
+  shouldStartItfReconnect({ isElectron, offline, needItf, webCatchUp: true });
+
 /** A dropped network with queued edits is an offline session too, not only a
  *  manual switch to offline mode. Mark it so the next online start sends an
  *  ITF instead of relying on the persisted queue alone.

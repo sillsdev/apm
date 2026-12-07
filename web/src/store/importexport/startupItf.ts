@@ -50,6 +50,24 @@ export const startupItfSteps = ({
   snapshot: queued === 0 || snapshotDue,
 });
 
+/**
+ * TT-7904: which ITF a web online start sends, the spec's main case (the user
+ * reopens the app in town after working in the village). Like a web
+ * reconnect (webCatchUp's checkDue): the catch-up ITF for a backlog (queued
+ * tasks plus local takes) of N or more, takes alone counting too. Below that
+ * the queue replays per item. Web has no offline-mode snapshot ITF.
+ */
+export const webStartupItfSteps = ({
+  queued,
+  takes,
+}: {
+  queued: number;
+  takes: number;
+}): StartupItfSteps => ({
+  queue: isCatchUpBacklog(queued + takes),
+  snapshot: false,
+});
+
 export interface SendStartupItfsArgs {
   remote: JSONAPISource | undefined;
   memory: Memory;
@@ -65,6 +83,11 @@ export interface StartupItfsResult {
   sent: boolean;
   /** Both imports' change reports in one, when it lists changes. */
   report?: string;
+  /**
+   * TT-7904: Upload Pending takes the confirmed imports carried. Web settles
+   * them once the pull brings their server rows (settleUploadPendingFromItf).
+   */
+  uploadPendingKeys?: string[];
 }
 
 const reportRows = (report: string | undefined): unknown[] => {
@@ -112,10 +135,12 @@ export async function sendStartupItfs({
   try {
     return await trackItfRun(async ({ signal, step }) => {
       const rows: unknown[] = [];
+      const takes: string[] = [];
       let sent = false;
       const result = (): StartupItfsResult => ({
         sent,
         report: rows.length > 0 ? JSON.stringify(rows) : undefined,
+        uploadPendingKeys: takes.length > 0 ? takes : undefined,
       });
       const span = 100 / kinds.length;
       for (const [index, kind] of kinds.entries()) {
@@ -141,6 +166,7 @@ export async function sendStartupItfs({
           await markItfImported(remote, file);
           sent = true;
           rows.push(...reportRows(report));
+          takes.push(...(file.uploadPendingKeys ?? []));
         } catch (err: unknown) {
           const outcome: ItfRunOutcome = signal.aborted
             ? 'cancelled'

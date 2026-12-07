@@ -521,12 +521,13 @@ export function Loading() {
                   </Button>
                 </Box>
               )}
-              {isElectron && importOpen && (
+              {importOpen && (
                 <ImportTab
                   syncBuffer={orbitFetchResults?.syncBuffer}
                   syncFile={orbitFetchResults?.syncFile}
                   // TT-7913: the startup queue ITF's report, shown only when
                   // no snapshot ITF follows (that one shows its own).
+                  // TT-7904: web shows it too (a web start's catch-up ITF).
                   report={
                     orbitFetchResults?.syncBuffer
                       ? undefined
