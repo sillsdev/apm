@@ -4,7 +4,9 @@
  * kept until the take is on the server and they can be replayed. Kept apart
  * from uploadPendingBlobs so the replay paths need only the blob store.
  */
+import type Memory from '@orbit/memory';
 import type { RecordOperation } from '@orbit/records';
+import { heldOpsToReplay } from '../../crud/localOnlyMedia';
 import {
   getLocalMediaBlob,
   updateLocalMediaBlobUploadRequest,
@@ -51,4 +53,26 @@ export const clearUploadPendingHeldOps = async (
     const left = heldIn(request).slice(count);
     return left.length > 0 ? { ...rest, held: left } : rest;
   });
+};
+
+/**
+ * Once the take whose blob key is `key` is on the server, sends what was
+ * changed on this device while it was local-only (its edits, and links to it
+ * from other records) onto `recordId`, the record that now stands for the
+ * server row. memory.update sends them through the remote queue.
+ */
+export const replayUploadPendingHeldOps = async (
+  memory: Memory,
+  key: string,
+  recordId: string
+): Promise<void> => {
+  const held = await uploadPendingHeldOps(key);
+  if (held.length === 0) return;
+  const ops = heldOpsToReplay(
+    memory,
+    held.map((op) => ({ take: key, op })),
+    recordId
+  );
+  if (ops.length > 0) await memory.update(() => ops);
+  await clearUploadPendingHeldOps(key, held.length);
 };

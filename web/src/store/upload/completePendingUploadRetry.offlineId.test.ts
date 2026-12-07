@@ -14,8 +14,7 @@ import { completePendingUploadRetry } from './completePendingUploadRetry';
 const mockPullTableList = jest.fn();
 // Held offline edits have their own suite (heldEdits); none here.
 jest.mock('./uploadPendingHeldOps', () => ({
-  uploadPendingHeldOps: jest.fn().mockResolvedValue([]),
-  clearUploadPendingHeldOps: jest.fn(),
+  replayUploadPendingHeldOps: jest.fn(),
 }));
 jest.mock('../../crud/pullTableList', () => ({
   pullTableList: (...args: unknown[]) => mockPullTableList(...args),
