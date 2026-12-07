@@ -16,9 +16,14 @@ let capturedCanRecord: (() => Promise<boolean>) | undefined;
 
 jest.mock('../control/MediaTitle', () => ({
   __esModule: true,
-  default: (props: { canRecord?: () => Promise<boolean> }) => {
+  default: (props: {
+    canRecord?: () => Promise<boolean>;
+    disabled?: boolean;
+  }) => {
     capturedCanRecord = props.canRecord;
-    return <div data-testid="media-title" />;
+    return (
+      <div data-testid="media-title" data-disabled={String(props.disabled)} />
+    );
   },
 }));
 
@@ -264,5 +269,29 @@ describe('PublishExpansion owned bible id restore', () => {
 
     expect(input.value).toBe('SEHSUS');
     expect(lastReportedBibleId(setValue)).toBe('SEHSUS');
+  });
+});
+
+describe('PublishExpansion disabled (TT-7924)', () => {
+  beforeEach(() => mockGetBibleMediaPlan.mockResolvedValue({ id: 'plan-1' }));
+
+  it('disables every field, including Bible Id and the language', () => {
+    render(
+      <PublishExpansion
+        t={t}
+        team={team}
+        setValue={jest.fn()}
+        onChanged={jest.fn()}
+        onRecording={jest.fn()}
+        bibles={[]}
+        disabled
+      />
+    );
+    expect(screen.getByLabelText(/Bible Id/)).toBeDisabled();
+    expect(screen.getByLabelText('Description')).toBeDisabled();
+    expect(screen.getByLabelText('Copyright')).toBeDisabled();
+    screen
+      .getAllByTestId('media-title')
+      .forEach((m) => expect(m).toHaveAttribute('data-disabled', 'true'));
   });
 });

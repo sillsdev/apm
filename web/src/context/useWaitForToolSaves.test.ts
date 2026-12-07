@@ -1,23 +1,38 @@
-import { act, renderHook } from '@testing-library/react';
+import { renderHook } from '@testing-library/react';
+
+const mockStartSave = jest.fn();
+const mockWaitForSave = jest.fn();
 
 jest.mock('react', () => ({
   ...jest.requireActual('react'),
   useContext: () => ({
-    state: { anySaving: () => true, startSave: jest.fn() },
+    state: {
+      // A failed save clears its startSave flag, so nothing looks busy.
+      anySaving: () => false,
+      startSave: mockStartSave,
+      waitForSave: mockWaitForSave,
+    },
   }),
 }));
 
 import { useWaitForToolSaves } from './useWaitForToolSaves';
 
 describe('useWaitForToolSaves', () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => {
+    mockStartSave.mockReset();
+    mockWaitForSave.mockReset().mockResolvedValue(undefined);
+  });
 
-  it('rejects about 10 seconds after a tool that never finishes saving', async () => {
-    const wait = renderHook(() => useWaitForToolSaves()).result.current;
-    let failed = false;
-    wait().catch(() => (failed = true));
-    await act(() => jest.advanceTimersByTimeAsync(11_000));
-    expect(failed).toBe(true);
+  const wait = () => renderHook(() => useWaitForToolSaves()).result.current();
+
+  it('asks tools to save, then waits up to 10 seconds for them', async () => {
+    await wait();
+    expect(mockStartSave).toHaveBeenCalled();
+    expect(mockWaitForSave).toHaveBeenCalledWith(undefined, 10);
+  });
+
+  it('rejects with the reported error when a tool save fails', async () => {
+    mockWaitForSave.mockRejectedValue(new Error('Recording failed to save'));
+    await expect(wait()).rejects.toThrow('Recording failed to save');
   });
 });

@@ -10,10 +10,12 @@ import type { OrganizationD } from '../../model';
 const mockSaveBible = jest.fn();
 const mockWaitForToolSaves = jest.fn();
 const mockLogError = jest.fn();
+const mockShowMessage = jest.fn();
 const mockBible = { type: 'bible', attributes: { bibleId: 'ENGNEW' } };
 let mockIsComplete = true;
 let expansionProps: {
   expanded?: boolean;
+  disabled?: boolean;
   onRecording: (recording: boolean) => void;
 };
 
@@ -28,6 +30,9 @@ jest.mock('react-redux', () => ({
 jest.mock('../../selector', () => ({ cardsSelector: jest.fn() }));
 jest.mock('../../crud/useBible', () => ({
   useBible: () => ({ saveBible: mockSaveBible }),
+}));
+jest.mock('../../hoc/SnackBar', () => ({
+  useSnackBar: () => ({ showMessage: mockShowMessage }),
 }));
 jest.mock('../../context/useGlobal', () => ({
   useGlobal: () => ['reporter', jest.fn()],
@@ -73,6 +78,7 @@ describe('BibleSetupDialog (TT-7924)', () => {
     mockSaveBible.mockReset().mockResolvedValue(undefined);
     mockWaitForToolSaves.mockReset().mockResolvedValue(undefined);
     mockLogError.mockReset();
+    mockShowMessage.mockReset();
     mockIsComplete = true;
   });
 
@@ -111,19 +117,29 @@ describe('BibleSetupDialog (TT-7924)', () => {
     render(<BibleSetupDialog team={team} onClose={onClose} />);
     fireEvent.click(save());
     await waitFor(() => expect(mockLogError).toHaveBeenCalled());
+    expect(mockShowMessage).toHaveBeenCalledWith('offline');
     expect(onClose).not.toHaveBeenCalled();
     expect(save()).toBeEnabled();
   });
 
   it('reports a recording that does not finish saving, without saving the Bible', async () => {
-    mockWaitForToolSaves.mockRejectedValue(new Error('waitForIt failed'));
+    mockWaitForToolSaves.mockRejectedValue(new Error('Save timed out'));
     const onClose = jest.fn();
     render(<BibleSetupDialog team={team} onClose={onClose} />);
     fireEvent.click(save());
     await waitFor(() => expect(mockLogError).toHaveBeenCalled());
+    expect(mockShowMessage).toHaveBeenCalledWith('Save timed out');
     expect(mockSaveBible).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(save()).toBeEnabled();
+  });
+
+  it('locks the publishing fields while saving', async () => {
+    mockWaitForToolSaves.mockReturnValue(new Promise(() => {}));
+    render(<BibleSetupDialog team={team} onClose={jest.fn()} />);
+    expect(expansionProps.disabled).toBe(false);
+    fireEvent.click(save());
+    await waitFor(() => expect(expansionProps.disabled).toBe(true));
   });
 
   it('cannot be closed with Escape while saving', async () => {
