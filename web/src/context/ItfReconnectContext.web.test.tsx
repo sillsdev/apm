@@ -45,7 +45,7 @@ jest.mock('../utils/useDataChanges', () => ({
 jest.mock('../crud/orbitReset', () => ({
   orbitReset: jest.fn(async () => undefined),
 }));
-jest.mock('../store/importexport/reconnectItf', () => ({
+jest.mock('../store/importexport/exportReconnectItf', () => ({
   exportReconnectItf: jest.fn(),
 }));
 jest.mock('../store/importexport/uploadItfSync', () => ({
@@ -106,7 +106,7 @@ import {
   dismissItfReconnect,
   startItfOnReconnect,
   whenItfReconnectSettled,
-} from '../utils/itfReconnect';
+} from '../utils/itfReconnectRun';
 
 describe('ItfReconnectProvider on web (TT-7913)', () => {
   afterEach(() => act(() => dismissItfReconnect()));

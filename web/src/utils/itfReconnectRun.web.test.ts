@@ -29,8 +29,8 @@ import {
   whenItfReconnectSettled,
   type ItfReconnectRunner,
   type ItfReconnectStatus,
-} from './itfReconnect';
-import { isRemoteQueueHeld } from './itfQueue';
+} from './itfReconnectRun';
+import { isRemoteQueueHeld } from './remoteQueueHold';
 import { markNeedItfSync } from './needItfSync';
 import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
 

@@ -19,7 +19,7 @@ import { useOfflnProjRead } from '../crud/useOfflnProjRead';
 import {
   desktopItfDue,
   exportReconnectItf,
-} from '../store/importexport/reconnectItf';
+} from '../store/importexport/exportReconnectItf';
 import { uploadItfSync } from '../store/importexport/uploadItfSync';
 import { infoMsg } from '../utils/infoMsg';
 import {
@@ -34,7 +34,7 @@ import {
   subscribeItfReconnect,
   whenItfReconnectSettled,
   type ItfReconnectRunner,
-} from '../utils/itfReconnect';
+} from '../utils/itfReconnectRun';
 import { logError, Severity } from '../utils/logErrorService';
 import { useDataChanges } from '../utils/useDataChanges';
 import { TokenContext } from './TokenProvider';

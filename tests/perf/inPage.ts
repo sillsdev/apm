@@ -254,7 +254,7 @@ export async function localState(projectId: string): Promise<LocalState> {
     '/src/store/upload/pendingMediaUploads.ts'
   );
   const { isLocalOnlyMediafile } = await imp('/src/crud/localOnlyMedia.ts');
-  const { getItfReconnectStatus } = await imp('/src/utils/itfReconnect.ts');
+  const { getItfReconnectStatus } = await imp('/src/utils/itfReconnectRun.ts');
   const memory = coordinator.getSource('memory');
   const remote = coordinator.sourceNames.includes('remote')
     ? coordinator.getSource('remote')
@@ -280,7 +280,7 @@ export async function localState(projectId: string): Promise<LocalState> {
  */
 export async function recordItfPhases(): Promise<void> {
   const imp = (p: string) => import(/* @vite-ignore */ p);
-  const itf = await imp('/src/utils/itfReconnect.ts');
+  const itf = await imp('/src/utils/itfReconnectRun.ts');
   const w = window as unknown as {
     __tt7909Phases?: { status: string; at: number }[];
     __tt7909Unsub?: () => void;

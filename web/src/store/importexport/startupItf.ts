@@ -6,16 +6,16 @@ import { hasChangeReport } from '../../components/shouldStartItfSyncUpload';
 import type { OfflineProject, Plan, VProject } from '../../model';
 import { isCatchUpBacklog } from '../../utils/catchUpThreshold';
 import { infoMsg } from '../../utils/infoMsg';
-import { holdRemoteQueue } from '../../utils/itfQueue';
+import { holdRemoteQueue } from '../../utils/remoteQueueHold';
 import {
   trackItfRun,
   unlessCancelled,
   type ItfRunOutcome,
-} from '../../utils/itfReconnect';
+} from '../../utils/itfReconnectRun';
 import logError, { Severity } from '../../utils/logErrorService';
 import { markItfImported } from '../../utils/needItfSync';
 import type { ItfSyncFile } from './itfSyncExport';
-import { queueItf, snapshotItf } from './reconnectItf';
+import { queueItf, snapshotItf } from './exportReconnectItf';
 import { uploadItfSync } from './uploadItfSync';
 
 export interface StartupItfSteps {

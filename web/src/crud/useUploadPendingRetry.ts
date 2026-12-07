@@ -17,7 +17,7 @@ import { infoMsg } from '../utils/infoMsg';
 import {
   isItfReconnectBusy,
   subscribeItfReconnectSettled,
-} from '../utils/itfReconnect';
+} from '../utils/itfReconnectRun';
 import { logError, Severity } from '../utils/logErrorService';
 import { useUploadPendingBlobUpload } from './useUploadPendingBlobUpload';
 

@@ -1,8 +1,15 @@
 import type JSONAPISource from '@orbit/jsonapi';
 import { isElectron } from '../../api-variable';
 import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
-import { markItfImported, needItfSync, shouldRunItfSync } from './needItfSync';
-import { holdRemoteQueue, releaseRemoteQueueOnReconnect } from './itfQueue';
+import {
+  markItfImported,
+  needItfSync,
+  shouldStartItfReconnect,
+} from './needItfSync';
+import {
+  holdRemoteQueue,
+  releaseRemoteQueueOnReconnect,
+} from './remoteQueueHold';
 
 /**
  * TT-7911: an ITF built and sent when a running session gets its connection
@@ -260,7 +267,7 @@ const startIfDue = (offline: boolean) => {
   if (running !== undefined) return true;
   if (
     !runner ||
-    !shouldRunItfSync({
+    !shouldStartItfReconnect({
       isElectron,
       offline,
       needItf: needItfSync(),

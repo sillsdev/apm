@@ -8,12 +8,12 @@ import { offlineIdOf } from '../crud/offlineIdCopy';
 import {
   exportReconnectItf,
   localTakeCount,
-} from '../store/importexport/reconnectItf';
+} from '../store/importexport/exportReconnectItf';
 import {
   settleUploadPendingFromItf,
   whenUploadPendingIdle,
 } from '../store/upload/uploadPendingBlobs';
-import type { ItfReconnectRunner } from '../utils/itfReconnect';
+import type { ItfReconnectRunner } from '../utils/itfReconnectRun';
 import { LocalKey, localUserKey } from '../utils/localUserKey';
 import { createWebCatchUp } from '../utils/webCatchUp';
 

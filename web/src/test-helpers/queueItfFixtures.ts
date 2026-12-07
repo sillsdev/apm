@@ -14,7 +14,7 @@ import {
 } from '../utils/localMediaBlobStore';
 import { localMediaPath } from '../utils/localMediaPath';
 import { createZipStore } from '../../../electron/main/zipStore';
-import type { QueueItf } from '../store/importexport/queueItf';
+import type { QueueItf } from '../store/importexport/buildQueueItf';
 import type { ItfZipApi } from '../store/importexport/webZip';
 
 /**

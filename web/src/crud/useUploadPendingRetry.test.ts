@@ -50,7 +50,7 @@ jest.mock('../store/upload/uploadPendingBlobs', () => ({
 /** A reconnect run (catch-up decision or ITF) is under way. */
 let mockCatchUpBusy = false;
 const mockSettledListeners = new Set<() => void>();
-jest.mock('../utils/itfReconnect', () => ({
+jest.mock('../utils/itfReconnectRun', () => ({
   isItfReconnectBusy: () => mockCatchUpBusy,
   subscribeItfReconnectSettled: (listener: () => void) => {
     mockSettledListeners.add(listener);

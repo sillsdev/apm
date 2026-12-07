@@ -11,7 +11,7 @@ import type { OfflineProject, Plan, VProject } from '../../model';
 import { isCatchUpBacklog } from '../../utils/catchUpThreshold';
 import { clearNeedItfSync } from '../../utils/needItfSync';
 import { exportItfSync, type ItfSyncFile } from './itfSyncExport';
-import { buildQueueItf, type QueueItfArchives } from './queueItf';
+import { buildQueueItf, type QueueItfArchives } from './buildQueueItf';
 import {
   forgetQueueItfArchive,
   loadQueueItfArchive,

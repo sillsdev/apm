@@ -12,7 +12,7 @@ import { LocalKey } from '../utils';
 import Bugsnag from '@bugsnag/js';
 import { orbitReset } from '../crud/orbitReset';
 import { markNeedItfSyncOnDisconnect } from './needItfSync';
-import { startItfOnReconnect } from './itfReconnect';
+import { startItfOnReconnect } from './itfReconnectRun';
 
 export function Online(doCheck: boolean, cb: (result: boolean) => void): void {
   const opts = {

@@ -22,7 +22,7 @@ export interface SyncResource {
  * a link to one, would go without an id; the import then adds the row with
  * no offline-id, the data-changes pull can't match it to the local record
  * (adoptServerCopy), and the device keeps both. Each missing id is filled
- * with the local id instead, as the queue-built ITF writes it (queueItf.ts
+ * with the local id instead, as the queue-built ITF writes it (buildQueueItf.ts
  * resourceWriter). Server ids are left as they are.
  */
 export const syncResource = (

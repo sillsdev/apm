@@ -40,7 +40,7 @@ import {
   putTake,
   type Resource,
 } from '../../test-helpers/queueItfFixtures';
-import { buildQueueItf } from './queueItf';
+import { buildQueueItf } from './buildQueueItf';
 
 let memory: Memory;
 const setup = async (...a: Parameters<typeof setupMemory>) => {

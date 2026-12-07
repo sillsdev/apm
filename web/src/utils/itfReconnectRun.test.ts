@@ -30,7 +30,7 @@ import {
   whenItfReconnectSettled,
   type ItfReconnectRunner,
   type ItfReconnectStatus,
-} from './itfReconnect';
+} from './itfReconnectRun';
 import {
   markNeedItfSync,
   markNeedItfSyncOnDisconnect,
@@ -38,7 +38,10 @@ import {
   needItfSync,
   needSnapshotItf,
 } from './needItfSync';
-import { isRemoteQueueHeld, releaseRemoteQueueOnReconnect } from './itfQueue';
+import {
+  isRemoteQueueHeld,
+  releaseRemoteQueueOnReconnect,
+} from './remoteQueueHold';
 import { orbitReset } from '../crud/orbitReset';
 import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
 

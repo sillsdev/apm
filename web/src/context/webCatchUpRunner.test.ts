@@ -6,9 +6,9 @@
  */
 jest.mock('../../api-variable', () => ({ isElectron: false }));
 const mockExport = jest.fn();
-/** Local-only takes with their audio here (localTakeCount, reconnectItf). */
+/** Local-only takes with their audio here (localTakeCount, exportReconnectItf). */
 const mockTakes = jest.fn(async (..._args: unknown[]) => 2);
-jest.mock('../store/importexport/reconnectItf', () => ({
+jest.mock('../store/importexport/exportReconnectItf', () => ({
   exportReconnectItf: (...args: unknown[]) => mockExport(...args),
   localTakeCount: (...args: unknown[]) => mockTakes(...args),
 }));

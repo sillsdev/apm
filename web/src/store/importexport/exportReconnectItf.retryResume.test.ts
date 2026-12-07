@@ -35,7 +35,7 @@ import {
 } from '../../test-helpers/queueItfFixtures';
 import { fakeS3, putCallsFor } from '../../test-helpers/fakeMultipartS3';
 import { putLocalMediaBlob } from '../../utils/localMediaBlobStore';
-import { exportReconnectItf } from './reconnectItf';
+import { exportReconnectItf } from './exportReconnectItf';
 import { uploadMultipart } from './multipartUpload';
 import { ITF_UPLOAD_DB_NAME, closeUploadStateDb } from './resumableUploadStore';
 import {
