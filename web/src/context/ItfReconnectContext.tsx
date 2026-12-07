@@ -101,6 +101,16 @@ export function ItfReconnectProvider({
   useEffect(() => {
     // The run outlives a remount; drop a report that arrives after unmount.
     let mounted = true;
+    /** The Orbit sources and helpers the ITF export reads, from the latest render. */
+    const itfSources = () => {
+      const { coordinator, getOfflineProject, errorReporter } = latest.current;
+      return {
+        memory: coordinator.getSource('memory') as Memory,
+        backup: coordinator.getSource('backup') as IndexedDBSource,
+        getOfflineProject,
+        errorReporter,
+      };
+    };
     const runner: ItfReconnectRunner = {
       // The startup sync (ImportTab) and other imports set importexportBusy.
       canStart: () => {
@@ -115,17 +125,7 @@ export function ItfReconnectProvider({
           ? (coordinator.getSource('remote') as JSONAPISource)
           : undefined;
       },
-      exportItf: (remote) => {
-        const { coordinator, getOfflineProject, errorReporter } =
-          latest.current;
-        return exportReconnectItf({
-          remote,
-          memory: coordinator.getSource('memory') as Memory,
-          backup: coordinator.getSource('backup') as IndexedDBSource,
-          getOfflineProject,
-          errorReporter,
-        });
-      },
+      exportItf: (remote) => exportReconnectItf({ remote, ...itfSources() }),
       uploadItf: (file, { signal, onApplying }) => {
         const { token, errorReporter } = latest.current;
         return uploadItfSync({
@@ -153,31 +153,17 @@ export function ItfReconnectProvider({
     };
     const webParts = () =>
       webCatchUpRunnerParts({
-        env: () => {
-          const {
-            coordinator,
-            getOfflineProject,
-            forceDataChanges,
-            errorReporter,
-          } = latest.current;
-          return {
-            memory: coordinator.getSource('memory') as Memory,
-            backup: coordinator.getSource('backup') as IndexedDBSource,
-            getOfflineProject,
-            errorReporter,
-            pull: () => forceDataChanges(),
-          };
-        },
+        env: () => ({
+          ...itfSources(),
+          pull: () => latest.current.forceDataChanges(),
+        }),
         showReport: (report) => {
           if (mounted) setCatchUpReport(report);
         },
       });
     // TT-7913 (R2): desktop takes the ITF only for a backlog of N or more.
     const desktopCheckDue = (remote: JSONAPISource | undefined) =>
-      desktopItfDue(
-        remote,
-        latest.current.coordinator.getSource('memory') as Memory
-      );
+      desktopItfDue(remote, itfSources().memory);
     setItfReconnectRunner(
       isElectron
         ? { ...runner, checkDue: desktopCheckDue }

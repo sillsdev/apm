@@ -161,7 +161,7 @@ jest.mock('../../../api-variable', () => {
   };
 });
 const mockHasUploadPendingForPassage = jest.fn();
-const mockClearUploadPendingForPassage = jest.fn();
+const mockClearUploadPendingForPassage = jest.fn().mockResolvedValue(undefined);
 const mockLogError = jest.fn();
 jest.mock('../../utils/logErrorService', () => ({
   logError: (...args: unknown[]) => mockLogError(...args),
