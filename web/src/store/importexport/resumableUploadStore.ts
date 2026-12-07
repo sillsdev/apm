@@ -6,6 +6,7 @@
  * neither schema can disturb the other. Rows are small bookkeeping: losing
  * one only costs re-uploading parts, so writes use `relaxed` durability.
  */
+import { idbStore, requestResult } from '../../utils/idbStore';
 import { logError, Severity } from '../../utils/logErrorService';
 
 /** The global errorReporter (Bugsnag client) or a string tag. */
@@ -68,55 +69,12 @@ export const isResumableUploadState = (
   Array.isArray(value.parts) &&
   value.parts.every(isSavedPart);
 
-let dbPromise: Promise<IDBDatabase> | undefined;
-
-const openDb = (): Promise<IDBDatabase> => {
-  if (!dbPromise) {
-    dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(ITF_UPLOAD_DB_NAME, DB_VERSION);
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore(ITF_UPLOAD_STORE, { keyPath: 'key' });
-      };
-      request.onsuccess = () => {
-        const db = request.result;
-        // Another tab upgrading the schema needs this connection closed.
-        db.onversionchange = () => {
-          db.close();
-          dbPromise = undefined;
-        };
-        resolve(db);
-      };
-      request.onerror = () => reject(request.error);
-      request.onblocked = () =>
-        reject(new Error(`${ITF_UPLOAD_DB_NAME} open blocked`));
-    });
-    // A failed open must not poison every later call.
-    dbPromise.catch(() => {
-      dbPromise = undefined;
-    });
-  }
-  return dbPromise;
-};
+const db = idbStore(ITF_UPLOAD_DB_NAME, DB_VERSION, (database) => {
+  database.createObjectStore(ITF_UPLOAD_STORE, { keyPath: 'key' });
+});
 
 /** Closes the cached connection (tests, and before deleting the database). */
-export const closeUploadStateDb = async (): Promise<void> => {
-  const pending = dbPromise;
-  dbPromise = undefined;
-  if (!pending) return;
-  try {
-    (await pending).close();
-  } catch {
-    // Open already failed; there is no connection to close.
-  }
-};
-
-/** Resolves once the transaction commits, not when its request succeeds. */
-const committed = (tx: IDBTransaction) =>
-  new Promise<void>((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'));
-  });
+export const closeUploadStateDb = db.close;
 
 /**
  * Returns every well-formed saved upload. A malformed row cannot be resumed
@@ -126,25 +84,31 @@ const committed = (tx: IDBTransaction) =>
 export const loadUploadStates = async (
   errorReporter: ErrorReporter
 ): Promise<ResumableUploadState[]> => {
-  const db = await openDb();
-  const tx = db.transaction(ITF_UPLOAD_STORE, 'readwrite', {
-    durability: 'relaxed',
-  });
-  const done = committed(tx);
   const states: ResumableUploadState[] = [];
   const dropped: string[] = [];
-  const request = tx.objectStore(ITF_UPLOAD_STORE).openCursor();
-  request.onsuccess = () => {
-    const cursor = request.result;
-    if (!cursor) return;
-    if (isResumableUploadState(cursor.value)) states.push(cursor.value);
-    else {
-      dropped.push(String(cursor.primaryKey));
-      cursor.delete();
-    }
-    cursor.continue();
-  };
-  await done;
+  await db.transaction(
+    ITF_UPLOAD_STORE,
+    'readwrite',
+    (store) =>
+      new Promise<void>((resolve, reject) => {
+        const request = store.openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) {
+            resolve();
+            return;
+          }
+          if (isResumableUploadState(cursor.value)) states.push(cursor.value);
+          else {
+            dropped.push(String(cursor.primaryKey));
+            cursor.delete();
+          }
+          cursor.continue();
+        };
+        request.onerror = () => reject(request.error);
+      }),
+    'relaxed'
+  );
   for (const key of dropped) {
     logError(
       Severity.info,
@@ -155,17 +119,15 @@ export const loadUploadStates = async (
   return states;
 };
 
-const write = async (
-  work: (store: IDBObjectStore) => IDBRequest
-): Promise<void> => {
-  const db = await openDb();
-  const tx = db.transaction(ITF_UPLOAD_STORE, 'readwrite', {
-    durability: 'relaxed',
-  });
-  const done = committed(tx);
-  work(tx.objectStore(ITF_UPLOAD_STORE));
-  await done;
-};
+const write = (work: (store: IDBObjectStore) => IDBRequest): Promise<void> =>
+  db.transaction(
+    ITF_UPLOAD_STORE,
+    'readwrite',
+    async (store) => {
+      await requestResult(work(store));
+    },
+    'relaxed'
+  );
 
 export const putUploadState = (state: ResumableUploadState): Promise<void> =>
   write((store) => store.put(state));
