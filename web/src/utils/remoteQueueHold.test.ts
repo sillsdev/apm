@@ -26,7 +26,7 @@ import {
   queuedTaskId,
   recoverItfQueueRewrite,
   releaseRemoteQueueOnReconnect,
-} from './itfQueue';
+} from './remoteQueueHold';
 
 const update = (
   id: string,

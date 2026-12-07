@@ -17,7 +17,7 @@ import {
 
 jest.mock('../../api-variable', () => ({ isElectron: false }));
 jest.mock('../selector', () => ({ mediaTabSelector: {} }));
-jest.mock('../utils/itfReconnect', () => ({
+jest.mock('../utils/itfReconnectRun', () => ({
   isItfReconnectBusy: () => false,
 }));
 jest.mock('react-redux', () => ({

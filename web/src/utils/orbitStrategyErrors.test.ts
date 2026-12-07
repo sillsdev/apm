@@ -27,7 +27,7 @@ import { updateError } from './orbitStrategyErrors';
 import { OrbitNetworkErrorRetries } from '../../api-variable';
 import { Severity } from './logErrorService';
 import type { IApiError } from '../model';
-import { holdRemoteQueue } from './itfQueue';
+import { holdRemoteQueue } from './remoteQueueHold';
 
 const deleteOps = (): RecordOperation[] => [
   { op: 'removeRecord', record: { type: 'plan', id: 'p1' } },

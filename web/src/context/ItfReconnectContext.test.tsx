@@ -51,7 +51,7 @@ jest.mock('../crud/orbitReset', () => ({
   orbitReset: jest.fn(async () => undefined),
 }));
 const mockExport = jest.fn();
-jest.mock('../store/importexport/reconnectItf', () => ({
+jest.mock('../store/importexport/exportReconnectItf', () => ({
   exportReconnectItf: () => mockExport(),
   desktopItfDue: async () => true,
 }));
@@ -98,7 +98,7 @@ import {
   dismissItfReconnect,
   runItfReconnect,
   whenItfReconnectSettled,
-} from '../utils/itfReconnect';
+} from '../utils/itfReconnectRun';
 import { markNeedItfSync, needItfSync } from '../utils/needItfSync';
 
 const deferred = () => {

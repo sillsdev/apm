@@ -6,7 +6,7 @@ import {
   canCancelItf,
   isItfRunning,
   type ItfReconnectStatus as Status,
-} from '../../utils/itfReconnect';
+} from '../../utils/itfReconnectRun';
 
 interface IProps {
   status: Exclude<Status, 'idle'>;

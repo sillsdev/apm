@@ -2,7 +2,7 @@ import { OrbitNetworkErrorRetries } from '../../api-variable';
 import JSONAPISource from '@orbit/jsonapi';
 import logError, { Severity } from '../utils/logErrorService';
 import bugsnagClient from '../auth/bugsnagClient';
-import { isRemoteQueueHeld } from '../utils/itfQueue';
+import { isRemoteQueueHeld } from '../utils/remoteQueueHold';
 export const orbitReset = async (
   remote: JSONAPISource,
   setOrbitRetries: (retries: number) => void

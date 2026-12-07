@@ -7,10 +7,13 @@ import {
   markOfflineModeItf,
   needItfSync,
   needSnapshotItf,
-  shouldRunItfSync,
+  shouldStartItfReconnect,
 } from './needItfSync';
 import { LocalKey } from './localUserKey';
-import { isRemoteQueueHeld, releaseRemoteQueueOnReconnect } from './itfQueue';
+import {
+  isRemoteQueueHeld,
+  releaseRemoteQueueOnReconnect,
+} from './remoteQueueHold';
 
 const mockLogError = jest.fn();
 jest.mock('./logErrorService', () => ({
@@ -34,7 +37,7 @@ describe('needItfSync', () => {
 
   it('does not export ITF on a normal online Electron start', () => {
     expect(
-      shouldRunItfSync({
+      shouldStartItfReconnect({
         isElectron: true,
         offline: false,
         needItf: needItfSync(),
@@ -45,25 +48,37 @@ describe('needItfSync', () => {
   it('exports ITF only after an offline session when back online on Electron', () => {
     markNeedItfSync();
     expect(
-      shouldRunItfSync({ isElectron: true, offline: false, needItf: true })
+      shouldStartItfReconnect({
+        isElectron: true,
+        offline: false,
+        needItf: true,
+      })
     ).toBe(true);
     expect(
-      shouldRunItfSync({ isElectron: true, offline: true, needItf: true })
+      shouldStartItfReconnect({
+        isElectron: true,
+        offline: true,
+        needItf: true,
+      })
     ).toBe(false);
     expect(
-      shouldRunItfSync({ isElectron: false, offline: false, needItf: true })
+      shouldStartItfReconnect({
+        isElectron: false,
+        offline: false,
+        needItf: true,
+      })
     ).toBe(false);
   });
 
   // TT-7913: the web catch-up runner decides on the backlog itself.
   it('asks the web catch-up runner on every web reconnect, never in offline mode', () => {
     const web = { isElectron: false, needItf: false, webCatchUp: true };
-    expect(shouldRunItfSync({ ...web, offline: false })).toBe(true);
-    expect(shouldRunItfSync({ ...web, offline: true })).toBe(false);
+    expect(shouldStartItfReconnect({ ...web, offline: false })).toBe(true);
+    expect(shouldStartItfReconnect({ ...web, offline: true })).toBe(false);
     // Desktop still goes by its flag alone.
-    expect(shouldRunItfSync({ ...web, isElectron: true, offline: false })).toBe(
-      false
-    );
+    expect(
+      shouldStartItfReconnect({ ...web, isElectron: true, offline: false })
+    ).toBe(false);
   });
 
   it('clears the flag when there is nothing to send or after a confirmed upload', () => {
@@ -76,7 +91,11 @@ describe('needItfSync', () => {
     markNeedItfSync();
     expect(needItfSync()).toBe(true);
     expect(
-      shouldRunItfSync({ isElectron: true, offline: false, needItf: true })
+      shouldStartItfReconnect({
+        isElectron: true,
+        offline: false,
+        needItf: true,
+      })
     ).toBe(true);
   });
 });

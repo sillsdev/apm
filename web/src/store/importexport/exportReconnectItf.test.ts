@@ -29,7 +29,7 @@ jest.mock('./itfSyncExport', () => ({
   exportItfSync: (...args: unknown[]) => mockSnapshot(...args),
 }));
 const mockBuild = jest.fn();
-jest.mock('./queueItf', () => ({
+jest.mock('./buildQueueItf', () => ({
   buildQueueItf: (...args: unknown[]) => mockBuild(...args),
 }));
 
@@ -46,7 +46,7 @@ import {
   exportReconnectItf,
   localTakeCount,
   type ExportReconnectItfArgs,
-} from './reconnectItf';
+} from './exportReconnectItf';
 
 const remoteWith = (length: number) =>
   ({

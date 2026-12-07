@@ -27,7 +27,7 @@ jest.mock('../crud/orbitReset', () => ({
 }));
 
 const mockStartItfOnReconnect = jest.fn((_args: { offline: boolean }) => false);
-jest.mock('./itfReconnect', () => ({
+jest.mock('./itfReconnectRun', () => ({
   startItfOnReconnect: (args: { offline: boolean }) =>
     mockStartItfOnReconnect(args),
 }));
@@ -72,7 +72,10 @@ jest.mock('../context/useGlobal', () => ({
   useGetGlobal: () => (key: string) => globals[key],
 }));
 
-import { isRemoteQueueHeld, releaseRemoteQueueOnReconnect } from './itfQueue';
+import {
+  isRemoteQueueHeld,
+  releaseRemoteQueueOnReconnect,
+} from './remoteQueueHold';
 
 const mockedAxios = Axios as jest.Mocked<typeof Axios>;
 

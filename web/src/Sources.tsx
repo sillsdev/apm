@@ -31,7 +31,7 @@ import {
   needItfSync,
   needSnapshotItf,
   clearNeedItfSync,
-  shouldRunItfSync,
+  shouldStartItfReconnect,
   recoverBackupSyncFail,
 } from './utils';
 import { isUnauthorized } from './utils/httpError';
@@ -49,7 +49,7 @@ import {
 import {
   localTakeCount,
   queuedTaskCount,
-} from './store/importexport/reconnectItf';
+} from './store/importexport/exportReconnectItf';
 import {
   sendStartupItfs,
   startupItfSteps,
@@ -72,7 +72,7 @@ import {
   hasInterruptedQueueRewrite,
   ignoreRemovedFromQueue,
   recoverItfQueueRewrite,
-} from './utils/itfQueue';
+} from './utils/remoteQueueHold';
 type StategyError = (...args: unknown[]) => unknown;
 
 const addRemoteLinkStrategies = (coordinator: Coordinator) => {
@@ -229,7 +229,7 @@ const sourcesImpl = async (
   const offline = !tokenState.accessToken;
   /** A desktop online start after an offline session sends an ITF. */
   const startupItfMayRun = () =>
-    shouldRunItfSync({ isElectron, offline, needItf: needItfSync() });
+    shouldStartItfReconnect({ isElectron, offline, needItf: needItfSync() });
   // A fresh coordinator has no remote yet. Until this login installs one,
   // cancel only when logout has cleared the session. After that, also require
   // the remote sync strategies — the local `remote` object can still answer

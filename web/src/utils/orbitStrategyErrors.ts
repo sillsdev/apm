@@ -10,7 +10,10 @@ import { OrbitNetworkErrorRetries } from '../../api-variable';
 import { orbitErr, orbitRetry } from './infoMsg';
 import { handleUnauthorized } from './handleUnauthorized';
 import { isUnauthorized, isFetchNetworkError } from './httpError';
-import { getRemoteQueueHoldGeneration, isRemoteQueueHeld } from './itfQueue';
+import {
+  getRemoteQueueHoldGeneration,
+  isRemoteQueueHeld,
+} from './remoteQueueHold';
 
 export interface PullStratErrProps {
   tokenCtx: ITokenContext;

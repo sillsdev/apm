@@ -11,7 +11,7 @@ jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
 
 import type JSONAPISource from '@orbit/jsonapi';
 import { orbitReset } from './orbitReset';
-import { holdRemoteQueue } from '../utils/itfQueue';
+import { holdRemoteQueue } from '../utils/remoteQueueHold';
 
 const makeRemote = () =>
   ({

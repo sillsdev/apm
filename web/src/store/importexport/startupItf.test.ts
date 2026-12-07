@@ -18,7 +18,7 @@ jest.mock('../../auth/bugsnagClient', () => ({
 }));
 jest.mock('../../utils/infoMsg', () => ({ infoMsg: (e: Error) => e }));
 const mockBuild = jest.fn();
-jest.mock('./queueItf', () => ({
+jest.mock('./buildQueueItf', () => ({
   buildQueueItf: (...args: unknown[]) => mockBuild(...args),
 }));
 const mockSnapshot = jest.fn();
@@ -34,7 +34,7 @@ import type JSONAPISource from '@orbit/jsonapi';
 import type Memory from '@orbit/memory';
 import type { Task } from '@orbit/core';
 import { CATCH_UP_THRESHOLD } from '../../utils/catchUpThreshold';
-import { isRemoteQueueHeld } from '../../utils/itfQueue';
+import { isRemoteQueueHeld } from '../../utils/remoteQueueHold';
 import {
   cancelItfReconnect,
   dismissItfReconnect,
@@ -42,7 +42,7 @@ import {
   getItfReconnectStatus,
   subscribeItfReconnect,
   type ItfReconnectStatus,
-} from '../../utils/itfReconnect';
+} from '../../utils/itfReconnectRun';
 import {
   markNeedItfSync,
   markOfflineModeItf,
