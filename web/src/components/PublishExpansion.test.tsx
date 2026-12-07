@@ -16,6 +16,7 @@ let capturedCanRecord: (() => Promise<boolean>) | undefined;
 
 jest.mock('../control/MediaTitle', () => ({
   __esModule: true,
+  mediaTitleToolIds: (key: string) => [key],
   default: (props: {
     canRecord?: () => Promise<boolean>;
     disabled?: boolean;

@@ -11,6 +11,7 @@ const mockSaveBible = jest.fn();
 const mockWaitForToolSaves = jest.fn();
 const mockLogError = jest.fn();
 const mockShowMessage = jest.fn();
+let mockWaitToolIds: string[] | undefined;
 const mockBible = { type: 'bible', attributes: { bibleId: 'ENGNEW' } };
 let mockIsComplete = true;
 let expansionProps: {
@@ -38,7 +39,10 @@ jest.mock('../../context/useGlobal', () => ({
   useGlobal: () => ['reporter', jest.fn()],
 }));
 jest.mock('../../context/useWaitForToolSaves', () => ({
-  useWaitForToolSaves: () => mockWaitForToolSaves,
+  useWaitForToolSaves: (toolIds?: string[]) => {
+    mockWaitToolIds = toolIds;
+    return mockWaitForToolSaves;
+  },
 }));
 jest.mock('../../utils/logErrorService', () => ({
   Severity: { error: 'error' },
@@ -66,7 +70,11 @@ jest.mock('../PublishExpansion', () => {
     return null;
   };
   MockPublishExpansion.displayName = 'MockPublishExpansion';
-  return { __esModule: true, default: MockPublishExpansion };
+  return {
+    __esModule: true,
+    default: MockPublishExpansion,
+    publishToolIds: ['iso-tool', 'name-tool'],
+  };
 });
 
 import BibleSetupDialog from './BibleSetupDialog';
@@ -88,6 +96,11 @@ describe('BibleSetupDialog (TT-7924)', () => {
     render(<BibleSetupDialog team={team} onClose={jest.fn()} />);
     expect(screen.getByText('A Bible is required')).toBeInTheDocument();
     expect(expansionProps.expanded).toBe(true);
+  });
+
+  it('waits only for its own recordings, not the page behind it', () => {
+    render(<BibleSetupDialog team={team} onClose={jest.fn()} />);
+    expect(mockWaitToolIds).toEqual(['iso-tool', 'name-tool']);
   });
 
   it('cannot save until the Bible id and name are set', () => {

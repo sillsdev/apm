@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react';
 
-let mockOrgBible: { attributes: { bibleName?: string } } | undefined;
+let mockOrgBible:
+  { attributes: { bibleId?: string; bibleName?: string } } | undefined;
 let mockCanUserPublish: boolean | undefined;
 const mockTeams = [{ id: 'team-1' }];
 
@@ -41,8 +42,13 @@ describe('useBibleSetup', () => {
     expect(setup(true, true).hasBible).toBe(false);
   });
 
-  it('has a Bible once the team Bible has a name', () => {
+  it('has no Bible without a Bible Id', () => {
     mockOrgBible = { attributes: { bibleName: 'Bible' } };
+    expect(setup(true, true).hasBible).toBe(false);
+  });
+
+  it('has a Bible once the team Bible has an id and a name', () => {
+    mockOrgBible = { attributes: { bibleId: 'ENGESV', bibleName: 'Bible' } };
     expect(setup(true, true)).toEqual({
       hasBible: true,
       needsBible: false,

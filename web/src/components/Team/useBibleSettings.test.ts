@@ -10,7 +10,7 @@ jest.mock('../../crud', () => ({
   pubDataCopyright: 'copyright',
   pubDataLangProps: 'langProps',
   pubDataNoteLabel: 'noteLabel',
-  related: () => '',
+  related: (_rec: unknown, key: string) => key + '-of-team-1',
   useBible: () => ({
     getBible: (id: string) =>
       mockOrgBible?.attributes.bibleId === id ? mockOrgBible : undefined,
@@ -134,5 +134,23 @@ describe('useBibleSettings', () => {
     });
     rerender({ open: false });
     expect(result.current.isComplete).toBe(false);
+  });
+
+  it("does not carry the last team's recordings to a team with no Bible", () => {
+    mockOrgBible = {
+      id: 'b1',
+      type: 'bible',
+      attributes: { bibleId: 'ENGESV', bibleName: 'English' },
+    } as BibleD;
+    const { result, rerender } = renderSettings();
+    expect(result.current.getSaveValues('team-1').bibleMediafile).toBe(
+      'bibleMediafile-of-team-1'
+    );
+    rerender({ open: false });
+    mockOrgBible = undefined;
+    rerender({ open: true });
+    const values = result.current.getSaveValues('team-1');
+    expect(values.bibleMediafile).toBe('');
+    expect(values.isoMediafile).toBe('');
   });
 });

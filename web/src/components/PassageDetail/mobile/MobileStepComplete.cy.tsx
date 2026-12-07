@@ -116,6 +116,7 @@ const mockUnsavedState = {
   saveRequested: () => false as const,
   clearRequested: () => false as const,
   isChanged: () => false as const,
+  saveError: () => '',
   toolsChanged: {},
 };
 
