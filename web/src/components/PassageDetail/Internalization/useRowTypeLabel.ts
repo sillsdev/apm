@@ -15,19 +15,18 @@ export const useRowTypeLabel = () => {
     shallowEqual
   );
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
-  return (row: Pick<IRow, 'artifactTypeSlug' | 'isGeneralResource'>): string =>
+  return (
+    row: Pick<IRow, 'artifactTypeSlug' | 'isGeneralResource'>
+  ): string => {
     // a chunk (derived copy) of a general resource has the plain `resource` type
     // but we want to display "General"; editing the row edits the whole general resource.
-    row.isGeneralResource
-      ? t.general
-      : // Display "AI" for AI generated resources
-        row.artifactTypeSlug === ArtifactTypeSlug.AIResource
-        ? ts.ai
-        : localizedArtifactType(
-            // we changed the label for shared resources to "linked"; reuse the string for "linked"
-            // that is already used and translated elsewhere.
-            row.artifactTypeSlug === ArtifactTypeSlug.SharedResource
-              ? 'linked'
-              : row.artifactTypeSlug
-          );
+    if (row.isGeneralResource) return t.general;
+    // Display "AI" for AI generated resources
+    if (row.artifactTypeSlug === ArtifactTypeSlug.AIResource) return ts.ai;
+    // we changed the label for shared resources to "linked"; reuse the string for "linked"
+    // that is already used and translated elsewhere.
+    if (row.artifactTypeSlug === ArtifactTypeSlug.SharedResource)
+      return localizedArtifactType('linked');
+    return localizedArtifactType(row.artifactTypeSlug);
+  };
 };

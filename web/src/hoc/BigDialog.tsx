@@ -33,6 +33,8 @@ export interface StyledDialogProps extends DialogProps {
   mobilePaperWidth?: string;
 }
 
+// TODO cleanup: better behavior when the title is too long
+
 // so we don't run off the screen if the min width is wider than the screen:
 const viewportCappedMinWidth = (width: string) =>
   `min(${width}, calc(100vw - 64px))`;

@@ -7,6 +7,13 @@ jest.mock('../../../MinimalAudioPlayer', () => ({
   __esModule: true,
   default: jest.fn(() => null),
 }));
+jest.mock('react-redux', () => ({
+  shallowEqual: (a: unknown, b: unknown) => a === b,
+  useSelector: () => ({ view: 'View' }),
+}));
+jest.mock('../../../../selector', () => ({
+  mediaActionsSelector: jest.fn(),
+}));
 jest.mock('./ResourceCardEditActions', () => ({
   ResourceCardEditActions: () => null,
 }));

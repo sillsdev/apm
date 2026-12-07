@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import { Box, Checkbox, IconButton, SxProps, Typography } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
+import { shallowEqual, useSelector } from 'react-redux';
 import { IRow } from '../../../../context/PassageDetailContext';
-import { SectionResourceD } from '../../../../model';
+import { IMediaActionsStrings, SectionResourceD } from '../../../../model';
+import { mediaActionsSelector } from '../../../../selector';
 import MinimalAudioPlayer from '../../../MinimalAudioPlayer';
 import { WrapTitle } from '../../../../control/WrapTitle';
 import { resourceClip } from '../resourceClip';
@@ -37,15 +39,15 @@ export function ResourceCard({
   badge,
   sx = [],
 }: IProps) {
+  const tm: IMediaActionsStrings = useSelector(
+    mediaActionsSelector,
+    shallowEqual
+  );
   // Currently, cards are either audio resources or visual resources. If we want cards to be able to have both
   // in the future, we just need a reliable way to detect the presence or absence of a visual resource to be viewed
   // (can an audio have a transcription? would we want to include or exclude that?)
   // so we know whether to show the eye icon
   const isAudio = /^audio/.test(mediaContentType(row.mediafile));
-  // TODO cleanup: hard-coded English defaults, shown when a resource has no
-  // category; localize them or show nothing.
-  const shownSubtitle =
-    subtitle ?? (isAudio ? 'Scripture' : 'Translation Resource');
   const segments = row.mediafile?.attributes?.segments;
   const clip = useMemo(
     () => resourceClip(row.mediafile),
@@ -105,7 +107,7 @@ export function ResourceCard({
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Typography variant="h6" sx={{ lineHeight: 1.25 }}>
-            {shownSubtitle}
+            {subtitle}
           </Typography>
           {badge && (
             <Typography
@@ -129,9 +131,12 @@ export function ResourceCard({
           {!isAudio && onView && (
             <IconButton
               size="small"
+              // Parent decides what "view" means by content type:
+              // - links open externally
+              // - markdown opens the text dialog
+              // - pdf/images/other files open the media/file viewer
               onClick={() => onView(row.id)}
-              // TODO cleanup: hard-coded English; localize?
-              aria-label={`View ${row.artifactName}`}
+              aria-label={`${tm.view} ${row.artifactName}`}
               sx={{ px: 1.5 }}
             >
               <VisibilityIcon fontSize="medium" />

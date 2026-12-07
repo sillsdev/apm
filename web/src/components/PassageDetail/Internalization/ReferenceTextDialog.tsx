@@ -47,6 +47,7 @@ export function ReferenceTextDialog({
   referenceText,
   text,
   passage,
+  // TODO cleanup: remove this parameter after we refactor BigDialog
   mobile,
   notice,
   onClose,
@@ -69,6 +70,7 @@ export function ReferenceTextDialog({
       title={`${labels.bible} — ${passageRef(passage) ?? ''}`}
       isOpen
       onOpen={onClose}
+      dialogContentSx={{ mt: 3 }}
       {...(mobile
         ? {
             bp: BigDialogBp.mobile,

@@ -30,7 +30,12 @@ interface IProps {
  * one. Nothing is downloaded until the first play, and only one player (across
  * the app, via audioManager) plays at a time.
  */
-export function MinimalAudioPlayer({ srcMediaId, clip, onFinish, sx }: IProps) {
+export function MinimalAudioPlayer({
+  srcMediaId,
+  clip,
+  onFinish,
+  sx = [],
+}: IProps) {
   const player = useLazyAudio({
     mediaId: srcMediaId,
     clip,
@@ -48,10 +53,7 @@ export function MinimalAudioPlayer({ srcMediaId, clip, onFinish, sx }: IProps) {
   return (
     <Stack
       direction="row"
-      sx={[
-        { alignItems: 'center', width: '100%', gap: 1.5 },
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
+      sx={[{ alignItems: 'center', width: '100%', gap: 1.5 }, ...[sx].flat()]}
     >
       <LightTooltip title={playing ? tm.pause : tm.play}>
         <IconButton

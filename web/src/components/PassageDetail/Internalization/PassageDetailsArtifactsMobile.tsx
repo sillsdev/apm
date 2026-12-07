@@ -481,13 +481,14 @@ export function PassageDetailArtifactsMobile() {
     r?.isResource &&
     (allResources || r.passageId === '' || r.passageId === passage.id);
 
-  const [selectedRows, setSelectedRows] = useState<IRow[]>(
+  // Held while a sync is busy so the cards don't change mid-sync.
+  const [shownRows, setShownRows] = useState<IRow[]>(
     rowData.filter(listFilter)
   );
 
   useEffect(() => {
     if (!busy && !remoteBusy) {
-      setSelectedRows(rowData.filter(listFilter));
+      setShownRows(rowData.filter(listFilter));
     }
     // listFilter is a new function every render; its inputs (allResources,
     // passage.id) are listed instead.
@@ -497,7 +498,7 @@ export function PassageDetailArtifactsMobile() {
   // Remount the list (resetting the drag state) only when its order or members
   // change. Other row updates, like marking one complete, must not remount the
   // cards, or a card's audio player would stop mid-play.
-  const listKey = selectedRows.map((r) => r.id).join('|');
+  const listKey = shownRows.map((r) => r.id).join('|');
 
   const onSortEnd = ({
     oldIndex,
@@ -651,7 +652,7 @@ export function PassageDetailArtifactsMobile() {
           itemPaddingX={0}
           isDragDisabled={!modifiable}
         >
-          {selectedRows.map((value) => (
+          {shownRows.map((value) => (
             <Box key={`item-${value.id}`} sx={{ width: '100%' }}>
               <ResourceCard
                 row={value}
@@ -681,8 +682,7 @@ export function PassageDetailArtifactsMobile() {
         />
       )}
       <BigDialog
-        // TODO cleanup: hard-coded English; localize. Maybe when we switch over this dialog to its new design.
-        title={`Research - ${passageRef(passage) || ''}`.trim()}
+        title={`${t.research} - ${passageRef(passage) || ''}`.trim()}
         titleVariant="h6"
         description={
           <Typography sx={{ color: 'text.secondary' }}>
