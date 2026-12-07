@@ -203,7 +203,9 @@ const mediafileLinks = (memory: Memory) =>
 /**
  * Links to a local-only take never enter the remote queue (splitLocalOnlyOps
  * keeps them on this device), so they are read from memory: every hasOne link
- * to an included take, on a row the server can find.
+ * to an included take. A row the server can't find was made on this device
+ * and its whole create waited for the take (e.g. a prompt's section
+ * resource), so it goes as a new row.
  */
 function addLinksToTakes(
   memory: Memory,
@@ -220,14 +222,13 @@ function addLinksToTakes(
     const existing = changes.get(keyOf(rec));
     if (existing?.archived) return;
     const id = serverId(rec);
-    if (!existing && !id) return; // a row the server can't find
     const c: QueueChange = existing ?? {
       record: { type: rec.type, id: rec.id },
       serverId: id,
-      isNew: false,
+      isNew: !id,
       archived: false,
-      attributes: {},
-      relationships: {},
+      attributes: id ? {} : { ...(rec.attributes ?? {}) },
+      relationships: id ? {} : hasOneLinks(memory, rec),
     };
     c.relationships[rel] = take;
     changes.set(keyOf(rec), c);

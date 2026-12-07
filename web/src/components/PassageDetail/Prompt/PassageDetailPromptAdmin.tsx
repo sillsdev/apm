@@ -40,8 +40,6 @@ const toolId = 'PromptTool';
 
 export default function PassageDetailPromptAdmin() {
   const [memory] = useGlobal('memory');
-  const [offline] = useGlobal('offline');
-  const [offlineOnly] = useGlobal('offlineOnly');
   const { getOrganizedBy } = useOrganizedBy();
   const [organizedBy] = useState(getOrganizedBy(true));
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
@@ -89,7 +87,6 @@ export default function PassageDetailPromptAdmin() {
   const canEdit =
     !isLinkedNote(passage, sharedResource) &&
     (canAlwaysDoStep() || canDoSectionStep(currentstep, section));
-  const promptAddBlocked = offline || offlineOnly;
   const { isMobile } = useMobile();
 
   useEffect(() => {
@@ -102,17 +99,8 @@ export default function PassageDetailPromptAdmin() {
   }, [canSave]);
 
   useEffect(() => {
-    if (clearRequested(toolId)) {
-      const sr = sectionResourceRef.current;
-      if (sr) {
-        void DeleteSectionResource(sr).then(() => {
-          forceRefresh();
-          clearCompleted(toolId);
-        });
-      } else {
-        clearCompleted(toolId);
-      }
-    }
+    // Discarding drops only the unsaved take; the saved prompt stays.
+    if (clearRequested(toolId)) clearCompleted(toolId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toolsChanged]);
 
@@ -230,7 +218,7 @@ export default function PassageDetailPromptAdmin() {
           onReady={onReady}
           onRecording={handleRecording}
           defaultFilename={defaultFilename}
-          allowRecord={canEdit && !promptAddBlocked}
+          allowRecord={canEdit}
           allowZoom={true}
           allowWave={true}
           preload={preload}
@@ -238,7 +226,7 @@ export default function PassageDetailPromptAdmin() {
           setCanSave={setCanSave}
           setStatusText={setStatusText}
           handleSave={handleSave}
-          isSaveDisabled={!canEdit || promptAddBlocked}
+          isSaveDisabled={!canEdit}
           height={280}
           forceMobileView={true}
           dockRecordButton={isMobile}
@@ -248,17 +236,7 @@ export default function PassageDetailPromptAdmin() {
           metaData={hasPrompt ? undefined : <span>{statusText}</span>}
         />
       </Box>
-      {canEdit && promptAddBlocked && (
-        <Typography
-          variant="body1"
-          align="center"
-          color="text.secondary"
-          sx={{ mt: 2, px: 1, width: '100%', alignSelf: 'stretch' }}
-        >
-          {promptStrings.offlineCannotAdd.replace('{0}', organizedBy)}
-        </Typography>
-      )}
-      {canEdit && !promptAddBlocked && (
+      {canEdit && (
         <Typography
           variant="body1"
           align="center"

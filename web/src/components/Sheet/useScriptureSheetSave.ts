@@ -19,6 +19,7 @@ import {
 import { getByIndex } from './sheetRowIndex';
 import { resolveTitleMediaRowIndex } from './resolveTitleMediaRowIndex';
 import { findRecords } from '../../crud/tryFindRecord';
+import { sheetSaveMode } from './sheetSaveMode';
 
 export interface ScriptureSheetSaveDeps {
   sheetRef: MutableRefObject<ISheet[]>;
@@ -217,7 +218,7 @@ export function useScriptureSheetSave(deps: ScriptureSheetSaveDeps) {
   // Save locally or online in batches
   useEffect(() => {
     let prevSave = '';
-    const handleSave = async () => {
+    const handleSave = async (online: boolean) => {
       const numChanges = shtNumChanges(sheetRef.current, prevSave);
       if (firstMovement !== projFirstMovement)
         setProjectDefault(projDefFirstMovement, firstMovement);
@@ -231,7 +232,7 @@ export function useScriptureSheetSave(deps: ScriptureSheetSaveDeps) {
         // can exist on the sheet before the sections prop catches up (TT-7660).
         const freshSections = findRecords(memory, 'section');
         const freshPassages = findRecords(memory, 'passage');
-        if (!offlineOnly && numChanges > 10) {
+        if (sheetSaveMode({ online, offlineOnly, numChanges }) === 'online') {
           return await onlineSave(sheet, prevSave);
         }
         await localSave(sheet, freshSections, freshPassages, prevSave);
@@ -274,7 +275,7 @@ export function useScriptureSheetSave(deps: ScriptureSheetSaveDeps) {
         doneSavingSuccess();
       }
     };
-    const save = () => {
+    const save = (online: boolean) => {
       if (savingRef.current || updateRef.current) {
         waitForIt(
           'finish save or update',
@@ -282,7 +283,7 @@ export function useScriptureSheetSave(deps: ScriptureSheetSaveDeps) {
           () => false,
           50
         )
-          .then(() => save())
+          .then(() => save(online))
           .catch(() => {
             doneSavingFailure(ts.TooBusy);
           });
@@ -292,7 +293,7 @@ export function useScriptureSheetSave(deps: ScriptureSheetSaveDeps) {
       setUpdate(true);
       prevSave = lastSaved || '';
       showMessage(t.saving);
-      handleSave()
+      handleSave(online)
         .then(finishAfterSave)
         .catch(() => doneSavingFailure(ts.NoSaveWoMedia));
     };
@@ -312,19 +313,10 @@ export function useScriptureSheetSave(deps: ScriptureSheetSaveDeps) {
           10000
         ).finally(() => {
           if (offlineOnly) {
-            save();
+            save(false);
           } else {
-            checkOnline((online) => {
-              if (!online) {
-                saveCompleted(toolId, ts.NoSaveOffline);
-                showMessage(ts.NoSaveOffline);
-                setSaving(false);
-                setUpdate(false);
-                sheetSavePipelineRef.current = false;
-              } else {
-                save();
-              }
-            });
+            // Offline, the save goes to the local copy (sheetSaveMode).
+            checkOnline((online) => save(online));
           }
         });
       }, 100);

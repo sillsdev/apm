@@ -43,7 +43,6 @@ export interface ScriptureSheetEditDeps {
   savingMessage: string;
   saveFirstMessage: string;
   nonNumberMessage: string;
-  noSaveOfflineMessage: string;
   isChanged: (toolId: string) => boolean;
   toolId: string;
   flat: boolean;
@@ -66,8 +65,6 @@ export interface ScriptureSheetEditDeps {
   ) => Promise<unknown>;
   plan: string;
   sections: SectionD[];
-  offline: boolean;
-  offlineOnly: boolean;
   paste: (rows: string[][]) => { valid: boolean; addedWorkflow: ISheet[] };
   colNames: string[];
   secNumCol: number;
@@ -90,7 +87,6 @@ export function useScriptureSheetEdits(deps: ScriptureSheetEditDeps) {
     savingMessage,
     saveFirstMessage,
     nonNumberMessage,
-    noSaveOfflineMessage,
     isChanged,
     toolId,
     flat,
@@ -103,8 +99,6 @@ export function useScriptureSheetEdits(deps: ScriptureSheetEditDeps) {
     detachPassage,
     plan,
     sections,
-    offline,
-    offlineOnly,
     paste,
     colNames,
     secNumCol,
@@ -383,10 +377,6 @@ export function useScriptureSheetEdits(deps: ScriptureSheetEditDeps) {
   const handleTablePaste = (rows: string[][]) => {
     if (savingRef.current || updateRef.current) {
       showMessage(savingMessage);
-      return Array<Array<string>>();
-    }
-    if (offline && !offlineOnly) {
-      showMessage(noSaveOfflineMessage);
       return Array<Array<string>>();
     }
     setUpdate(true);

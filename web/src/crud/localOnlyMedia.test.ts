@@ -9,6 +9,7 @@ import {
   heldOpsToReplay,
   isLocalOnlyMediafile,
   resolveMediafileIdForServer,
+  resolvePendingRecordForServer,
   splitLocalOnlyOps,
 } from './localOnlyMedia';
 
@@ -154,6 +155,47 @@ describe('splitLocalOnlyOps', () => {
     expect(split.toSend).toBeUndefined();
     expect(split.held).toEqual([{ take: 'k1', op: link }]);
   });
+
+  it('holds back the whole create of a record that links to a local-only take', () => {
+    // e.g. a prompt recorded offline: its section resource is only
+    // complete with the take, so none of it goes until the take does.
+    const { memory } = setup([media('k1', 'local-media:k1')]);
+    const sr = { type: 'sectionresource', id: 's1' };
+    const add = {
+      op: 'addRecord',
+      record: { ...sr, attributes: { sequenceNum: 0 } },
+    } as RecordOperation;
+    const toSection = {
+      op: 'replaceRelatedRecord',
+      record: sr,
+      relationship: 'section',
+      relatedRecord: { type: 'section', id: 'sec1' },
+    } as RecordOperation;
+    const toTake = {
+      op: 'replaceRelatedRecord',
+      record: sr,
+      relationship: 'mediafile',
+      relatedRecord: { type: 'mediafile', id: 'k1' },
+    } as RecordOperation;
+    const other = {
+      op: 'replaceAttribute',
+      record: { type: 'passage', id: 'p1' },
+      attribute: 'state',
+      value: 'done',
+    } as RecordOperation;
+
+    const split = splitLocalOnlyOps(
+      memory,
+      tx([add, toSection, toTake, other])
+    );
+
+    expect(split.toSend?.operations).toEqual([other]);
+    expect(split.held).toEqual([
+      { take: 'k1', op: add },
+      { take: 'k1', op: toSection },
+      { take: 'k1', op: toTake },
+    ]);
+  });
 });
 
 describe('resolveMediafileIdForServer', () => {
@@ -228,5 +270,91 @@ describe('heldOpsToReplay', () => {
       { take: 'k1', op: edit('k1') },
     ];
     expect(heldOpsToReplay(memory, held, 'g1')).toEqual([edit('g1')]);
+  });
+
+  describe('a create that waited for the take', () => {
+    const add = { op: 'addRecord', record: secRes } as RecordOperation;
+    const held = [
+      { take: 'k1', op: add },
+      { take: 'k1', op: link('k1') },
+    ];
+
+    it('is replayed when the server does not have the record yet', () => {
+      const { memory } = setup([media('g1', 'https://s3/x.ogg', 'k1'), secRes]);
+      expect(heldOpsToReplay(memory, held, 'g1')).toEqual([add, link('g1')]);
+    });
+
+    it('is not sent again once the record has a server id', () => {
+      const { memory, keyMap } = setup([
+        media('g1', 'https://s3/x.ogg', 'k1'),
+        secRes,
+      ]);
+      keyMap.pushRecord({ ...secRes, keys: { remoteId: '55' } });
+      expect(heldOpsToReplay(memory, held, 'g1')).toEqual([link('g1')]);
+    });
+
+    it('is not sent again when a pulled row carries its offline id', () => {
+      // The ITF imported it; the pulled copy may not be adopted yet.
+      const { memory } = setup([
+        media('g1', 'https://s3/x.ogg', 'k1'),
+        secRes,
+        {
+          type: 'sectionresource',
+          id: 'pulled',
+          attributes: { offlineId: 's1' },
+        },
+      ]);
+      expect(heldOpsToReplay(memory, held, 'g1')).toEqual([link('g1')]);
+    });
+  });
+});
+
+describe('resolvePendingRecordForServer', () => {
+  const passage = (id: string): InitializedRecord => ({
+    type: 'passage',
+    id,
+    attributes: {},
+  });
+
+  it('names a passage added offline by its server id once it is on the server', () => {
+    const { memory, keyMap } = setup([passage('p-local')]);
+    keyMap.pushRecord({
+      type: 'passage',
+      id: 'p-local',
+      keys: { remoteId: '42' },
+    });
+
+    expect(
+      resolvePendingRecordForServer(memory, {
+        passageId: 'p-local',
+        planId: '7',
+      })
+    ).toEqual({ passageId: '42', planId: '7' });
+  });
+
+  it('waits while the passage added offline is not on the server yet', () => {
+    const { memory } = setup([passage('p-local')]);
+
+    expect(
+      resolvePendingRecordForServer(memory, {
+        passageId: 'p-local',
+        planId: '7',
+      })
+    ).toBeUndefined();
+  });
+
+  it('names the source take by its server id, and waits while it is local-only', () => {
+    const { memory, keyMap } = setup([
+      media('k1', 'local-media:k1'),
+      media('k2', 'local-media:k2'),
+    ]);
+    keyMap.pushRecord({ type: 'mediafile', id: 'k2', keys: { remoteId: '9' } });
+
+    expect(
+      resolvePendingRecordForServer(memory, { sourceMediaId: 'k1' })
+    ).toBeUndefined();
+    expect(
+      resolvePendingRecordForServer(memory, { sourceMediaId: 'k2' })
+    ).toEqual({ sourceMediaId: '9' });
   });
 });

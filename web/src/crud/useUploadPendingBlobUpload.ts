@@ -10,7 +10,7 @@ import * as actions from '../store';
 import { completePendingUploadRetry } from '../store/upload/completePendingUploadRetry';
 import type { UploadTerminalFailureInfo } from '../store/upload/actions';
 import type { UploadPendingEntry } from '../store/upload/uploadPendingBlobs';
-import { resolveMediafileIdForServer } from './localOnlyMedia';
+import { resolvePendingRecordForServer } from './localOnlyMedia';
 
 export interface UploadPendingBlobOptions {
   onTerminalFailure?: (info: UploadTerminalFailureInfo) => void;
@@ -41,21 +41,16 @@ export function useUploadPendingBlobUpload(): (
         const backup = coordinator?.getSource('backup') as
           IndexedDBSource | undefined;
         const reporter = getGlobal('errorReporter');
-        // A take recorded offline against another offline take (e.g. LWC
-        // translation of a Careful Speech take) names it by local id. The
-        // drain runs oldest first, so that take is normally on the server by
-        // now; if not, wait for a later pass.
-        const record = { ...entry.request.record };
-        if (memory && record.sourceMediaId) {
-          const sourceMediaId = resolveMediafileIdForServer(
-            memory,
-            String(record.sourceMediaId)
-          );
-          if (sourceMediaId === undefined) {
-            resolve(false);
-            return;
-          }
-          record.sourceMediaId = sourceMediaId;
+        // A take recorded offline can name records made offline too: its
+        // passage, or the take it was recorded against. The drain runs oldest
+        // first and the remote queue sends new passages, so they are normally
+        // on the server by now; if not, wait for a later pass.
+        const record = memory
+          ? resolvePendingRecordForServer(memory, entry.request.record)
+          : { ...entry.request.record };
+        if (!record) {
+          resolve(false);
+          return;
         }
         dispatch(
           actions.nextUpload({
