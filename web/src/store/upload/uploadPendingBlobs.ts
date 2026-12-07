@@ -6,6 +6,7 @@
  * `pendingMediaUploads.ts` (localStorage rows pointing at media-folder files).
  */
 
+import type { RecordOperation } from '@orbit/records';
 import bugsnagClient from '../../auth/bugsnagClient';
 import { UploadType } from '../../components/UploadType';
 import {
@@ -60,6 +61,11 @@ export interface UploadPendingRequest {
    * drain PUTs to it; deleted if the user discards the take.
    */
   keptMediafileId?: string;
+  /**
+   * Changes made to this take, or links made to it, while it was local-only
+   * (splitLocalOnlyOps). Replayed once the take is on the server.
+   */
+  held?: RecordOperation[];
 }
 
 export interface UploadPendingEntry {

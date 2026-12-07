@@ -56,8 +56,18 @@ export interface LocalOnlySplit {
   toSend: RecordTransform | undefined;
   /** Local-only mediafiles this transform removes (their blobs must go too). */
   removedLocalOnly: string[];
-  /** Kept-out ops on other records that pointed at a local-only mediafile. */
-  droppedLinks: RecordOperation[];
+  /**
+   * Kept-out changes to a take that was already local-only, and links from
+   * other records to one: each is replayed once the take has a server row,
+   * so offline edits are not lost.
+   */
+  held: HeldOp[];
+}
+
+/** A change kept on this device until `take` (its blob key) is on the server. */
+export interface HeldOp {
+  take: string;
+  op: RecordOperation;
 }
 
 /**
@@ -92,29 +102,73 @@ export const splitLocalOnlyOps = (
 
   const kept: RecordOperation[] = [];
   const removedLocalOnly: string[] = [];
-  const droppedLinks: RecordOperation[] = [];
+  const held: HeldOp[] = [];
+  // Ops on a take this transform creates are part of that creation, which
+  // the drain's POST sends.
+  const added = new Set(
+    ops
+      .filter((op) => op.op === 'addRecord')
+      .map((op) => (op as { record: RecordIdentity }).record.id)
+  );
   for (const op of ops) {
     const rec = (op as { record?: RecordIdentity }).record;
     if (isLocal(rec)) {
       if (op.op === 'removeRecord' && rec) removedLocalOnly.push(rec.id);
+      else if (rec && !added.has(rec.id)) held.push({ take: rec.id, op });
       continue;
     }
-    if (relatedIdentities(op).some(isLocal)) {
-      // The server can't resolve a local id. Prototype limit: such links
-      // (e.g. a section resource pointing at an offline take) stay local.
-      droppedLinks.push(op);
+    const take = relatedIdentities(op).find(isLocal);
+    if (take) {
+      // The server can't resolve a local id yet (e.g. a section resource
+      // pointing at an offline take).
+      held.push({ take: take.id, op });
       continue;
     }
     kept.push(op);
   }
   if (kept.length === ops.length) {
-    return { toSend: transform, removedLocalOnly, droppedLinks };
+    return { toSend: transform, removedLocalOnly, held };
   }
   return {
     toSend: kept.length > 0 ? { ...transform, operations: kept } : undefined,
     removedLocalOnly,
-    droppedLinks,
+    held,
   };
+};
+
+/**
+ * The held changes of one take, ready to replay once it is on the server:
+ * every reference to the take names `serverRecordId` instead, the record in
+ * memory that now stands for the server row. Replayed through memory.update,
+ * they reach the server through the remote queue. Changes to records
+ * removed since are left out.
+ */
+export const heldOpsToReplay = (
+  memory: Lookup,
+  held: HeldOp[],
+  serverRecordId: string
+): RecordOperation[] => {
+  const swap = (take: string) => (r: RecordIdentity) =>
+    r.type === 'mediafile' && r.id === take
+      ? { type: 'mediafile', id: serverRecordId }
+      : r;
+  const exists = (r: RecordIdentity) => Boolean(memory.cache?.getRecordSync(r));
+  return held.flatMap(({ take, op }) => {
+    const o = op as {
+      record?: RecordIdentity;
+      relatedRecord?: RecordIdentity | null;
+      relatedRecords?: RecordIdentity[];
+    };
+    const to = swap(take);
+    // A change to a record removed since would fail the whole replay.
+    if (o.record && !exists(to(o.record))) return [];
+    return {
+      ...op,
+      ...(o.record ? { record: { ...o.record, ...to(o.record) } } : {}),
+      ...(o.relatedRecord ? { relatedRecord: to(o.relatedRecord) } : {}),
+      ...(o.relatedRecords ? { relatedRecords: o.relatedRecords.map(to) } : {}),
+    } as RecordOperation;
+  });
 };
 
 /**

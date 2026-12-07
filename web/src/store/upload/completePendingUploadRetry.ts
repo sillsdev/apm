@@ -2,12 +2,17 @@ import Memory from '@orbit/memory';
 import JSONAPISource from '@orbit/jsonapi';
 import { IndexedDBSource } from '@orbit/indexeddb';
 import { RecordKeyMap, RecordTransformBuilder } from '@orbit/records';
-import { localCopyRemoval } from '../../crud/offlineIdCopy';
+import { heldOpsToReplay } from '../../crud/localOnlyMedia';
+import { localCopyRemoval, offlineIdOf } from '../../crud/offlineIdCopy';
 import { pullTableList } from '../../crud/pullTableList';
 import { findRecord } from '../../crud/tryFindRecord';
 import { remoteIdGuid } from '../../crud/remoteId';
 import type { PendingUploadRestore } from './pendingMediaUploads';
 import { restoreAfterPendingUpload } from './restoreAfterPendingUpload';
+import {
+  clearUploadPendingHeldOps,
+  uploadPendingHeldOps,
+} from './uploadPendingHeldOps';
 
 export interface CompletePendingUploadRetryArgs {
   stringId: string;
@@ -46,6 +51,7 @@ export async function completePendingUploadRetry({
       ? remoteIdGuid('mediafile', stringId, memory.keyMap as RecordKeyMap)
       : undefined) ?? stringId;
 
+  await replayHeldOps(memory, localId);
   await removeLocalCopy(memory, backup, localId);
 
   if (!restore) return;
@@ -81,4 +87,23 @@ async function removeLocalCopy(
   // would discard its Upload Pending blob (see splitLocalOnlyOps).
   await backup.sync(() => [op]);
   await memory.sync(() => [op]);
+}
+
+/**
+ * Sends what was changed on this device while the take was local-only (its
+ * edits, and links to it from other records) onto the server row, before the
+ * local copy is removed. memory.update sends it through the remote queue.
+ */
+async function replayHeldOps(memory: Memory, pulledId: string): Promise<void> {
+  const key = offlineIdOf(findRecord(memory, 'mediafile', pulledId));
+  if (!key) return;
+  const held = await uploadPendingHeldOps(key);
+  if (held.length === 0) return;
+  const ops = heldOpsToReplay(
+    memory,
+    held.map((op) => ({ take: key, op })),
+    pulledId
+  );
+  if (ops.length > 0) await memory.update(() => ops);
+  await clearUploadPendingHeldOps(key, held.length);
 }
