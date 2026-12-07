@@ -28,6 +28,7 @@ import * as actions from '../store';
 import { ReplaceRelatedRecord } from '../model/baseModel';
 import { pullRemoteToMemory } from '../crud/syncToMemory';
 import { adoptServerCopy, offlineIdOf } from '../crud/offlineIdCopy';
+import { replayUploadPendingHeldOps } from '../store/upload/uploadPendingHeldOps';
 import {
   offlineProjectIdsForDeleted,
   offlineProjectsFor,
@@ -163,6 +164,11 @@ export const processDataChanges = async (pdc: {
       await memory.sync(() => operations);
       // The server id now names the local record.
       memory.keyMap?.pushRecord(local);
+      // A take sent by the drain: edits made to it while it was local-only
+      // were overwritten by the server's attributes, and links to it never
+      // reached the server.
+      if (local.type === 'mediafile')
+        await replayUploadPendingHeldOps(memory, local.id, local.id);
     }
   };
   const processTableChanges = async (
