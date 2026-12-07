@@ -2,7 +2,7 @@
  * TT-7656: Note Details category picker must show cached categories immediately
  * even when the Orbit remote request queue is busy (mid-work-session).
  */
-import React from 'react';
+import React, { type ComponentProps } from 'react';
 import { Provider } from 'react-redux';
 import { legacy_createStore as createStore, combineReducers } from 'redux';
 import LocalizedStrings from 'react-localization';
@@ -17,6 +17,10 @@ import localizationReducer from '../../store/localization/reducers';
 import SelectArtifactCategory, {
   type InitCategory,
 } from './SelectArtifactCategory';
+
+type CategorySaveRef = NonNullable<
+  ComponentProps<typeof SelectArtifactCategory>['categorySaveRef']
+>;
 
 const TEAM_ID = 'team-1';
 
@@ -265,7 +269,7 @@ describe('SelectArtifactCategory (TT-7656)', () => {
   const mountSelect = (
     type = ArtifactCategoryType.Note,
     initCategory: InitCategory = { id: 'cat1' },
-    categorySaveRef?: { current: (() => Promise<string>) | null }
+    categorySaveRef?: CategorySaveRef
   ) => {
     memory = createMockMemory(noteCategories);
     cy.mount(
@@ -324,9 +328,7 @@ describe('SelectArtifactCategory (TT-7656)', () => {
   });
 
   it("resolves an initial slug to the team's own category (TT-7735)", () => {
-    const saveRef: { current: (() => Promise<string>) | null } = {
-      current: null,
-    };
+    const saveRef: CategorySaveRef = { current: null };
     mountSelect(ArtifactCategoryType.Resource, { slug: 'scripture' }, saveRef);
 
     categoryInput().should('have.value', 'Scripture');
