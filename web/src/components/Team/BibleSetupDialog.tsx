@@ -16,7 +16,7 @@ import { useWaitForToolSaves } from '../../context/useWaitForToolSaves';
 import { logError, Severity } from '../../utils/logErrorService';
 import { useSnackBar } from '../../hoc/SnackBar';
 import { Button } from '../../control/Button';
-import PublishExpansion from '../PublishExpansion';
+import PublishExpansion, { publishToolIds } from '../PublishExpansion';
 import { useBibleSettings } from './useBibleSettings';
 import { useBibleRequiredText } from '../useBibleSetup';
 
@@ -31,7 +31,8 @@ export function BibleSetupDialog(props: IProps) {
   const t: ICardsStrings = useSelector(cardsSelector, shallowEqual);
   const bibleRequired = useBibleRequiredText();
   const bibleSettings = useBibleSettings(team, true);
-  const waitForToolSaves = useWaitForToolSaves();
+  // Only this dialog's recordings: it opens over pages with their own edits.
+  const waitForToolSaves = useWaitForToolSaves(publishToolIds);
   const { saveBible } = useBible();
   const [errorReporter] = useGlobal('errorReporter');
   const { showMessage } = useSnackBar();

@@ -181,6 +181,13 @@ export function TeamDialog(props: IProps) {
     );
     df = setParam(orgDefaultFeatures, features, df);
     df = setParam(orgDefaultPermissions, permissions, df);
+    // The language picked in the publishing section; df above starts from the
+    // saved record, which does not have it yet.
+    const langProps = (
+      JSON.parse(defaultParams || '{}') as Record<string, unknown>
+    )[orgDefaultLangProps];
+    if (langProps !== undefined)
+      df = setParam(orgDefaultLangProps, langProps, df);
     if (ttsVoices) {
       df = setParam(orgDefaultTtsVoices, ttsVoices.ranking, df);
       df = setParam(orgDefaultTtsFilterRefText, ttsVoices.filter, df);

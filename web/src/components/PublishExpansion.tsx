@@ -31,7 +31,15 @@ import {
 import { useBibleMedia } from '../crud/useBibleMedia';
 import { useSnackBar } from '../hoc/SnackBar';
 import { useOrbitData } from '../hoc/useOrbitData';
-import MediaTitle from '../control/MediaTitle';
+import MediaTitle, { mediaTitleToolIds } from '../control/MediaTitle';
+
+const isoKey = 'iso-';
+const bibleNameKey = 'bibleName-';
+/** The unsaved-changes tools for this section's language and Bible name. */
+export const publishToolIds = [
+  ...mediaTitleToolIds(isoKey),
+  ...mediaTitleToolIds(bibleNameKey),
+];
 
 const GridContainerRow = styled(Grid)<GridProps>(() => ({
   display: 'flex',
@@ -319,7 +327,7 @@ export function PublishExpansion(props: IProps) {
             </Box>
             <div>
               <MediaTitle
-                titlekey={'iso-'}
+                titlekey={isoKey}
                 language={language}
                 label={t.language.replace(': {0}', '')}
                 mediaId={isoMediafile}
@@ -333,7 +341,7 @@ export function PublishExpansion(props: IProps) {
                 disabled={readonly || disabled}
               />
               <MediaTitle
-                titlekey={'bibleName-'}
+                titlekey={bibleNameKey}
                 label={t.biblename}
                 mediaId={bibleMediafile}
                 title={bibleName}

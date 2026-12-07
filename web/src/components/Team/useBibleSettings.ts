@@ -56,6 +56,9 @@ export const useBibleSettings = (
       setDescription('');
       setIso('');
       setPublishingData('');
+      setOwner('');
+      setBibleMediafile('');
+      setIsoMediafile('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- getOrgBible is new every render; load only when the dialog opens or the team changes
   }, [isOpen, team?.id]);
@@ -152,7 +155,7 @@ export const useBibleSettings = (
   return {
     setValue,
     getSaveValues,
-    // Akuo and obthelps.org need both (see useBibleSetup's hasBible).
+    // Akuo and obthelps.org need both, as useBibleSetup's hasBible checks.
     isComplete: bibleId.length > 0 && bibleName.trim() !== '',
     hasInvalidId: bibleId.length > 0 && bibleIdError !== '',
     expansionProps: {

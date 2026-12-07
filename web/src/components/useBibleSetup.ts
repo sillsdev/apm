@@ -34,7 +34,11 @@ export const useBibleSetup = (
   useOrbitData<BibleD[]>('bible');
   const teams = useOrbitData<OrganizationD[]>('organization');
   const { canUserPublish } = useUserCanPublish();
-  const hasBible = Boolean(org && getOrgBible(org)?.attributes?.bibleName);
+  const bible = org ? getOrgBible(org) : undefined;
+  // Same rule as useBibleSettings' isComplete: both an id and a name.
+  const hasBible = Boolean(
+    bible?.attributes?.bibleId && bible.attributes.bibleName
+  );
   // Offered destinations needing a Bible: Akuo and obthelps.org with
   // publishing rows, and the Akuo levels for a project that isn't shared.
   const needsBible = !hasBible && (hasPublishing || !sharedProject);
