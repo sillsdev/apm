@@ -14,6 +14,7 @@ import { useBible } from '../../crud/useBible';
 import { useGlobal } from '../../context/useGlobal';
 import { useWaitForToolSaves } from '../../context/useWaitForToolSaves';
 import { logError, Severity } from '../../utils/logErrorService';
+import { useSnackBar } from '../../hoc/SnackBar';
 import { Button } from '../../control/Button';
 import PublishExpansion from '../PublishExpansion';
 import { useBibleSettings } from './useBibleSettings';
@@ -33,6 +34,7 @@ export function BibleSetupDialog(props: IProps) {
   const waitForToolSaves = useWaitForToolSaves();
   const { saveBible } = useBible();
   const [errorReporter] = useGlobal('errorReporter');
+  const { showMessage } = useSnackBar();
   const [saving, setSaving] = useState(false);
   const [recording, setRecording] = useState(false);
 
@@ -46,6 +48,7 @@ export function BibleSetupDialog(props: IProps) {
       onClose();
     } catch (err) {
       logError(Severity.error, errorReporter, err as Error);
+      showMessage((err as Error).message);
       setSaving(false);
     }
   };
@@ -67,6 +70,7 @@ export function BibleSetupDialog(props: IProps) {
           t={t}
           team={team}
           expanded
+          disabled={saving}
           setValue={bibleSettings.setValue}
           onChanged={() => {}}
           onRecording={setRecording}

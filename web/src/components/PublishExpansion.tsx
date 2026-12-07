@@ -57,6 +57,8 @@ interface IProps {
   team?: Organization;
   bible?: Bible;
   readonly?: boolean;
+  /** Locks every field, including Bible Id, e.g. while saving. */
+  disabled?: boolean;
   /** True when `bible` is owned by another team, regardless of whether that
    * team's organization record (and thus `ownerName`) has loaded. */
   foreignOwner?: boolean;
@@ -75,6 +77,7 @@ export function PublishExpansion(props: IProps) {
     team,
     bible,
     readonly,
+    disabled,
     foreignOwner,
     ownerName,
     expanded,
@@ -299,6 +302,7 @@ export function PublishExpansion(props: IProps) {
                   error={bibleIdError !== ''}
                   sx={{ width: '100%' }}
                   required
+                  disabled={disabled}
                 />
                 <LightTooltip title={t.bibleIdExplain}>
                   <Link
@@ -326,7 +330,7 @@ export function PublishExpansion(props: IProps) {
                 onRecording={onMyRecording}
                 useplan={mediaplan}
                 onMediaIdChange={(mediaId: string) => setIsoMediafile(mediaId)}
-                disabled={readonly ?? false}
+                disabled={readonly || disabled}
               />
               <MediaTitle
                 titlekey={'bibleName-'}
@@ -341,7 +345,7 @@ export function PublishExpansion(props: IProps) {
                 onMediaIdChange={(mediaId: string) =>
                   setBibleMediafile(mediaId)
                 }
-                disabled={readonly ?? false}
+                disabled={readonly || disabled}
               />
             </div>
             <TextField
@@ -351,7 +355,7 @@ export function PublishExpansion(props: IProps) {
               onChange={handleChangeDescription}
               variant="outlined"
               sx={{ width: '100%', marginTop: '5px' }}
-              disabled={readonly ?? false}
+              disabled={readonly || disabled}
             />
             <TextField
               id="copyright"
@@ -360,7 +364,7 @@ export function PublishExpansion(props: IProps) {
               onChange={handleChangeCopyright}
               variant="outlined"
               sx={{ width: '100%', marginTop: '8px' }}
-              disabled={readonly ?? false}
+              disabled={readonly || disabled}
             />
           </FormGroup>
         </AccordionDetails>

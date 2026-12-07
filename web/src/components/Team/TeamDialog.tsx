@@ -157,6 +157,7 @@ export function TeamDialog(props: IProps) {
       await waitForToolSaves();
     } catch (err) {
       logError(Severity.error, errorReporter, err as Error);
+      showMessage((err as Error).message);
       setSaving(false);
       return;
     }
@@ -323,7 +324,7 @@ export function TeamDialog(props: IProps) {
       <Dialog
         id="teamDialog"
         open={isOpen}
-        onClose={handleClose}
+        onClose={saving ? undefined : handleClose}
         aria-labelledby="teamDlg"
         disableEnforceFocus
       >
@@ -349,6 +350,7 @@ export function TeamDialog(props: IProps) {
               required
               onChange={handleChange}
               fullWidth
+              disabled={saving}
             />
           )}
           <TeamSettings
@@ -361,6 +363,7 @@ export function TeamDialog(props: IProps) {
             process={
               mode === DialogMode.add ? process || defaultWorkflow : undefined
             }
+            disabled={saving}
           />
           {mode !== DialogMode.add && canUserPublish && (
             <PublishExpansion
@@ -369,6 +372,7 @@ export function TeamDialog(props: IProps) {
               onChanged={setChanged}
               onRecording={setRecording}
               setValue={setValue}
+              disabled={saving}
               {...bibleSettings.expansionProps}
             />
           )}
@@ -385,6 +389,7 @@ export function TeamDialog(props: IProps) {
                   : ''
               }
               onChange={handleProcess}
+              disabled={saving}
               sx={{ my: 2, width: '300px' }}
             >
               {processOptions
