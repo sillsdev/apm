@@ -30,7 +30,7 @@ export const ResourceCategory = (props: IProps) => {
     <SelectArtifactCategory
       disabled={!setState}
       type={note ? ArtifactCategoryType.Note : ArtifactCategoryType.Resource}
-      initCategory={category ? { id: category } : undefined}
+      initCategory={category}
       onCategoryChange={setState ? handleChange : undefined}
       onNewDraft={setState ? handleNewDraft : undefined}
       required={false}

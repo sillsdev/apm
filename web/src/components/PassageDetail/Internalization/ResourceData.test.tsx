@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ResourceData from './ResourceData';
 import { ResourceTypeEnum } from './ResourceTypeEnum';
-import type { InitCategory } from '../../Sheet/SelectArtifactCategory';
 
 jest.mock('react-redux', () => ({
   useSelector: () => ({
@@ -36,73 +35,55 @@ jest.mock('../../../control/MarkDownView', () => ({
 }));
 jest.mock('../../Sheet/SelectArtifactCategory', () => ({
   __esModule: true,
-  default: ({ initCategory }: { initCategory?: InitCategory }) => (
-    <span data-testid="category">{JSON.stringify(initCategory ?? null)}</span>
+  default: ({
+    initCategory,
+    defaultCategoryIfEmpty,
+  }: {
+    initCategory: string;
+    defaultCategoryIfEmpty?: { slug: string };
+  }) => (
+    <>
+      <span data-testid="init">{initCategory}</span>
+      <span data-testid="default">
+        {JSON.stringify(defaultCategoryIfEmpty ?? null)}
+      </span>
+    </>
   ),
 }));
 
-const renderData = (
-  resourceKind: ResourceTypeEnum,
-  initCategory?: InitCategory
-) =>
-  render(
+const scriptureDefault = JSON.stringify({ slug: 'scripture' });
+
+const Host = ({ initCategory = '' }: { initCategory?: string }) => {
+  const [kind, setKind] = useState(ResourceTypeEnum.sectionResource);
+  return (
     <ResourceData
       initCategory={initCategory}
       initDescription=""
-      resourceKind={resourceKind}
+      resourceKind={kind}
+      onResourceKindChange={setKind}
       onCategoryChange={jest.fn()}
       onDescriptionChange={jest.fn()}
       allowGeneralResourceOption
     />
   );
+};
 
 describe('ResourceData category default (TT-7735)', () => {
-  it('defaults a general resource to the Scripture category', () => {
-    renderData(ResourceTypeEnum.projectResource, { id: 'team-notes' });
-    expect(screen.getByTestId('category')).toHaveTextContent(
-      JSON.stringify({ slug: 'scripture' })
-    );
-  });
-
-  it('keeps the passed category for a section resource', () => {
-    renderData(ResourceTypeEnum.sectionResource, { id: 'team-notes' });
-    expect(screen.getByTestId('category')).toHaveTextContent(
-      JSON.stringify({ id: 'team-notes' })
-    );
-  });
-
-  it('keeps the Scripture default after switching from General to section', () => {
-    const Host = () => {
-      const [kind, setKind] = useState(ResourceTypeEnum.sectionResource);
-      return (
-        <ResourceData
-          initDescription=""
-          resourceKind={kind}
-          onResourceKindChange={setKind}
-          onCategoryChange={jest.fn()}
-          onDescriptionChange={jest.fn()}
-          allowGeneralResourceOption
-        />
-      );
-    };
+  it('offers Scripture as the default only while General is selected', () => {
     render(<Host />);
-    expect(screen.getByTestId('category')).toHaveTextContent('null');
+    expect(screen.getByTestId('default')).toHaveTextContent('null');
 
     fireEvent.click(screen.getByLabelText('Multiple Section'));
-    expect(screen.getByTestId('category')).toHaveTextContent(
-      JSON.stringify({ slug: 'scripture' })
-    );
+    expect(screen.getByTestId('default')).toHaveTextContent(scriptureDefault);
 
-    // Unchanged prop: the picker doesn't reset, so a category picked while on
-    // General survives leaving it.
     fireEvent.click(screen.getByLabelText('Current Section'));
-    expect(screen.getByTestId('category')).toHaveTextContent(
-      JSON.stringify({ slug: 'scripture' })
-    );
+    expect(screen.getByTestId('default')).toHaveTextContent('null');
   });
 
-  it('passes no category for a section resource without one', () => {
-    renderData(ResourceTypeEnum.sectionResource);
-    expect(screen.getByTestId('category')).toHaveTextContent('null');
+  it('passes the initial category through unchanged on General', () => {
+    render(<Host initCategory="team-notes" />);
+    fireEvent.click(screen.getByLabelText('Multiple Section'));
+    expect(screen.getByTestId('init')).toHaveTextContent('team-notes');
+    expect(screen.getByTestId('default')).toHaveTextContent(scriptureDefault);
   });
 });
