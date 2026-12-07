@@ -253,12 +253,10 @@ export function PassageDetailRecord() {
       return;
     }
     const query = passagePendingQuery();
-    // Promise.resolve: callers/tests may return void from a stub.
-    void Promise.resolve(
-      keep
-        ? clearUploadPendingForPassage(project, query, filter, { keep })
-        : clearUploadPendingForPassage(project, query, filter)
-    ).catch((err: unknown) =>
+    const cleared = keep
+      ? clearUploadPendingForPassage(project, query, filter, { keep })
+      : clearUploadPendingForPassage(project, query, filter);
+    void cleared.catch((err: unknown) =>
       logError(
         Severity.error,
         reporter,
