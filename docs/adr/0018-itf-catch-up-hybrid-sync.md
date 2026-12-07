@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Revised 2026-12-01 for the server import that applies every writable table (lambda `ItfFullSync`).
+Accepted. Revised 2026-12-01 for the server import that applies every writable table (lambda `ItfFullSync`). N set to 20 from the TT-7909 measurements of 2026-12-03.
 
 ## Context
 
@@ -12,7 +12,7 @@ The ITF import used to cover only 10 tables, so the first version of this decisi
 
 ## Decision
 
-We keep both paths, each for what it does best. The **per-item path** (queue replay plus the Upload Pending drain) handles normal online work and backlogs below **N**: it starts as soon as the connection returns and keeps progress item by item. The ITF is the **catch-up path** on both platforms: when queued edits plus Upload Pending takes reach N, the app sends an ITF instead. N is one shared constant for web and desktop, chosen from measured backlogs (TT-7909) recorded in the compare doc. ITF runs automatically when the connection comes back, not only at the next start, with progress, a cancel option and the same gate before leaving a project that Upload Pending has (ADR 0017).
+We keep both paths, each for what it does best. The **per-item path** (queue replay plus the Upload Pending drain) handles normal online work and backlogs below **N**: it starts as soon as the connection returns and keeps progress item by item. The ITF is the **catch-up path** on both platforms: when queued edits plus Upload Pending takes reach N, the app sends an ITF instead. N is one shared constant for web and desktop: **20** (`CATCH_UP_THRESHOLD`), chosen from the backlogs TT-7909 measured on both paths, recorded in the compare doc. The catch-up decision is made both when the connection comes back and when the app starts online, so a web app reopened in town with a backlog of N or more sends the ITF too. It runs automatically, with progress, a cancel option and the same gate before leaving a project that Upload Pending has (ADR 0017).
 
 When an online session loses its connection, on web or desktop, the ITF is built from the **queued Orbit operations**, so it holds exactly what changed: an add becomes a new row under its offline id, an update or replace sends only the changed attributes and relationships, and a remove becomes `archived: true`. Local-only records the queue doesn't hold, such as Upload Pending takes and their audio, are added to it. Desktop offline mode has no queue and keeps the snapshot export of records changed since the last snapshot. On web the zip is built with jszip behind the same `ipc.zip*` interface `electronExport` uses, sent through `processImportFile`, and ends with the ImportTab change report.
 
@@ -39,4 +39,5 @@ Any ITF of 5 MB or more goes up as a resumable multipart upload: 8 MB parts, wit
 - Conflicts are always settled client-wins. ITF reports each newer online change it overwrote; the per-item path does not, so a small backlog still has no change report
 - Both paths now apply the same create rules to a new take, so each gets the next version number on the server
 - The client sends its own passage state changes; the server no longer adds an "Imported" one
-- Still open: N waits on the TT-7909 measurements, and end-to-end testing of the queue-built ITF follows once the client changes are in. The offline-id change, the desktop fix, resumable multipart and ITF on reconnect do not wait
+- N is settled at 20: the TT-7909 measurements found the paths even around 15 items and the ITF ahead above that ([Recommended N](../compare-itf-indexedDbSync.md#recommended-n))
+- Still open: end-to-end testing of the queue-built ITF follows once the client changes are in. The offline-id change, the desktop fix, resumable multipart and ITF on reconnect do not wait

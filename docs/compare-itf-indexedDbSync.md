@@ -127,7 +127,7 @@ The server code doesn't settle this, so it needs a test on a real Electron build
 
 ## Measured: per-item vs the queue-built ITF (TT-7909)
 
-Unlike the sections above, this one is current: measurements against the revised design in [ADR 0018](adr/0018-itf-catch-up-hybrid-sync.md) (ITF built from the queued Orbit operations, server import `ItfFullSync` on `api-dev`), taken on 2026-12-03 on TT-7913 `f8a31cf3`, to choose N (`CATCH_UP_THRESHOLD` in [catchUpThreshold.ts](../web/src/utils/catchUpThreshold.ts), provisional 20).
+Unlike the sections above, this one is current: measurements against the revised design in [ADR 0018](adr/0018-itf-catch-up-hybrid-sync.md) (ITF built from the queued Orbit operations, server import `ItfFullSync` on `api-dev`), taken on 2026-12-03 on TT-7913 `f8a31cf3`, to choose N (`CATCH_UP_THRESHOLD` in [catchUpThreshold.ts](../web/src/utils/catchUpThreshold.ts)). **Decided: N stays 20** (see [Recommended N](#recommended-n)).
 
 ### What was measured
 
@@ -189,7 +189,7 @@ How to read it:
 
 ### Recommended N
 
-**Recommendation: keep N = 20** (`CATCH_UP_THRESHOLD`, queued edits + local-only takes ≥ 20 sends the queue-built ITF), for web and desktop alike, once findings 1 and 2 are fixed.
+**Decision: N = 20** (`CATCH_UP_THRESHOLD`, queued edits + local-only takes ≥ 20 sends the queue-built ITF), for web and desktop alike, on reconnect and at an online start (a web app reopened in town included). The catch-up path relies on findings 1 and 2 being fixed.
 
 - **Around 15 items the paths are even.** Web, normal network, 5 takes + 10 edits: per-item finished in 9.3 s, the ITF was confirmed at 9.4 s. The ITF's fixed cost is about 9 s on web (build, upload, server import, pull) and, on desktop, about 7 s plus the reconnect edge.
 - **Per item, the ITF is cheaper.** From 15 to 150 items on web, per-item cost about 0.46 s per item on a normal network and 1.2 s at high RTT; the ITF about 0.18 s and 0.62 s (at 750 kbps the audio upload is most of it). The lines cross at roughly 15 items on a normal network and below 15 at high RTT. Desktop edits show the same thing more sharply: the ITF was flat at about 17 s, per-item 26 s at 15 items and 83 s at 150.

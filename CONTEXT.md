@@ -367,7 +367,7 @@ One file holding a device's offline changes — new, changed and deleted records
 _Avoid_: Export (unqualified); backup; Project Download; zip
 
 **Catch-up path**:
-Sending a backlog of offline work as one **ITF**, on web or desktop, once queued edits plus **Upload Pending** takes reach a set threshold. Below it, the per-item path sends each edit and take on its own as soon as the connection returns. Once the cloud confirms the ITF, the queued edits it carried are done and nothing is replayed.
+Sending a backlog of offline work as one **ITF**, on web or desktop, once queued edits plus **Upload Pending** takes reach a set threshold (20), when the connection returns or when the app starts online. Below it, the per-item path sends each edit and take on its own as soon as the connection returns. Once the cloud confirms the ITF, the queued edits it carried are done and nothing is replayed.
 _Avoid_: ITF sync (when meaning the choice of path, not the file); offline sync (unqualified); Cloud Sync (the broader background sync)
 
 **Offline-id**:
