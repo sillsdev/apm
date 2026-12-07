@@ -7,12 +7,13 @@ import {
   Typography,
 } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import EditIcon from '@mui/icons-material/Edit';
+import { shallowEqual, useSelector } from 'react-redux';
 import { IRow } from '../../../../context/PassageDetailContext';
-import { SectionResourceD } from '../../../../model';
+import { IMediaActionsStrings, SectionResourceD } from '../../../../model';
+import { mediaActionsSelector } from '../../../../selector';
 import { WrapTitle } from '../../../../control/WrapTitle';
 import { useMemo } from 'react';
+import { ResourceCardEditActions } from './ResourceCardEditActions';
 
 // This card is used for non-audio resources in the mobile list.
 // It covers markdown text, URI links, PDFs, images, and other file types
@@ -27,7 +28,7 @@ interface IProps {
   onEdit?: (id: string) => void;
   onDelete?: (id: string) => void;
   subtitle?: string;
-  /** Admin-only type tag shown beside the subtitle (e.g. "Linked"). */
+  /** Type tag shown beside the subtitle (e.g. "Linked"). */
   badge?: string;
   sx?: SxProps;
 }
@@ -40,10 +41,14 @@ export function TextResourceCard({
   onDone,
   onEdit,
   onDelete,
-  subtitle = 'Translation Resource',
+  subtitle,
   badge,
   sx = [],
 }: IProps) {
+  const tm: IMediaActionsStrings = useSelector(
+    mediaActionsSelector,
+    shallowEqual
+  );
   const statusColor = useMemo(
     () => (row.done ? 'grey.400' : 'grey.700'),
     [row.done]
@@ -70,8 +75,8 @@ export function TextResourceCard({
           borderColor: statusColor,
           borderRadius: 2,
           backgroundColor: 'background.paper',
-          px: 0.5,
-          py: 1,
+          px: 2,
+          py: 2,
         },
         ...[sx].flat(),
       ]}
@@ -116,6 +121,7 @@ export function TextResourceCard({
             size="medium"
             sx={{ mt: -0.5, mr: -0.5 }}
             slotProps={{
+              // TODO cleanup: hard-coded English; localize?
               input: { 'aria-label': `Mark ${row.artifactName} complete` },
             }}
           />
@@ -160,32 +166,17 @@ export function TextResourceCard({
             // - markdown opens the text dialog
             // - pdf/images/other files open the media/file viewer
             onClick={() => onView(row.id)}
-            aria-label={`View ${row.artifactName}`}
-            sx={{ p: 0.25 }}
+            aria-label={`${tm.view} ${row.artifactName}`}
+            sx={{ px: 1.5 }}
           >
             <VisibilityIcon fontSize="medium" />
           </IconButton>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            {onEdit && (
-              <IconButton
-                size="small"
-                onClick={() => onEdit(row.id)}
-                aria-label={`Edit ${row.artifactName}`}
-                sx={{ p: 0.25 }}
-              >
-                <EditIcon fontSize="medium" />
-              </IconButton>
-            )}
-            {onDelete && (
-              <IconButton
-                size="small"
-                onClick={() => onDelete(row.id)}
-                aria-label={`Delete ${row.artifactName}`}
-                sx={{ p: 0.25 }}
-              >
-                <DeleteOutlineIcon fontSize="medium" />
-              </IconButton>
-            )}
+            <ResourceCardEditActions
+              row={row}
+              onEdit={onEdit}
+              onDelete={onDelete}
+            />
           </Box>
         </Box>
       </Box>
