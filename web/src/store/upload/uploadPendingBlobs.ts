@@ -255,6 +255,14 @@ const keptMediafileIdOf = async (
   return toEntry(row)?.request.keptMediafileId;
 };
 
+/** The changes held on this still-pending take (see uploadPendingHeldOps). */
+const heldOpsOf = async (key: string): Promise<RecordOperation[]> => {
+  const row = await getLocalMediaBlob(key);
+  if (row?.status !== 'uploadPending') return [];
+  const held = (row.uploadRequest as { held?: unknown } | undefined)?.held;
+  return Array.isArray(held) ? (held as RecordOperation[]) : [];
+};
+
 /**
  * Explicit discard of Upload Pending Local Media Blobs for `projectId`.
  * Call only after a user-confirmed data-loss warning (ADR 0017 / step 05).
@@ -290,13 +298,20 @@ export const saveUploadPendingBlob = async (args: {
   // Each attempt re-saves the blob; its POST (same key, so same offline id)
   // gets back the row an earlier failed PUT kept, so keep that on record.
   const keptMediafileId = await keptMediafileIdOf(key, { evenInFlight: true });
+  // Changes held while the take was local-only (e.g. its segmentation) are
+  // replayed after this upload succeeds; a re-save must not drop them.
+  const held = await heldOpsOf(key);
   await putLocalMediaBlob({
     clientTempId: key,
     projectId,
     status: 'uploadPending',
     blob: file,
     contentType: file.type || request.record.contentType,
-    uploadRequest: keptMediafileId ? { ...request, keptMediafileId } : request,
+    uploadRequest: {
+      ...request,
+      ...(keptMediafileId ? { keptMediafileId } : {}),
+      ...(held.length > 0 ? { held } : {}),
+    },
   });
   notifyUploadPendingChanged();
 };

@@ -272,6 +272,47 @@ describe('heldOpsToReplay', () => {
     expect(heldOpsToReplay(memory, held, 'g1')).toEqual([edit('g1')]);
   });
 
+  it('replays a whole-record update of the take as the user edits only', () => {
+    const { memory } = setup([media('g1', 'https://s3/x.ogg', 'k1')]);
+    const update = {
+      op: 'updateRecord',
+      record: {
+        type: 'mediafile',
+        id: 'k1',
+        attributes: {
+          audioUrl: 'local-media:k1',
+          originalFile: 'local-media:k1',
+          s3file: '',
+          offlineId: '',
+          resourcePassageId: -1,
+          lastModifiedBy: -1,
+          transcription: 'so... what he did was',
+          sourceSegments: '{"start":7.08569,"end":12.14975}',
+          dateUpdated: '2026-12-08T20:54:23.646Z',
+        },
+        relationships: {
+          sourceMedia: { data: { type: 'mediafile', id: 'k0' } },
+        },
+      },
+    } as RecordOperation;
+    expect(heldOpsToReplay(memory, [{ take: 'k1', op: update }], 'g1')).toEqual(
+      [
+        {
+          op: 'updateRecord',
+          record: {
+            type: 'mediafile',
+            id: 'g1',
+            attributes: {
+              transcription: 'so... what he did was',
+              sourceSegments: '{"start":7.08569,"end":12.14975}',
+              dateUpdated: '2026-12-08T20:54:23.646Z',
+            },
+          },
+        },
+      ]
+    );
+  });
+
   describe('a create that waited for the take', () => {
     const add = { op: 'addRecord', record: secRes } as RecordOperation;
     const held = [

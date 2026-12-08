@@ -8,6 +8,7 @@ import {
 import { findRecords, findRecord } from '../../crud/tryFindRecord';
 import { related } from '../../crud/related';
 import { remoteIdGuid } from '../../crud/remoteId';
+import { resolveMediafileIdForServer } from '../../crud/localOnlyMedia';
 import {
   AddRecord,
   recordRef,
@@ -389,14 +390,26 @@ async function restoreSourceMedia({
     MediaFileD | undefined;
   if (!mediaRec) return;
 
-  const localSourceId =
-    (memory?.keyMap
-      ? remoteIdGuid(
-          'mediafile',
-          restore.sourceMediaId,
-          memory.keyMap as RecordKeyMap
-        )
-      : undefined) ?? restore.sourceMediaId;
+  // The source may be a take recorded offline too (e.g. the Careful Speech
+  // take an LWC translation was recorded against): then sourceMediaId is its
+  // Upload Pending key, whose local copy is gone once its server row is
+  // pulled. Link only to a record the server knows, or the PATCH names the
+  // source without an id (422). The upload's POST already carried the
+  // source, so when it can't be resolved here there is nothing to restore.
+  const keyMap = memory?.keyMap as RecordKeyMap | undefined;
+  const sourceId = resolveMediafileIdForServer(memory, restore.sourceMediaId);
+  if (!sourceId) return; // still only on this device
+  const localSourceId = /^\d+$/.test(sourceId)
+    ? keyMap
+      ? remoteIdGuid('mediafile', sourceId, keyMap)
+      : undefined
+    : sourceId;
+  if (
+    !localSourceId ||
+    !findRecord(memory, 'mediafile', localSourceId) ||
+    related(mediaRec, 'sourceMedia') === localSourceId
+  )
+    return;
 
   const t = new RecordTransformBuilder();
   await memory.update(
