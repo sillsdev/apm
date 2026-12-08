@@ -24,17 +24,16 @@ jest.mock('react', () => ({
   }),
 }));
 
-import { useWaitForToolSaves } from './useWaitForToolSaves';
+import { useWaitForAllSaves, useWaitForToolSaves } from './useWaitForToolSaves';
 
-describe('useWaitForToolSaves', () => {
-  beforeEach(() => {
-    mockStartSave.mockReset();
-    mockWaitForSave.mockReset().mockResolvedValue(undefined);
-    mockTools = {};
-  });
+beforeEach(() => {
+  mockStartSave.mockReset();
+  mockWaitForSave.mockReset().mockResolvedValue(undefined);
+  mockTools = {};
+});
 
-  const wait = (toolIds?: string[]) =>
-    renderHook(() => useWaitForToolSaves(toolIds)).result.current();
+describe('useWaitForAllSaves', () => {
+  const wait = () => renderHook(() => useWaitForAllSaves()).result.current();
 
   it('asks tools to save, then waits for them', async () => {
     await wait();
@@ -46,30 +45,32 @@ describe('useWaitForToolSaves', () => {
     mockWaitForSave.mockRejectedValue(new Error('Recording failed to save'));
     await expect(wait()).rejects.toThrow('Recording failed to save');
   });
+});
 
-  describe('for given tools (TT-7924)', () => {
-    beforeEach(() => jest.useFakeTimers());
-    afterEach(() => jest.useRealTimers());
+describe('useWaitForToolSaves (TT-7924)', () => {
+  const wait = (toolIds: string[]) =>
+    renderHook(() => useWaitForToolSaves(toolIds)).result.current();
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
 
-    it('saves only the given tools that changed, not the rest of the page', async () => {
-      mockTools = { mine: '', sheet: '' };
-      let done = false;
-      void wait(['mine', 'unchanged']).then(() => (done = true));
-      expect(mockStartSave).toHaveBeenCalledTimes(1);
-      expect(mockStartSave).toHaveBeenCalledWith('mine');
-      delete mockTools.mine;
-      await act(() => jest.advanceTimersByTimeAsync(1_000));
-      expect(done).toBe(true);
-      expect(mockWaitForSave).not.toHaveBeenCalled();
-    });
+  it('saves only the given tools that changed, not the rest of the page', async () => {
+    mockTools = { mine: '', sheet: '' };
+    let done = false;
+    void wait(['mine', 'unchanged']).then(() => (done = true));
+    expect(mockStartSave).toHaveBeenCalledTimes(1);
+    expect(mockStartSave).toHaveBeenCalledWith('mine');
+    delete mockTools.mine;
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(done).toBe(true);
+    expect(mockWaitForSave).not.toHaveBeenCalled();
+  });
 
-    it('rejects with the error a given tool reports', async () => {
-      mockTools = { mine: '' };
-      let error: Error | undefined;
-      wait(['mine']).catch((e: Error) => (error = e));
-      mockTools.mine = 'Upload failed';
-      await act(() => jest.advanceTimersByTimeAsync(1_000));
-      expect(error?.message).toBe('Upload failed');
-    });
+  it('rejects with the error a given tool reports', async () => {
+    mockTools = { mine: '' };
+    let error: Error | undefined;
+    wait(['mine']).catch((e: Error) => (error = e));
+    mockTools.mine = 'Upload failed';
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(error?.message).toBe('Upload failed');
   });
 });

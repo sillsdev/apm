@@ -15,7 +15,7 @@ let mockWaitToolIds: string[] | undefined;
 const mockBible = { type: 'bible', attributes: { bibleId: 'ENGNEW' } };
 let mockIsComplete = true;
 let expansionProps: {
-  expanded?: boolean;
+  defaultExpanded?: boolean;
   disabled?: boolean;
   onRecording: (recording: boolean) => void;
 };
@@ -95,7 +95,7 @@ describe('BibleSetupDialog (TT-7924)', () => {
   it('shows the warning with the Bible settings open', () => {
     render(<BibleSetupDialog team={team} onClose={jest.fn()} />);
     expect(screen.getByText('A Bible is required')).toBeInTheDocument();
-    expect(expansionProps.expanded).toBe(true);
+    expect(expansionProps.defaultExpanded).toBe(true);
   });
 
   it('waits only for its own recordings, not the page behind it', () => {
@@ -121,7 +121,10 @@ describe('BibleSetupDialog (TT-7924)', () => {
     fireEvent.click(save());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(mockWaitForToolSaves).toHaveBeenCalled();
-    expect(mockSaveBible).toHaveBeenCalledWith(mockBible, 'm1', 'm2', 'team-1');
+    expect(mockSaveBible).toHaveBeenCalledWith(
+      { bible: mockBible, bibleMediafile: 'm1', isoMediafile: 'm2' },
+      'team-1'
+    );
   });
 
   it('reports a failed save and stays open', async () => {
