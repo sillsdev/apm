@@ -218,12 +218,12 @@ const assertSaveReady = () => {
   cy.get('#rec-save').should('not.be.disabled');
   cy.get('#wsAudioPlay').should('not.be.disabled');
   cy.get('@setCanSave').should('have.been.called');
-  cy.get('@setCanSave')
-    .invoke('getCalls')
-    .then((calls) => {
-      const last = calls[calls.length - 1];
-      expect(last.args[0]).to.equal(true);
-    });
+  // Retry: canSave goes true only once the waveform has decoded the take
+  // (waveformDuration > 0), which can land after #rec-save is already enabled.
+  cy.get('@setCanSave').should((stub) => {
+    const calls = (stub as unknown as sinon.SinonStub).getCalls();
+    expect(calls[calls.length - 1].args[0]).to.equal(true);
+  });
 };
 
 /** Waveform-backed duration after stop (timer alone can show the full take). */

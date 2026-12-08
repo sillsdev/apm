@@ -1083,6 +1083,15 @@ describe('PassageCard', { tags: '@smoke' }, () => {
 
   // Tests for graphic rendering
   describe('Graphic rendering', () => {
+    beforeEach(() => {
+      // Serve the graphic locally: MUI Avatar drops its <img> when the image
+      // fails to load, so a real network fetch made these tests flaky in CI.
+      cy.intercept('GET', 'https://example.com/*.png', {
+        fixture: 'pixel.png,null',
+        headers: { 'content-type': 'image/png' },
+      });
+    });
+
     it('should show graphic avatar for NOTE type when graphicUri is provided', () => {
       const cardInfo = createMockSheet({
         graphicUri: 'https://example.com/note-image.png',
