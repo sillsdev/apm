@@ -9,6 +9,7 @@ const mockMemoryUpdate = jest.fn().mockResolvedValue(undefined);
 const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
+const mockSetSaveOnLeave = jest.fn();
 
 const PENDING_WARN_TEXT =
   'A recording for this passage is already pending upload. Recording it again will replace the existing pending recording. Do you want to continue?';
@@ -174,6 +175,7 @@ jest.mock('../../context/UnsavedContext', () => {
         clearRequested: jest.fn(() => false),
         clearCompleted: jest.fn(),
         waitForSave: jest.fn(),
+        setSaveOnLeave: mockSetSaveOnLeave,
       },
     }),
   };
@@ -392,6 +394,37 @@ describe('PassageDetailRecord BOLD step completion', () => {
       type: 'mediafile',
       id: 'mf1',
     });
+  });
+});
+
+describe('PassageDetailRecord save on leave', () => {
+  beforeEach(resetState);
+
+  it('is not saved on leave while it has no audio to save', () => {
+    renderRecord();
+
+    expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', false);
+  });
+
+  it('is saved on leave once the audio changes', () => {
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(new Blob(['audio']));
+    });
+
+    expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', true);
+  });
+
+  it('stops being saved on leave when it unmounts', () => {
+    const { unmount } = renderRecord();
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(new Blob(['audio']));
+    });
+
+    unmount();
+
+    expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', false);
   });
 });
 
