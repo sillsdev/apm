@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BibleD, OrganizationD } from '../../model';
 import {
+  BibleSaveValues,
   pubDataCopyright,
   pubDataLangProps,
   pubDataNoteLabel,
@@ -10,12 +11,6 @@ import {
 } from '../../crud';
 import { useJsonParams } from '../../utils';
 import { useOrbitData } from '../../hoc/useOrbitData';
-import type { ITeamDialog } from './TeamDialog';
-
-export type BibleSaveValues = Pick<
-  ITeamDialog,
-  'bible' | 'bibleMediafile' | 'isoMediafile'
->;
 
 /** Draft of a team's Bible publishing settings, edited with PublishExpansion. */
 export const useBibleSettings = (
@@ -64,21 +59,6 @@ export const useBibleSettings = (
   }, [isOpen, team?.id]);
 
   useEffect(() => {
-    if (isOpen && bibleId.length > 5) {
-      const existing = getBible(bibleId);
-      if (existing) {
-        if (bible !== existing) setBible(existing);
-      } else if (foreignOwner) {
-        setBible({
-          type: 'bible',
-          attributes: { bibleId, bibleName, description, iso, publishingData },
-        } as BibleD);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- look up a typed Bible Id only when the id changes, not on each keystroke elsewhere
-  }, [bibleId]);
-
-  useEffect(() => {
     if (bible) {
       setBibleId(bible.attributes?.bibleId || '');
       setIso(bible.attributes?.iso || '');
@@ -92,6 +72,26 @@ export const useBibleSettings = (
     // eslint-disable-next-line react-hooks/exhaustive-deps -- getBibleOwner is new every render; reload the draft only when the Bible record changes
   }, [bible]);
 
+  /** Loads the Bible a typed id names, or leaves another team's Bible. */
+  const lookUpBible = (id: string) => {
+    if (id.length <= 5) return;
+    const existing = getBible(id);
+    if (existing) {
+      if (bible !== existing) setBible(existing);
+    } else if (foreignOwner) {
+      setBible({
+        type: 'bible',
+        attributes: {
+          bibleId: id,
+          bibleName,
+          description,
+          iso,
+          publishingData,
+        },
+      } as BibleD);
+    }
+  };
+
   /** Applies a PublishExpansion field; returns false if it isn't a Bible field. */
   const setValue = (what: string, value: string) => {
     switch (what) {
@@ -100,6 +100,7 @@ export const useBibleSettings = (
         break;
       case 'bibleId':
         setBibleId(value);
+        lookUpBible(value);
         break;
       case 'bibleIdError':
         setBibleIdError(value);
@@ -126,6 +127,14 @@ export const useBibleSettings = (
     }
     return true;
   };
+
+  const ownerName = useMemo(
+    () =>
+      foreignOwner
+        ? organizations.find((o) => o.id === owner)?.attributes?.name
+        : undefined,
+    [foreignOwner, organizations, owner]
+  );
 
   const getSaveValues = (teamId: string): BibleSaveValues => {
     const base =
@@ -163,9 +172,7 @@ export const useBibleSettings = (
       bibles,
       foreignOwner,
       readonly: foreignOwner || bibleId.length === 0,
-      ownerName: foreignOwner
-        ? organizations.find((o) => o.id === owner)?.attributes?.name
-        : undefined,
+      ownerName,
     },
   };
 };

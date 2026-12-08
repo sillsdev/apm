@@ -49,13 +49,7 @@ export const PersonalItem = () => {
     values: ITeamDialog,
     cb?: (id: string) => Promise<void>
   ) => {
-    if (values.bible)
-      await saveBible(
-        values.bible,
-        values.bibleMediafile,
-        values.isoMediafile,
-        values.team.id
-      );
+    await saveBible(values, values.team.id);
 
     teamUpdate(values.team);
 

@@ -71,9 +71,9 @@ interface IProps {
    * team's organization record (and thus `ownerName`) has loaded. */
   foreignOwner?: boolean;
   ownerName?: string;
-  expanded?: boolean;
+  defaultExpanded?: boolean;
   setValue: (what: string, value: string, init?: boolean) => void;
-  onChanged: (changed: boolean) => void;
+  onChanged?: (changed: boolean) => void;
   onRecording: (recording: boolean) => void;
   // setCanSave: (canSave: boolean) => void;
   bibles: Array<Bible>;
@@ -88,7 +88,7 @@ export function PublishExpansion(props: IProps) {
     disabled,
     foreignOwner,
     ownerName,
-    expanded,
+    defaultExpanded,
     setValue,
     onChanged,
     onRecording,
@@ -212,14 +212,14 @@ export function PublishExpansion(props: IProps) {
 
   const onMyRecording = (recording: boolean) => {
     if (recording) {
-      onChanged(true);
+      onChanged?.(true);
     }
     onRecording && onRecording(recording);
   };
   const handleLanguageChange = useCallback(
     (lang: ILanguage) => {
       setLanguage(lang);
-      onChanged(true);
+      onChanged?.(true);
       if (bibleId) setBibleIdError(bibleIdIsValid(bibleId));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -274,7 +274,7 @@ export function PublishExpansion(props: IProps) {
 
   return (
     <Box sx={{ width: '100%', my: 1 }}>
-      <Accordion defaultExpanded={expanded}>
+      <Accordion defaultExpanded={defaultExpanded}>
         <AccordionSummary
           expandIcon={<ExpandMoreIcon />}
           aria-controls="panel1a-content"

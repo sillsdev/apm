@@ -5,42 +5,46 @@ import { IMainStrings } from '../model';
 import { mainSelector } from '../selector';
 import { waitForIt } from '../utils/waitForIt';
 
-// One-second retries; as long as PassageDetailRecord's, since uploads are slow.
-const SaveWait = 500;
+// Retries come once a second, so about 8 minutes: as long as
+// PassageDetailRecord allows, since uploads are slow.
+const SaveRetries = 500;
+// Gives the tools time to see startSave before the wait checks them.
+const SaveStartDelayMs = 100;
 
 /**
- * Asks open tools (such as recordings) to save, then waits for them.
+ * Asks the given tools (such as recordings) to save, then waits for them,
+ * leaving the rest of the page's unsaved work alone.
  * Rejects with a localized message if a save failed or timed out, so the
  * caller does not commit without their media.
- * With toolIds, saves and waits for only those tools, leaving the rest of
- * the page's unsaved work alone.
  */
-export const useWaitForToolSaves = (toolIds?: string[]) => {
-  const { startSave, waitForSave, isChanged, saveError } =
-    useContext(UnsavedContext).state;
+export const useWaitForToolSaves = (toolIds: string[]) => {
+  const { startSave, isChanged, saveError } = useContext(UnsavedContext).state;
   const t: IMainStrings = useSelector(mainSelector, shallowEqual);
   return async () => {
-    if (toolIds) {
-      const ids = toolIds.filter(isChanged);
-      ids.forEach((id) => startSave(id));
-      try {
-        await waitForIt(
-          'tool saves',
-          () => ids.every((id) => !isChanged(id) || saveError(id)),
-          () => false,
-          SaveWait
-        );
-      } catch {
-        throw new Error(t.saveTimedOut);
-      }
-      const error = ids.map(saveError).find(Boolean);
-      if (error) throw new Error(error);
-      return;
+    const ids = toolIds.filter(isChanged);
+    ids.forEach((id) => startSave(id));
+    try {
+      await waitForIt(
+        'tool saves',
+        () => ids.every((id) => !isChanged(id) || saveError(id)),
+        () => false,
+        SaveRetries
+      );
+    } catch {
+      throw new Error(t.saveTimedOut);
     }
+    const error = ids.map(saveError).find(Boolean);
+    if (error) throw new Error(error);
+  };
+};
+
+/** Asks every changed tool to save, then waits; rejects if a save fails. */
+export const useWaitForAllSaves = () => {
+  const { startSave, waitForSave } = useContext(UnsavedContext).state;
+  return async () => {
     startSave();
-    // wait a beat for the save to register
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, SaveStartDelayMs));
     // waitForSave, not anySaving: a failed save clears its busy flag.
-    await waitForSave(undefined, SaveWait);
+    await waitForSave(undefined, SaveRetries);
   };
 };

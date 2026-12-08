@@ -9,13 +9,7 @@ export const useCommitTeamSettings = () => {
   const { teamUpdate, resetProjectPermissions } = ctx?.state ?? {};
 
   return async (values: ITeamDialog, cb?: (id: string) => Promise<void>) => {
-    if (values.bible)
-      await saveBible(
-        values.bible,
-        values.bibleMediafile,
-        values.isoMediafile,
-        values.team.id
-      );
+    await saveBible(values, values.team.id);
 
     if (typeof teamUpdate === 'function') {
       teamUpdate(values.team);

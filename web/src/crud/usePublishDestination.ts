@@ -55,9 +55,11 @@ export const usePublishDestination = () => {
   ) => {
     const destinations: PublishDestinationEnum[] = [];
     if ((publishTo || '{}') === '{}') {
+      // Not known here; ConfirmPublishDialog checks the team's Bible.
+      const hasBible = true;
       return noDefault
         ? destinations
-        : publishDefaults(hasPublishing, shared, true);
+        : publishDefaults(hasPublishing, shared, hasBible);
     }
     const json = JSON.parse(publishTo);
     if (json['Beta'] === 'true')

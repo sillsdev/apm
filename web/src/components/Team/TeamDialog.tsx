@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useGlobal } from '../../context/useGlobal';
-import { logError, Severity } from '../../utils/logErrorService';
+import { useReportError } from '../../utils/useReportError';
 import Confirm from '../AlertDialog';
 import {
   TextField,
@@ -42,7 +42,7 @@ import PublishExpansion from '../PublishExpansion';
 import { UnsavedContext } from '../../context/UnsavedContext';
 import { useUserCanPublish, useJsonParams } from '../../utils';
 import { useBibleSettings } from './useBibleSettings';
-import { useWaitForToolSaves } from '../../context/useWaitForToolSaves';
+import { useWaitForAllSaves } from '../../context/useWaitForToolSaves';
 import { useOrbitData } from '../../hoc/useOrbitData';
 import { RecordIdentity } from '@orbit/records';
 import TeamSettings from './TeamSettings';
@@ -82,6 +82,8 @@ export function TeamDialog(props: IProps) {
   const projects = useOrbitData<ProjectD[]>('project');
   const [name, setName] = React.useState('');
   const [defaultParams, setDefaultParams] = React.useState('');
+  // The language picked in the publishing section, as its JSON.
+  const [langProps, setLangProps] = useState<string>();
   const [view, setView] = useState('');
   const { setParam } = useJsonParams();
   const [changed, setChanged] = React.useState(false);
@@ -89,7 +91,6 @@ export function TeamDialog(props: IProps) {
   const { personalTeam } = ctx.state;
   const t: ICardsStrings = useSelector(cardsSelector, shallowEqual);
   const [memory] = useGlobal('memory');
-  const [errorReporter] = useGlobal('errorReporter');
   const [process, setProcess] = useState<string>();
   const [processOptions, setProcessOptions] = useState<OptionType[]>([]);
   const savingRef = useRef(false);
@@ -101,7 +102,8 @@ export function TeamDialog(props: IProps) {
   // Add mode only: edit mode saves voices to the team's defaults directly.
   const [ttsVoices, setTtsVoices] = useState<TtsVoiceSettings>();
   const { toolsChanged, clearRequested } = useContext(UnsavedContext).state;
-  const waitForToolSaves = useWaitForToolSaves();
+  const waitForAllSaves = useWaitForAllSaves();
+  const reportError = useReportError();
   const bibleSettings = useBibleSettings(values?.team, isOpen);
   const { canUserPublish } = useUserCanPublish();
   const { showMessage } = useSnackBar();
@@ -123,6 +125,7 @@ export function TeamDialog(props: IProps) {
   const reset = () => {
     setName('');
     setDefaultParams('');
+    setLangProps(undefined);
     setChanged(false);
     setProcess(undefined);
     setSaving(false);
@@ -154,10 +157,9 @@ export function TeamDialog(props: IProps) {
     if (savingRef.current) return;
     setSaving(true);
     try {
-      await waitForToolSaves();
+      await waitForAllSaves();
     } catch (err) {
-      logError(Severity.error, errorReporter, err as Error);
-      showMessage((err as Error).message);
+      reportError(err);
       setSaving(false);
       return;
     }
@@ -181,11 +183,6 @@ export function TeamDialog(props: IProps) {
     );
     df = setParam(orgDefaultFeatures, features, df);
     df = setParam(orgDefaultPermissions, permissions, df);
-    // The language picked in the publishing section; df above starts from the
-    // saved record, which does not have it yet.
-    const langProps = (
-      JSON.parse(defaultParams || '{}') as Record<string, unknown>
-    )[orgDefaultLangProps];
     if (langProps !== undefined)
       df = setParam(orgDefaultLangProps, langProps, df);
     if (ttsVoices) {
@@ -215,10 +212,7 @@ export function TeamDialog(props: IProps) {
   };
   const setValue = (what: string, value: string, init?: boolean) => {
     // The language is both the team default and the Bible's.
-    if (what === pubDataLangProps)
-      setDefaultParams(
-        setParam(orgDefaultLangProps, value, defaultParams) || ''
-      );
+    if (what === pubDataLangProps) setLangProps(value);
     if (!bibleSettings.setValue(what, value))
       switch (what) {
         case orgDefaultWorkflowProgression:

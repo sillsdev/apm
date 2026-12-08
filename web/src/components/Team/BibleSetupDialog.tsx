@@ -11,10 +11,8 @@ import { shallowEqual, useSelector } from 'react-redux';
 import { ICardsStrings, OrganizationD } from '../../model';
 import { cardsSelector } from '../../selector';
 import { useBible } from '../../crud/useBible';
-import { useGlobal } from '../../context/useGlobal';
 import { useWaitForToolSaves } from '../../context/useWaitForToolSaves';
-import { logError, Severity } from '../../utils/logErrorService';
-import { useSnackBar } from '../../hoc/SnackBar';
+import { useReportError } from '../../utils/useReportError';
 import { Button } from '../../control/Button';
 import PublishExpansion, { publishToolIds } from '../PublishExpansion';
 import { useBibleSettings } from './useBibleSettings';
@@ -34,8 +32,7 @@ export function BibleSetupDialog(props: IProps) {
   // Only this dialog's recordings: it opens over pages with their own edits.
   const waitForToolSaves = useWaitForToolSaves(publishToolIds);
   const { saveBible } = useBible();
-  const [errorReporter] = useGlobal('errorReporter');
-  const { showMessage } = useSnackBar();
+  const reportError = useReportError();
   const [saving, setSaving] = useState(false);
   const [recording, setRecording] = useState(false);
 
@@ -43,13 +40,10 @@ export function BibleSetupDialog(props: IProps) {
     setSaving(true);
     try {
       await waitForToolSaves();
-      const { bible, bibleMediafile, isoMediafile } =
-        bibleSettings.getSaveValues(team.id);
-      if (bible) await saveBible(bible, bibleMediafile, isoMediafile, team.id);
+      await saveBible(bibleSettings.getSaveValues(team.id), team.id);
       onClose();
     } catch (err) {
-      logError(Severity.error, errorReporter, err as Error);
-      showMessage((err as Error).message);
+      reportError(err);
       setSaving(false);
     }
   };
@@ -70,10 +64,9 @@ export function BibleSetupDialog(props: IProps) {
         <PublishExpansion
           t={t}
           team={team}
-          expanded
+          defaultExpanded
           disabled={saving}
           setValue={bibleSettings.setValue}
-          onChanged={() => {}}
           onRecording={setRecording}
           {...bibleSettings.expansionProps}
         />
