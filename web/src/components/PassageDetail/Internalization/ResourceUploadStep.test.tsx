@@ -1,13 +1,22 @@
-import { act, cleanup, render } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { UploadType } from '../../UploadType';
 import {
   ResourceUploadContext,
   type IResourceUploadContext,
 } from './ResourceUploadContext';
+import type { MediaUploadControlsRef } from '../../MediaUploadContent';
 
 type PanelProps = {
   finish: (mediaRemoteIds?: string[]) => Promise<void>;
   uploadMethod?: unknown;
+  controlsRef: React.RefObject<MediaUploadControlsRef>;
+  setHasSubmittableContent: (value: boolean) => void;
 };
 type ContentProps = {
   inValue?: string;
@@ -23,6 +32,32 @@ jest.mock('./ResourceRecordPanel', () => ({
     capturedPanel = props;
     return <div data-testid="passage-record-panel" />;
   },
+}));
+
+jest.mock('react-redux', () => ({
+  shallowEqual: jest.fn(),
+  useSelector: () => ({ upload: 'Upload', next: 'Next' }),
+}));
+jest.mock('../../../selector', () => ({
+  mediaUploadSelector: jest.fn(),
+  resourceSelector: jest.fn(),
+}));
+jest.mock('../../../control', () => ({
+  Button: ({
+    id,
+    onClick,
+    disabled,
+    children,
+  }: {
+    id?: string;
+    onClick?: () => void;
+    disabled?: boolean;
+    children?: React.ReactNode;
+  }) => (
+    <button type="button" id={id} onClick={onClick} disabled={disabled}>
+      {children}
+    </button>
+  ),
 }));
 
 jest.mock('../../MediaUploadContent', () => ({
@@ -183,6 +218,67 @@ describe('ResourceUploadStep', () => {
       /ResourceUploadContext provider/
     );
     spy.mockRestore();
+  });
+
+  it('shows the resource fields for non-audio uploads', () => {
+    renderStep({
+      isAddingAudioResource: false,
+      metaData: <div data-testid="fields" />,
+    });
+
+    expect(screen.getByTestId('fields')).toBeInTheDocument();
+  });
+
+  describe('footer', () => {
+    const footer = () => document.getElementById('uploadSave')!;
+
+    it('stays disabled until the source reports submittable content', () => {
+      renderStep();
+      expect(footer()).toBeDisabled();
+
+      act(() => capturedPanel!.setHasSubmittableContent(true));
+      expect(footer()).toBeEnabled();
+    });
+
+    it('is disabled while the wizard is not ready', () => {
+      renderStep({ ready: false });
+      act(() => capturedPanel!.setHasSubmittableContent(true));
+
+      expect(footer()).toBeDisabled();
+    });
+
+    it('says Upload and submits through the source', () => {
+      renderStep();
+      const submit = jest.fn();
+      capturedPanel!.controlsRef.current.handleAddOrSave = submit;
+      act(() => capturedPanel!.setHasSubmittableContent(true));
+
+      expect(footer()).toHaveTextContent('Upload');
+      fireEvent.click(footer());
+      expect(submit).toHaveBeenCalled();
+    });
+
+    it('says Next when deferred, advances instead of uploading, and shares the wizard controlsRef', () => {
+      const onNext = jest.fn();
+      const submit = jest.fn();
+      const controlsRef = {
+        current: { handleAddOrSave: submit, handleCancel: null },
+      };
+      renderStep({ deferred: { onNext, controlsRef } });
+      act(() => capturedPanel!.setHasSubmittableContent(true));
+
+      expect(footer()).toHaveTextContent('Next');
+      fireEvent.click(footer());
+      expect(onNext).toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      expect(capturedPanel!.controlsRef).toBe(controlsRef);
+    });
+
+    it('shows the validation message', () => {
+      renderStep({ validationMessage: 'one at a time' });
+
+      expect(screen.getByText('one at a time')).toBeInTheDocument();
+    });
   });
 
   it('configures the upload hook from its props', () => {

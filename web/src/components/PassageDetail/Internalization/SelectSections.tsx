@@ -255,6 +255,7 @@ export function SelectSections(props: IProps) {
           </TableBody>
         </Table>
       </StyledPaper>
+      {/* TODO cleanup: consider unifying or pulling out the action footer between here, SelectSections, and ProjectResourceConfigure */}
       <ActionRow>
         {onBack && (
           <Button
