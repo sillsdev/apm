@@ -1,8 +1,9 @@
 import { describe, expect, it, beforeEach } from '@jest/globals';
-import { RecordSchema } from '@orbit/records';
+import { RecordKeyMap, RecordSchema } from '@orbit/records';
 import MemorySource from '@orbit/memory';
 import { related } from '../../crud/related';
 import type { CommentD } from '../../model/comment';
+import type { MediaFileD } from '../../model';
 
 import type { SectionD } from '../../model/section';
 import { restoreAfterPendingUpload } from './restoreAfterPendingUpload';
@@ -27,9 +28,12 @@ const schema = new RecordSchema({
       attributes: {
         transcription: { type: 'string' },
         dateUpdated: { type: 'string' },
+        offlineId: { type: 'string' },
+        audioUrl: { type: 'string' },
       },
       relationships: {
         lastModifiedByUser: { kind: 'hasOne', type: 'user' },
+        sourceMedia: { kind: 'hasOne', type: 'mediafile' },
       },
     },
     intellectualproperty: {
@@ -226,5 +230,107 @@ describe('restoreAfterPendingUpload (TT-7363)', () => {
       id: 'sec-1',
     }) as SectionD;
     expect(related(section, 'titleMediafile')).toBe('media-1');
+  });
+});
+
+describe('restoreAfterPendingUpload sourceMedia', () => {
+  const user = 'user-1';
+  const takeKey = 'upload-pending-careful-1';
+  let memory: MemorySource;
+  let keyMap: RecordKeyMap;
+
+  const updates: unknown[] = [];
+
+  beforeEach(async () => {
+    keyMap = new RecordKeyMap();
+    memory = new MemorySource({ schema, keyMap });
+    updates.length = 0;
+    memory.on('update', (t: unknown) => {
+      updates.push(t);
+    });
+    // The Careful Speech take recorded offline is on the server now: its
+    // local copy (id = Upload Pending key) is gone, and the pulled row
+    // carries the key as offlineId.
+    keyMap.pushRecord({
+      type: 'mediafile',
+      id: 'careful-local',
+      keys: { remoteId: '49169' },
+    });
+    keyMap.pushRecord({
+      type: 'mediafile',
+      id: 'lwc-local',
+      keys: { remoteId: '49170' },
+    });
+    await memory.sync((t) => [
+      t.addRecord({ type: 'user', id: user, attributes: {} }),
+      t.addRecord({
+        type: 'mediafile',
+        id: 'careful-local',
+        attributes: { offlineId: takeKey },
+      }),
+      t.addRecord({
+        type: 'mediafile',
+        id: 'lwc-local',
+        attributes: {},
+        relationships: { sourceMedia: { data: null } },
+      }),
+    ]);
+  });
+
+  const lwcSource = () =>
+    related(
+      memory.cache.getRecordSync({
+        type: 'mediafile',
+        id: 'lwc-local',
+      }) as MediaFileD,
+      'sourceMedia'
+    );
+
+  it('links to the server row of a source take recorded offline', async () => {
+    await restoreAfterPendingUpload({
+      mediaId: 'lwc-local',
+      restore: { kind: 'sourceMedia', sourceMediaId: takeKey },
+      memory,
+      user,
+    });
+    expect(lwcSource()).toBe('careful-local');
+  });
+
+  it('links by server id', async () => {
+    await restoreAfterPendingUpload({
+      mediaId: 'lwc-local',
+      restore: { kind: 'sourceMedia', sourceMediaId: '49169' },
+      memory,
+      user,
+    });
+    expect(lwcSource()).toBe('careful-local');
+  });
+
+  it('sends nothing when the source has no server row', async () => {
+    await restoreAfterPendingUpload({
+      mediaId: 'lwc-local',
+      restore: { kind: 'sourceMedia', sourceMediaId: 'gone-key' },
+      memory,
+      user,
+    });
+    expect(updates).toHaveLength(0);
+    expect(lwcSource()).toBeFalsy();
+  });
+
+  it('sends nothing when the link is already there', async () => {
+    await memory.sync((t) => [
+      t.replaceRelatedRecord(
+        { type: 'mediafile', id: 'lwc-local' },
+        'sourceMedia',
+        { type: 'mediafile', id: 'careful-local' }
+      ),
+    ]);
+    await restoreAfterPendingUpload({
+      mediaId: 'lwc-local',
+      restore: { kind: 'sourceMedia', sourceMediaId: takeKey },
+      memory,
+      user,
+    });
+    expect(updates).toHaveLength(0);
   });
 });

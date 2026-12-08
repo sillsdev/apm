@@ -54,6 +54,10 @@ import {
   uploadPendingBlobCountForProjects,
   type UploadPendingRequest,
 } from './uploadPendingBlobs';
+import {
+  holdUploadPendingOps,
+  uploadPendingHeldOps,
+} from './uploadPendingHeldOps';
 
 const record = (
   over: Partial<PendingUploadMediaRecord> = {}
@@ -444,6 +448,24 @@ describe('listUploadPendingEntriesForProjects', () => {
     const all = await listUploadPendingEntriesForProjects(mine);
     expect(all.map((e) => e.key)).toEqual(['earlier', 'later']);
     expect(await uploadPendingBlobCountForProjects(mine)).toBe(2);
+  });
+});
+
+describe('held changes', () => {
+  it('a re-save before the upload keeps the changes held on the take', async () => {
+    await save('k1');
+    const segments = {
+      op: 'replaceAttribute',
+      record: { type: 'mediafile', id: 'k1' },
+      attribute: 'segments',
+      value: '[{"name":"clause"}]',
+    } as const;
+    await holdUploadPendingOps('k1', [segments]);
+
+    // The drain saves the take again before each cloud attempt.
+    await save('k1');
+
+    expect(await uploadPendingHeldOps('k1')).toEqual([segments]);
   });
 });
 

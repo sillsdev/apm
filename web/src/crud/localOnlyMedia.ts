@@ -151,6 +151,53 @@ export const splitLocalOnlyOps = (
 };
 
 /**
+ * Attributes of a take that its upload sets on the server row, or that only
+ * mean something on this device (a `local-media:` audio path, the -1 the
+ * local record uses for "no id", and so on). A held `updateRecord` of the
+ * take re-asserts every attribute of the local-only record, so these are
+ * left out of its replay: sent as they are, they overwrite the server's file
+ * fields with local ones, or name a row that does not exist (the server then
+ * fails to persist the change).
+ */
+const UPLOAD_OWNED_ATTRIBUTES = new Set([
+  'audioUrl',
+  's3file',
+  'originalFile',
+  'contentType',
+  'filesize',
+  'duration',
+  'eafUrl',
+  'versionNumber',
+  'offlineId',
+  'sourceMediaOfflineId',
+  'dateCreated',
+  'lastModifiedBy',
+  'resourcePassageId',
+  'planId',
+  'artifactTypeId',
+  'passageId',
+  'userId',
+  'recordedbyUserId',
+  'recordedByUserId',
+  'sourceMediaId',
+]);
+
+/**
+ * A held `updateRecord` of the take itself, keeping only what the user
+ * changed. Its links are left out too: the upload's POST set them, and a
+ * link edit is its own held `replaceRelatedRecord`.
+ */
+const userEditsOf = (rec: Partial<InitializedRecord>) => {
+  const attributes = Object.fromEntries(
+    Object.entries(rec.attributes ?? {}).filter(
+      ([name]) => !UPLOAD_OWNED_ATTRIBUTES.has(name)
+    )
+  );
+  const { relationships: _links, ...rest } = rec;
+  return { ...rest, attributes };
+};
+
+/**
  * The held changes of one take, ready to replay once it is on the server:
  * every reference to the take names `serverRecordId` instead, the record in
  * memory that now stands for the server row. Replayed through memory.update,
@@ -185,9 +232,14 @@ export const heldOpsToReplay = (
     // A change to a record removed since would fail the whole replay.
     if (o.record && !exists(to(o.record))) return [];
     if (op.op === 'addRecord' && o.record && onServer(o.record)) return [];
+    const isTake = o.record?.type === 'mediafile' && o.record.id === take;
+    const record =
+      o.record && op.op === 'updateRecord' && isTake
+        ? userEditsOf(o.record as Partial<InitializedRecord>)
+        : o.record;
     return {
       ...op,
-      ...(o.record ? { record: { ...o.record, ...to(o.record) } } : {}),
+      ...(o.record && record ? { record: { ...record, ...to(o.record) } } : {}),
       ...(o.relatedRecord ? { relatedRecord: to(o.relatedRecord) } : {}),
       ...(o.relatedRecords ? { relatedRecords: o.relatedRecords.map(to) } : {}),
     } as RecordOperation;
