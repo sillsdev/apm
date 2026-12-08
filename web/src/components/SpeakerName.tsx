@@ -133,7 +133,14 @@ function SpeakerSelectDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onCancel} maxWidth="sm" fullWidth>
+    <Dialog
+      open={open}
+      onClose={(_event, reason) => {
+        if (reason !== 'backdropClick') onCancel();
+      }}
+      maxWidth="sm"
+      fullWidth
+    >
       <DialogTitle>
         <Stack direction="row" spacing={1} alignItems="center">
           <SupportAgentIcon />
