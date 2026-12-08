@@ -31,7 +31,7 @@ export const PersonalItem = () => {
   const orgs = useOrbitData<OrganizationD[]>('organization');
   const getGlobal = useGetGlobal();
   const [editOpen, setEditOpen] = useState(false);
-  const { createBible, updateBible } = useBible();
+  const { saveBible } = useBible();
   const { startSave, waitForSave } = useContext(UnsavedContext).state;
   const [sortVisible, setSortVisible] = useState(false);
   const [showWorkflow, setShowWorkflow] = useState(false);
@@ -49,21 +49,7 @@ export const PersonalItem = () => {
     values: ITeamDialog,
     cb?: (id: string) => Promise<void>
   ) => {
-    if (values.bible)
-      if (!values.bible.id) {
-        await createBible(
-          values.bible,
-          values.bibleMediafile,
-          values.isoMediafile,
-          values.team.id
-        );
-      } else
-        await updateBible(
-          values.bible,
-          values.bibleMediafile,
-          values.isoMediafile,
-          values.team.id
-        );
+    await saveBible(values, values.team.id);
 
     teamUpdate(values.team);
 

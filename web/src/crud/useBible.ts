@@ -15,6 +15,13 @@ export const pubDataCopyright = 'copyright';
 export const pubDataLangProps = 'langProps';
 export const pubDataNoteLabel = 'noteLabel';
 
+/** A Bible draft and its recordings, saved together. */
+export interface BibleSaveValues {
+  bible?: BibleD;
+  bibleMediafile: string;
+  isoMediafile: string;
+}
+
 export const useBible = () => {
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
@@ -143,6 +150,18 @@ export const useBible = () => {
     return memory.update(ops);
   };
 
+  /** Saves the draft, if there is one, for the owning team. */
+  const saveBible = async (
+    { bible, bibleMediafile, isoMediafile }: BibleSaveValues,
+    ownerOrganization: string
+  ) => {
+    if (!bible) return;
+    if (bible.id)
+      await updateBible(bible, bibleMediafile, isoMediafile, ownerOrganization);
+    else
+      await createBible(bible, bibleMediafile, isoMediafile, ownerOrganization);
+  };
+
   const getPublishingData = (label: string, bible?: Bible) => {
     if (!bible) return undefined;
     return getParam(label, bible.attributes?.publishingData);
@@ -158,6 +177,7 @@ export const useBible = () => {
     getOrgBibleRec,
     createBible,
     updateBible,
+    saveBible,
     getPublishingData,
     setPublishingData,
   };

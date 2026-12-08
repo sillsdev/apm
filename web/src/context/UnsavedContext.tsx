@@ -41,6 +41,8 @@ const initState = {
   saveRequested: (toolId: string) => false,
   clearRequested: (toolId: string) => false,
   isChanged: (toolId: string) => false,
+  /** The error a tool reported for its last save, or ''. */
+  saveError: (toolId: string) => '',
   toolsChanged: {} as IIndexableSaveInfo<SaveInfo>,
 };
 
@@ -211,6 +213,8 @@ const UnsavedProvider = (props: PropsWithChildren) => {
   const clearRequested = (toolId: string) => {
     return toolsChangedRef.current[toolId]?.clearChanged || false;
   };
+  const saveError = (toolId: string) =>
+    toolsChangedRef.current[toolId]?.saveError || '';
   const isChanged = (toolId: string) => {
     return (
       toolsChangedRef.current[toolId] !== undefined &&
@@ -353,6 +357,7 @@ const UnsavedProvider = (props: PropsWithChildren) => {
           saveRequested,
           clearRequested,
           isChanged,
+          saveError,
           toolsChanged,
         },
         setState,

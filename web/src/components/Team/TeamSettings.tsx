@@ -87,11 +87,21 @@ interface IProps {
   setTtsVoices?: (value: TtsVoiceSettings) => void;
   /** Selected workflow process while adding a team (no org steps yet). */
   process?: string;
+  /** Locks every setting, e.g. while the team saves. */
+  disabled?: boolean;
 }
 
 export function TeamSettings(props: IProps) {
-  const { mode, team, values, setValue, ttsVoices, setTtsVoices, process } =
-    props;
+  const {
+    mode,
+    team,
+    values,
+    setValue,
+    ttsVoices,
+    setTtsVoices,
+    process,
+    disabled,
+  } = props;
   const ctx = React.useContext(TeamContext);
   const [permissions, setPermissions] = useState(true);
   const [voiceVisible, setVoiceVisible] = useState(false);
@@ -177,128 +187,140 @@ export function TeamSettings(props: IProps) {
         >
           {t.settings}
         </AccordionSummary>
-        <Details>
-          <Stack spacing={1}>
-            {team?.id !== personalTeam && (
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={permissions}
-                    onChange={handlePermissionSwitch}
-                  />
+        <Details id="panel0a-content">
+          {/* FormControl passes disabled to the checkboxes and radios inside */}
+          <FormControl disabled={disabled} fullWidth>
+            <Stack spacing={1}>
+              {team?.id !== personalTeam && (
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={permissions}
+                      onChange={handlePermissionSwitch}
+                    />
+                  }
+                  labelPlacement="end"
+                  label={t.projectPermissions}
+                />
+              )}
+              <Options
+                label={t.workflowProgression}
+                defaultValue={
+                  workflowProgression === WorkflowProgression.Step
+                    ? t.workflowProgressionStep
+                    : t.workflowProgressionPassage
                 }
-                labelPlacement="end"
-                label={t.projectPermissions}
+                options={workflowOptions}
+                onChange={setProgression}
               />
-            )}
-            <Options
-              label={t.workflowProgression}
-              defaultValue={
-                workflowProgression === WorkflowProgression.Step
-                  ? t.workflowProgressionStep
-                  : t.workflowProgressionPassage
-              }
-              options={workflowOptions}
-              onChange={setProgression}
-            />
-            {showTtsVoices && (
-              <Box>
-                <Tooltip title={canSetTtsVoices ? '' : ts.mustBeOnline}>
-                  {/* span keeps the tooltip on a disabled button */}
-                  <span>
-                    <Button
-                      id="ttsVoices"
-                      variant="outlined"
-                      startIcon={<RecordVoiceOverIcon />}
-                      disabled={!canSetTtsVoices}
-                      onClick={() => setTtsVoicesVisible(true)}
-                    >
-                      {tv.title}
-                    </Button>
-                  </span>
-                </Tooltip>
-              </Box>
-            )}
+              {showTtsVoices && (
+                <Box>
+                  <Tooltip title={canSetTtsVoices ? '' : ts.mustBeOnline}>
+                    {/* span keeps the tooltip on a disabled button */}
+                    <span>
+                      <Button
+                        id="ttsVoices"
+                        variant="outlined"
+                        startIcon={<RecordVoiceOverIcon />}
+                        disabled={!canSetTtsVoices || disabled}
+                        onClick={() => setTtsVoicesVisible(true)}
+                      >
+                        {tv.title}
+                      </Button>
+                    </span>
+                  </Tooltip>
+                </Box>
+              )}
 
-            <FormControl
-              component="fieldset"
-              sx={{ border: '1px solid grey', mr: 1, px: 2 }}
-            >
-              <FormLabel sx={{ color: 'secondary.main' }}>
-                {t.experimentalFeatures}
-              </FormLabel>
-              {!offline && (
-                <Stack direction="row" spacing={1}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={
-                          values?.features?.[FeatureSlug.NoNoise] ?? false
+              <FormControl
+                component="fieldset"
+                disabled={disabled}
+                sx={{ border: '1px solid grey', mr: 1, px: 2 }}
+              >
+                <FormLabel sx={{ color: 'secondary.main' }}>
+                  {t.experimentalFeatures}
+                </FormLabel>
+                {!offline && (
+                  <Stack direction="row" spacing={1}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={
+                            values?.features?.[FeatureSlug.NoNoise] ?? false
+                          }
+                          onChange={handleFeatures(FeatureSlug.NoNoise)}
+                        />
+                      }
+                      label={
+                        <Badge badgeContent={ts.ai}>{t.reduceNoise}</Badge>
+                      }
+                    />
+                  </Stack>
+                )}
+                {!offline && (
+                  <Stack direction="row" spacing={1}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={
+                            values?.features?.[FeatureSlug.DeltaVoice] ?? false
+                          }
+                          onChange={handleFeatures(FeatureSlug.DeltaVoice)}
+                        />
+                      }
+                      label={
+                        <Badge badgeContent={ts.ai}>{t.convertVoice}</Badge>
+                      }
+                    />
+                    {mode !== DialogMode.add && (
+                      <IconButton
+                        onClick={() => setVoiceVisible(true)}
+                        disabled={
+                          !values?.features?.[FeatureSlug.DeltaVoice] ||
+                          disabled
                         }
-                        onChange={handleFeatures(FeatureSlug.NoNoise)}
-                      />
-                    }
-                    label={<Badge badgeContent={ts.ai}>{t.reduceNoise}</Badge>}
-                  />
-                </Stack>
-              )}
-              {!offline && (
-                <Stack direction="row" spacing={1}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={
-                          values?.features?.[FeatureSlug.DeltaVoice] ?? false
-                        }
-                        onChange={handleFeatures(FeatureSlug.DeltaVoice)}
-                      />
-                    }
-                    label={<Badge badgeContent={ts.ai}>{t.convertVoice}</Badge>}
-                  />
-                  {mode !== DialogMode.add && (
-                    <IconButton
-                      onClick={() => setVoiceVisible(true)}
-                      disabled={!values?.features?.[FeatureSlug.DeltaVoice]}
-                    >
-                      <SettingsIcon />
-                    </IconButton>
-                  )}
-                </Stack>
-              )}
-              {!offline && (
-                <Stack direction="row" spacing={1}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={
-                          values?.features?.[FeatureSlug.AiTranscribe] ?? false
-                        }
-                        onChange={handleFeatures(FeatureSlug.AiTranscribe)}
-                      />
-                    }
-                    label={
-                      <Badge badgeContent={ts.ai}>{t.recognizeSpeech}</Badge>
-                    }
-                  />
-                </Stack>
-              )}
-              {isElectron && (
-                <Stack direction="row" spacing={1}>
-                  <FormControlLabel
-                    control={
-                      <Checkbox
-                        checked={
-                          values?.features?.[FeatureSlug.Normalize] ?? false
-                        }
-                        onChange={handleFeatures(FeatureSlug.Normalize)}
-                      />
-                    }
-                    label={t.normalize}
-                  />
-                </Stack>
-              )}
-            </FormControl>
-          </Stack>
+                      >
+                        <SettingsIcon />
+                      </IconButton>
+                    )}
+                  </Stack>
+                )}
+                {!offline && (
+                  <Stack direction="row" spacing={1}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={
+                            values?.features?.[FeatureSlug.AiTranscribe] ??
+                            false
+                          }
+                          onChange={handleFeatures(FeatureSlug.AiTranscribe)}
+                        />
+                      }
+                      label={
+                        <Badge badgeContent={ts.ai}>{t.recognizeSpeech}</Badge>
+                      }
+                    />
+                  </Stack>
+                )}
+                {isElectron && (
+                  <Stack direction="row" spacing={1}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={
+                            values?.features?.[FeatureSlug.Normalize] ?? false
+                          }
+                          onChange={handleFeatures(FeatureSlug.Normalize)}
+                        />
+                      }
+                      label={t.normalize}
+                    />
+                  </Stack>
+                )}
+              </FormControl>
+            </Stack>
+          </FormControl>
         </Details>
       </Accordion>
 
