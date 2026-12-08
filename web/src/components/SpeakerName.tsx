@@ -32,6 +32,196 @@ function normalizedSpeakerName(raw: string | undefined | null): string | null {
   return t.length === 0 ? null : t;
 }
 
+function findSpeaker(speakers: NameOptionType[], name: string) {
+  const normalized = normalizedSpeakerName(name);
+  if (!normalized) return undefined;
+  const n = normalized.toLocaleLowerCase();
+  return speakers.find((s) => {
+    const sn = normalizedSpeakerName(s.name);
+    return sn != null && sn.toLocaleLowerCase() === n;
+  });
+}
+
+const getOptionLabel = (option: string | NameOptionType) => {
+  if (typeof option === 'string') {
+    return option;
+  }
+  if (option.inputValue) {
+    return option.inputValue;
+  }
+  return option.name;
+};
+
+interface ISelectDialogProps {
+  open: boolean;
+  name: string;
+  speakers: NameOptionType[];
+  planId?: string;
+  noNewVoice?: boolean | undefined;
+  team?: string | undefined;
+  aiip: boolean;
+  onCommit: (name: string) => void;
+  onCancel: () => void;
+}
+
+function SpeakerSelectDialog({
+  open,
+  name,
+  speakers,
+  planId,
+  noNewVoice,
+  team,
+  aiip,
+  onCommit,
+  onCancel,
+}: ISelectDialogProps) {
+  // A new speaker (not yet on the list) the user picked; it becomes the
+  // speaker only once rights are provided. null = nothing pending.
+  const [pendingSpeaker, setPendingSpeaker] = React.useState<string | null>(
+    null
+  );
+  const value = React.useMemo<NameOptionType>(
+    () => ({ name: pendingSpeaker ?? name }),
+    [pendingSpeaker, name]
+  );
+  const typedTextRef = React.useRef<string>('');
+  const { showMessage } = useSnackBar();
+  const t: ICommunityStrings = useSelector(communitySelector, shallowEqual);
+  const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
+
+  // rights given now or "later"
+  const handleRightsProvided = () => {
+    if (pendingSpeaker) onCommit(pendingSpeaker);
+  };
+
+  const handleNameChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    typedTextRef.current = event.target.value;
+  };
+
+  const handleSelect = (newValue: string | NameOptionType | null) => {
+    const nextName = normalizedSpeakerName(getOptionLabel(newValue ?? ''));
+    // Handled now; don't re-select it on a later blur.
+    typedTextRef.current = '';
+    // Cleared / empty: nothing pending, keep dialog open.
+    if (!nextName) {
+      setPendingSpeaker(null);
+      return;
+    }
+
+    if (findSpeaker(speakers, nextName)) {
+      onCommit(nextName);
+      return;
+    }
+
+    if (noNewVoice) {
+      showMessage(t.noVoiceCreation);
+      setPendingSpeaker(null);
+      return;
+    }
+    setPendingSpeaker(nextName);
+  };
+
+  const handleLeave = (event: any, reason: string) => {
+    const nextFocusId = event?.relatedTarget?.id;
+    if (
+      reason === 'blur' &&
+      typedTextRef.current &&
+      nextFocusId !== 'uploadCancel' &&
+      nextFocusId !== 'speakerCancel'
+    )
+      handleSelect(typedTextRef.current);
+  };
+
+  return (
+    <Dialog open={open} onClose={onCancel} maxWidth="sm" fullWidth>
+      <DialogTitle>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <SupportAgentIcon />
+          <span>{t.selectSpeaker}</span>
+        </Stack>
+      </DialogTitle>
+      <DialogContent>
+        <Autocomplete
+          value={value}
+          onChange={(_event, newValue) => handleSelect(newValue)}
+          onClose={handleLeave}
+          filterOptions={(options, params) => {
+            const filtered = filter(options, params);
+
+            const { inputValue } = params;
+            const trimmed = normalizedSpeakerName(inputValue);
+            const isExisting =
+              trimmed != null &&
+              options.some(
+                (option) => normalizedSpeakerName(option.name) === trimmed
+              );
+            if (trimmed && !isExisting) {
+              filtered.push({
+                inputValue: trimmed,
+                name: t.addSpeaker.replace('{0}', trimmed),
+              });
+            }
+
+            return filtered;
+          }}
+          selectOnFocus
+          clearOnBlur
+          handleHomeEndKeys
+          id="speaker-name"
+          options={speakers}
+          getOptionLabel={getOptionLabel}
+          renderOption={(props, option, state) => (
+            <li {...props} key={`spkr-opt-${state.index}`}>
+              {option.name}
+            </li>
+          )}
+          sx={{ width: '100%', marginTop: '5px' }}
+          freeSolo
+          renderInput={(params) => {
+            const { size, InputLabelProps, ...restParams } = params;
+            const { className, ...restInputLabelProps } = InputLabelProps || {};
+            return (
+              <TextField
+                required
+                {...restParams}
+                {...(size && { size })}
+                slotProps={{
+                  inputLabel: {
+                    ...restInputLabelProps,
+                    ...(className && { className }),
+                  },
+                }}
+                label={t.speaker}
+                onChange={handleNameChange}
+              />
+            );
+          }}
+        />
+        {pendingSpeaker && (
+          <>
+            <Typography sx={{ my: 2 }}>
+              {aiip ? t.voiceRights : t.releaseRights}
+            </Typography>
+            <ProvideRights
+              planId={planId}
+              speaker={pendingSpeaker}
+              recordType={ArtifactTypeSlug.IntellectualProperty}
+              onRights={handleRightsProvided}
+              team={team}
+              aiip={aiip}
+            />
+          </>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button id="speakerCancel" onClick={onCancel}>
+          {ts.cancel}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 interface IProps {
   name: string;
   planId?: string;
@@ -54,15 +244,12 @@ export function SpeakerName({
   disabled,
 }: IProps) {
   const ipRecs = useOrbitData<IntellectualProperty[]>('intellectualproperty');
-  const [value, setValue] = React.useState<NameOptionType | null>({ name });
-  const valueRef = React.useRef<string>('');
   const [showSelectDialog, setShowSelectDialog] = React.useState(false);
+  // Bumped on each open so the dialog remounts with fresh pending state.
+  const [dialogKey, setDialogKey] = React.useState(0);
   const [organization] = useGlobal('organization');
-  const { showMessage } = useSnackBar();
   const [memory] = useGlobal('memory');
   const t: ICommunityStrings = useSelector(communitySelector, shallowEqual);
-  const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
-  const [hasNoRights, setHasNoRights] = React.useState(false);
 
   const speakers = React.useMemo((): NameOptionType[] => {
     const orgId = team || organization;
@@ -90,166 +277,32 @@ export function SpeakerName({
     return newSpeakers;
   }, [ipRecs, team, organization, aiip, memory]);
 
-  const handleRights = () => {
-    onRights && onRights(false);
-    if (noNewVoice) {
-      showMessage(t.noVoiceCreation);
-      onChange?.(name);
-      return;
-    }
-    setHasNoRights(true);
-  };
-
-  const nameReset = () => {
-    valueRef.current = '';
-    onChange && onChange('');
-    onRights && onRights(false);
-    setHasNoRights(false);
-  };
-
-  const getOptionLabel = (option: string | NameOptionType) => {
-    // Value selected with enter, right from the input
-    if (typeof option === 'string') {
-      return option;
-    }
-    // Add "xxx" option created dynamically
-    if (option.inputValue) {
-      return option.inputValue;
-    }
-    // Regular option
-    return option.name;
-  };
-
-  const handleRightsChange = (hasRights: boolean) => {
-    onRights && onRights(hasRights);
-    setHasNoRights(false);
-    setShowSelectDialog(false);
-  };
-
-  const handleNameChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    valueRef.current = event.target.value;
-    onRights && onRights(false);
-  };
-
-  const inList = (name: string) => {
-    const normalized = normalizedSpeakerName(name);
-    if (!normalized) return undefined;
-    const n = normalized.toLocaleLowerCase();
-    return speakers.find((s) => {
-      const sn = normalizedSpeakerName(s.name);
-      return sn != null && sn.toLocaleLowerCase() === n;
-    });
-  };
-
-  const handleChoice = (newValue: string | NameOptionType | null) => {
-    if (newValue === null) {
-      nameReset();
-    } else if (typeof newValue === 'string') {
-      const n = normalizedSpeakerName(newValue);
-      if (!n) {
-        nameReset();
-        return;
-      }
-      valueRef.current = n;
-      setValue({ name: n });
-      onChange && onChange(n);
-      if (inList(n)) {
-        onRights && onRights(true);
-        setHasNoRights(false);
-      } else handleRights();
-    } else if (newValue && newValue.inputValue) {
-      const n = normalizedSpeakerName(newValue.inputValue);
-      if (!n) {
-        nameReset();
-        return;
-      }
-      valueRef.current = n;
-      setValue({ name: n });
-      onChange && onChange(n);
-      if (inList(n)) {
-        onRights && onRights(true);
-        setHasNoRights(false);
-      } else handleRights();
-    } else {
-      setValue(newValue);
-      if (newValue) {
-        const n = normalizedSpeakerName(newValue.name);
-        if (!n) {
-          nameReset();
-          return;
-        }
-        valueRef.current = n;
-        onChange && onChange(n);
-        onRights && onRights(true);
-        setHasNoRights(false);
-      }
-    }
-  };
-
-  const handleLeave = (event: any, reason: string) => {
-    if (
-      reason === 'blur' &&
-      valueRef.current &&
-      event?.relatedTarget?.id !== 'uploadCancel'
-    )
-      handleChoice(valueRef.current);
-  };
-
+  // TODO cleanup: this effect pushes derived info ("name is a known rights
+  // holder") into parent state. Parents should derive it instead, e.g. extract
+  // the speakers list into a hook and compute hasRights from it, or have every
+  // parent trust a preselected speaker (AudacityManager doesn't yet). Do it
+  // with the speaker-rights consistency follow-up, since it changes how parents
+  // track rights.
   React.useEffect(() => {
-    if (inList(name)) {
-      onRights && onRights(true);
+    if (findSpeaker(speakers, name)) {
+      onRights?.(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [speakers, name]);
 
-  React.useEffect(() => {
-    const newName = valueRef.current ? valueRef.current : name;
-    if (value?.name !== newName) setValue({ name: newName });
-  }, [name, value?.name]);
-
   const handleOpenSelectDialog = () => {
+    setDialogKey((k) => k + 1);
     setShowSelectDialog(true);
   };
 
-  const handleCloseSelectDialog = () => {
+  const handleCommit = (newName: string) => {
     setShowSelectDialog(false);
+    onChange?.(newName);
+    onRights?.(true);
   };
 
-  const handleSelectAndClose = (newValue: string | NameOptionType | null) => {
-    // Keep the dialog open when adding a new speaker so ProvideRights can
-    // show inline. Existing speakers confirm rights and close.
-    if (newValue === null) {
-      nameReset();
-      return;
-    }
-    const rawName =
-      typeof newValue === 'string'
-        ? newValue
-        : newValue.inputValue
-          ? newValue.inputValue
-          : newValue.name;
-
-    const nextName = normalizedSpeakerName(rawName);
-    // If empty, keep dialog open (don't launch rights).
-    if (!nextName) {
-      nameReset();
-      setValue({ name: '' });
-      return;
-    }
-
-    valueRef.current = nextName;
-    setValue({ name: nextName });
-    onChange && onChange(nextName);
-
-    if (inList(nextName)) {
-      onRights && onRights(true);
-      setHasNoRights(false);
-      setShowSelectDialog(false);
-    } else {
-      onRights && onRights(false);
-      setHasNoRights(true);
-      // keep dialog open
-    }
+  const handleCancel = () => {
+    setShowSelectDialog(false);
   };
 
   const buttonText = name?.trim() === '' ? t.selectSpeaker + '...' : name;
@@ -264,96 +317,18 @@ export function SpeakerName({
       >
         {buttonText}
       </Button>
-      <Dialog
+      <SpeakerSelectDialog
+        key={dialogKey}
         open={showSelectDialog}
-        onClose={handleCloseSelectDialog}
-        maxWidth="sm"
-        fullWidth
-      >
-        <DialogTitle>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <SupportAgentIcon />
-            <span>{t.selectSpeaker}</span>
-          </Stack>
-        </DialogTitle>
-        <DialogContent>
-          <Autocomplete
-            value={value}
-            onChange={(_event, newValue) => handleSelectAndClose(newValue)}
-            onClose={handleLeave}
-            filterOptions={(options, params) => {
-              const filtered = filter(options, params);
-
-              const { inputValue } = params;
-              const trimmed = normalizedSpeakerName(inputValue);
-              const isExisting =
-                trimmed != null &&
-                options.some(
-                  (option) => normalizedSpeakerName(option.name) === trimmed
-                );
-              if (trimmed && !isExisting) {
-                filtered.push({
-                  inputValue: trimmed,
-                  name: t.addSpeaker.replace('{0}', trimmed),
-                });
-              }
-
-              return filtered;
-            }}
-            selectOnFocus
-            clearOnBlur
-            handleHomeEndKeys
-            id="speaker-name"
-            options={speakers}
-            getOptionLabel={getOptionLabel}
-            renderOption={(props, option, state) => (
-              <li {...props} key={`spkr-opt-${state.index}`}>
-                {option.name}
-              </li>
-            )}
-            sx={{ width: '100%', marginTop: '5px' }}
-            freeSolo
-            renderInput={(params) => {
-              const { size, InputLabelProps, ...restParams } = params;
-              const { className, ...restInputLabelProps } =
-                InputLabelProps || {};
-              return (
-                <TextField
-                  required
-                  {...restParams}
-                  {...(size && { size })}
-                  slotProps={{
-                    inputLabel: {
-                      ...restInputLabelProps,
-                      ...(className && { className }),
-                    },
-                  }}
-                  label={t.speaker}
-                  onChange={handleNameChange}
-                />
-              );
-            }}
-          />
-          {hasNoRights && (
-            <>
-              <Typography sx={{ my: 2 }}>
-                {aiip ? t.voiceRights : t.releaseRights}
-              </Typography>
-              <ProvideRights
-                planId={planId}
-                speaker={value?.name || ''}
-                recordType={ArtifactTypeSlug.IntellectualProperty}
-                onRights={handleRightsChange}
-                team={team}
-                aiip={aiip}
-              />
-            </>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={handleCloseSelectDialog}>{ts.cancel}</Button>
-        </DialogActions>
-      </Dialog>
+        name={name}
+        speakers={speakers}
+        planId={planId}
+        noNewVoice={noNewVoice}
+        team={team}
+        aiip={aiip}
+        onCommit={handleCommit}
+        onCancel={handleCancel}
+      />
     </>
   );
 }
