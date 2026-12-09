@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useSelector } from 'react-redux';
 import { useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
@@ -116,8 +117,9 @@ export const usePassageAudioSave = ({
     if (!currentBlob || currentBlob === savedBlob) return;
     if (!enabled || saving) return;
     if (!offline && !connected) return;
+    // flushSync renders the running autosave right away, so save() can never miss it
     const timer = setTimeout(
-      () => void track(saveAs(currentBlob, AutosaveSuffix)),
+      () => flushSync(() => void track(saveAs(currentBlob, AutosaveSuffix))),
       AutosaveIntervalMs
     );
     return () => clearTimeout(timer);
