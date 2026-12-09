@@ -108,12 +108,10 @@ export function AddResourceWizard({
                   beforeUpload: w.handleBeforeUpload,
                   cancelled: w.cancelled,
                   pendingRestore: w.pendingRestore,
-                  deferred:
+                  controlsRef: w.controlsRef,
+                  onNext:
                     w.uploadType === UploadType.ProjectResource
-                      ? {
-                          onNext: w.handleUploadStepNext,
-                          controlsRef: w.controlsRef,
-                        }
+                      ? w.handleUploadStepNext
                       : undefined,
                 }}
               >

@@ -1,10 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Box, DialogActions, Typography } from '@mui/material';
 import { shallowEqual, useSelector } from 'react-redux';
-import MediaUploadContent, {
-  type MediaUploadControlsRef,
-} from '../../MediaUploadContent';
+import MediaUploadContent from '../../MediaUploadContent';
 import ResourceRecordPanel from './ResourceRecordPanel';
+import UploadRecordToggle, { AudioAddMode } from './UploadRecordToggle';
 import { useMediaUpload } from '../../../crud';
 import { splitFaithbridgeValue } from '../../../utils/contentType';
 import { UploadType } from '../../UploadType';
@@ -17,15 +16,9 @@ import {
 import { mediaUploadSelector, resourceSelector } from '../../../selector';
 
 /**
- * The add-resource wizard's step-1 body, embedded (no dialog of its own) so the
+ * The add-resource wizard's step-1 body, embedded so the
  * wizard shows/hides it as a step and it stays mounted across the flow — a
- * recorded take survives Next→Back. Drives the shared useMediaUpload pipeline
- * directly (the standalone dialog path is Uploader). Reads its inputs from
- * ResourceUploadContext.
- *
- * Layout: source (file picker, or Upload | Record for audio), then the resource
- * fields (`metaData`), then one footer. The fields and footer are siblings of
- * the source, so switching Upload ↔ Record never remounts them.
+ * recorded take survives Next→Back.
  */
 export function ResourceUploadStep() {
   const {
@@ -43,7 +36,8 @@ export function ResourceUploadStep() {
     cancelled,
     pendingRestore,
     onFiles,
-    deferred,
+    controlsRef,
+    onNext,
   } = useResourceUploadContext();
   const tu: IMediaUploadStrings = useSelector(
     mediaUploadSelector,
@@ -54,13 +48,9 @@ export function ResourceUploadStep() {
     shallowEqual
   );
 
-  // The active source registers its submit here. When deferred, the wizard's
-  // ref is used so SelectSections can fire the held upload later.
-  const localControlsRef = useRef<MediaUploadControlsRef>({
-    handleAddOrSave: null,
-    handleCancel: null,
-  });
-  const controlsRef = deferred?.controlsRef ?? localControlsRef;
+  const [mode, setMode] = useState(AudioAddMode.Upload);
+  // Blocks switching to Upload while a recording is in progress.
+  const [isRecording, setIsRecording] = useState(false);
   // Whether the active source has content to submit. The footer combines it
   // with `ready`, the wizard's own form validity (title; one general resource
   // at a time).
@@ -93,8 +83,15 @@ export function ResourceUploadStep() {
     await finish?.(mediaRemoteIds);
   };
 
+  const handleModeChange = (nextMode: AudioAddMode) => {
+    if (isRecording && nextMode === AudioAddMode.Upload) return;
+    onFiles?.([]);
+    setHasSubmittableContent(false);
+    setMode(nextMode);
+  };
+
   const handleSubmit =
-    deferred?.onNext ?? (() => controlsRef.current.handleAddOrSave?.());
+    onNext ?? (() => controlsRef.current.handleAddOrSave?.());
 
   return (
     <Box
@@ -117,12 +114,18 @@ export function ResourceUploadStep() {
           gap: 2,
         }}
       >
-        {isAddingAudioResource ? (
+        {isAddingAudioResource && (
+          <UploadRecordToggle
+            mode={mode}
+            onModeChange={handleModeChange}
+            disableUpload={isRecording}
+          />
+        )}
+        {isAddingAudioResource && mode === AudioAddMode.Record ? (
           <ResourceRecordPanel
-            uploadMethod={uploadMedia}
             finish={recordFinish}
-            controlsRef={controlsRef}
             setHasSubmittableContent={setHasSubmittableContent}
+            onRecordingChange={setIsRecording}
           />
         ) : (
           <MediaUploadContent
@@ -135,6 +138,9 @@ export function ResourceUploadStep() {
             speaker={speaker}
             onFiles={onFiles}
             inValue={effectiveInValue}
+            // Deferred: the file uploads later from SelectSections and must
+            // still show if the user steps Back here.
+            keepFilesAfterSubmit={Boolean(onNext)}
           />
         )}
         {metaData}
@@ -158,7 +164,7 @@ export function ResourceUploadStep() {
           disabled={ready === false || !hasSubmittableContent}
           sx={{ m: 0, minWidth: '96px' }}
         >
-          {deferred ? tr.next : tu.upload}
+          {onNext ? tr.next : tu.upload}
         </Button>
       </DialogActions>
     </Box>

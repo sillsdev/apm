@@ -2,7 +2,7 @@
  * TT-7974: what the user enters in the resource fields (Title, Category, the
  * "Available for" radio) survives switching Upload ↔ Record.
  *
- * Renders the real step, Upload | Record panel, toggle and ResourceData; only
+ * Renders the real step, its toggle, the record panel and ResourceData; only
  * the recorder, the file picker and their app-wide dependencies are mocked.
  * Like the wizard, the host seeds ResourceData with an empty title and no
  * category, so a remount of the fields would show up as lost input.
@@ -129,6 +129,7 @@ function Host() {
     ResourceTypeEnum.sectionResource
   );
   const cancelled = useRef(false);
+  const controlsRef = useRef({ handleAddOrSave: null, handleCancel: null });
   const value: IResourceUploadContext = {
     active: true,
     isAddingAudioResource: true,
@@ -136,6 +137,7 @@ function Host() {
     artifactId: 'art-1',
     defaultFilename: 'resource',
     cancelled,
+    controlsRef,
     metaData: (
       <ResourceData
         uploadType={UploadType.Resource}
