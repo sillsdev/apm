@@ -407,12 +407,11 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
 
     // Recording and paste both insert audio at the cursor (or it becomes the audio when there is none).
     const handleInsert = (audio: Blob) => {
-      if (internalAudio) {
-        pushUndo();
-        wsRef.current?.once('decode', () =>
-          wsRef.current?.setTime(currentTime)
-        );
-      }
+      if (internalAudio) pushUndo();
+      const timeRemaining = duration - currentTime;
+      wsRef.current?.once('decode', (d) =>
+        wsRef.current?.setTime(d - timeRemaining)
+      );
       setInternalAudio(audio);
       onAudioChangeRef.current?.(audio);
     };
