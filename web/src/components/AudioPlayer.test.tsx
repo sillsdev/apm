@@ -268,6 +268,22 @@ describe('AudioPlayer', () => {
       await userEvent.click(button('passage start recording'));
       expect(mockStartRecording).toHaveBeenCalledTimes(1);
     });
+
+    it('leaves the cursor at the end of the take', async () => {
+      const ref = renderLoaded();
+      emit('timeupdate', 3);
+
+      await act(() => ref.current!.startRecording());
+      const onRecorded = mockStartRecording.mock.calls[0][3];
+      act(() => onRecorded(new Blob(['recorded'])));
+      const [, onDecode] = mockWs.once.mock.calls.find(
+        ([evt]) => evt === 'decode'
+      );
+      // A 2-second take recorded at 0:03 of the 10-second audio.
+      onDecode(DURATION + 2);
+
+      expect(mockWs.setTime).toHaveBeenLastCalledWith(5);
+    });
   });
 
   describe('selection', () => {
