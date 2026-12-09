@@ -23,7 +23,10 @@ import { ArtCatScr } from './ArtCatScr';
 
 interface IProps {
   id?: string | undefined;
-  initCategory: string;
+  initCategory?: string | undefined;
+  // A category (by slug) to fill in if the field is empty (i.e. no committed
+  // category and no typed draft).
+  defaultCategoryIfEmpty?: { slug: string } | undefined;
   onCategoryChange?: ((artifactCategoryId: string) => void) | undefined;
   required: boolean;
   allowNew?: boolean | undefined;
@@ -63,7 +66,8 @@ export const SelectArtifactCategory = (props: IProps) => {
     onCategoryChange,
     allowNew,
     required,
-    initCategory,
+    initCategory = '', // only used at mount
+    defaultCategoryIfEmpty,
     scripture,
     type,
     disabled,
@@ -72,6 +76,7 @@ export const SelectArtifactCategory = (props: IProps) => {
   } = props;
   const artifactCategories =
     useOrbitData<ArtifactCategory[]>('artifactcategory');
+  const defaultSlug = defaultCategoryIfEmpty?.slug;
   const [categoryId, setCategoryId] = useState(initCategory);
   const [org] = useGlobal('organization');
   const t: ISelectArtifactCategoryStrings = useSelector(
@@ -86,15 +91,24 @@ export const SelectArtifactCategory = (props: IProps) => {
   const [artifactCategorys, setArtifactCategorys] = useState<
     IArtifactCategory[]
   >([]);
-  const [gettingCategories, setGettingCategories] = useState(true);
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
   const savingRef = useRef(false);
   const currentName =
     artifactCategorys.find((c) => c.id === categoryId)?.category ?? '';
   const [inputVal, setInputVal] = useState(currentName);
 
-  useEffect(() => {
-    if (!gettingCategories) setCategoryId(initCategory);
-  }, [initCategory, gettingCategories]);
+  // Apply the default only when it changes (once categories have loaded), so
+  // clearing the field while the default is still set doesn't refill it.
+  const [lastCheckedDefault, setLastCheckedDefault] = useState<string>();
+  if (categoriesLoaded && defaultSlug !== lastCheckedDefault) {
+    setLastCheckedDefault(defaultSlug);
+    if (defaultSlug && !categoryId && !inputVal.trim()) {
+      const matches = artifactCategorys.filter((c) => c.slug === defaultSlug);
+      // Prefer the team's own category over a global one with the same slug.
+      const match = matches.find((c) => c.org === org) ?? matches[0];
+      if (match) setCategoryId(match.id);
+    }
+  }
 
   // Keep the Autocomplete input text in sync with the committed category.
   useEffect(() => {
@@ -110,7 +124,6 @@ export const SelectArtifactCategory = (props: IProps) => {
 
   useEffect(() => {
     let cancelled = false;
-    setGettingCategories(true);
     getCategorys()
       .then((cats) => {
         if (cancelled) return;
@@ -120,7 +133,7 @@ export const SelectArtifactCategory = (props: IProps) => {
         if (!cancelled) setArtifactCategorys([]);
       })
       .finally(() => {
-        if (!cancelled) setGettingCategories(false);
+        if (!cancelled) setCategoriesLoaded(true);
       });
     return () => {
       cancelled = true;
