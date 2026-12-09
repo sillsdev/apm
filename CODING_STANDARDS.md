@@ -37,7 +37,8 @@ finding.
 Read it. The rule a reviewer most often has to catch: localized strings, and
 JSX built from them, are read with `useSelector` in the component that renders
 them. They are never kept in `useState`, a ref, or context state, because a
-snapshot there goes stale when the language changes.
+snapshot there goes stale when the language changes. User-visible text is
+never a string literal; see its "No hardcoded user-visible text" rule.
 
 ## State
 
@@ -58,6 +59,12 @@ snapshot there goes stale when the language changes.
   `dispatch`, which can skip the re-render or leak the change to other readers.
   Orbit memory records are the known exception: Orbit mutates them itself, which
   is why `useOrbitData` rather than reference equality drives re-renders.
+- **State and ref stay in sync through one setter.** When a value needs both
+  state (for renders) and a ref (for callbacks that must read the latest value),
+  the raw setter gets an `x` suffix and one setter updates both:
+  `const setFoo = (v) => { setFoox(v); fooRef.current = v; };`. The finding is
+  assigning `fooRef.current` anywhere else, or a `useEffect` that mirrors the
+  state into the ref. Examples: `setFilechanged` in `MediaRecord.tsx`.
 
 ## One owner per behaviour
 
@@ -111,8 +118,7 @@ comment explaining why the owner cannot be relied on there.
 
 - **Narrow types in new code.** `no-explicit-any` is off in ESLint because of
   legacy code. New code uses real types, or `unknown` narrowed with a type
-  guard. An `as` cast or a `!` assertion carries a comment saying why it is
-  safe.
+  guard.
 - **Derived types.** Build new types with `Pick`, `Omit`, `ReturnType`, or
   `ComponentProps<typeof X>` rather than restating an existing shape. Name a
   shape the second time it appears inline.
