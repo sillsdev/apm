@@ -3,8 +3,8 @@ import { defineConfig } from '@playwright/test';
 /**
  * TT-7909 sync measurement harness. Slow and creates real data on the dev
  * server, so it is kept out of the default `npm run test:e2e` run (whose
- * testDir is tests/e2e). Run with `npm run test:perf`; see tests/perf/README
- * section in docs/compare-itf-indexedDbSync.md.
+ * testDir is tests/e2e). Run with `npm run test:perf`; see the
+ * "Rerunning" section of docs/sync-measurements.md.
  */
 export default defineConfig({
   testDir: '.',

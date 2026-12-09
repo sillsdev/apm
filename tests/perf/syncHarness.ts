@@ -1,7 +1,7 @@
 /**
  * TT-7909 measurement harness: node-side helpers shared by the web and
  * desktop specs (login, project setup, network conditions, timing, results).
- * See docs/compare-itf-indexedDbSync.md, "Measured: per-item vs ITF".
+ * See docs/sync-measurements.md.
  */
 import {
   expect,

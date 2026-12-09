@@ -4,7 +4,7 @@
  * Upload Pending takes.
  *
  * Settled at 20 for web and desktop: TT-7909 measured both paths (the
- * "Recommended N" section of docs/compare-itf-indexedDbSync.md). Around 15
+ * "Recommended N" section of docs/sync-measurements.md). Around 15
  * items they are even; above that the ITF pulls ahead. Applies at a reconnect
  * and at an online start, web reopening included (TT-7904). Keep this the
  * only place it lives.
