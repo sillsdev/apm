@@ -17,25 +17,46 @@ import { useGlobal } from '../../../context/useGlobal';
 import { transcriberSelector } from '../../../selector';
 import { AsrTarget } from '../../../business/asr/AsrTarget';
 import { IAsrState, asrStatesEqual } from '../../../business/asr/asrState';
-import {
-  autoTranscriptionToAppend,
-  cleanAsrTranscription,
-} from './autoTranscriptionToAppend';
+import { cleanAsrTranscription } from './cleanAsrTranscription';
 import { useAsrForceRun } from './useAsrForceRun';
+import { ignoreVs } from '../../../utils/ignoreVs';
+import type { AsrResult } from '../../../business/asr/useAsrTaskLifecycle';
+import {
+  hasVerseMarker,
+  withoutFilledVerses,
+  type AsrTextMode,
+} from './insertAsrText';
 
 export interface UseTranscribeAsrProps {
   team: OrganizationD | undefined;
   sharedStr: ISharedStrings;
   tPlayer: IWsAudioPlayerStrings;
   showMessage: (msg: string) => void;
-  /** Second arg true: replace the whole transcription (forced re-run). */
-  onTextAdd: (text: string, replace?: boolean) => void;
+  /** Put ASR text in the pane: replace it all, add at the end, or at the caret. */
+  onTextAdd: (text: string, mode: AsrTextMode) => void;
   getCurrentText: () => string;
   /** The recording already has a transcription task to resume. */
   hasActiveTask?: boolean;
+  /** The recording being transcribed; a dismissed result is kept for it. */
+  mediaId?: string;
 }
 
 export type AsrSettingsStatus = 'loading' | 'ready' | 'failed';
+
+/** A result waiting for the user to choose Replace or Insert. */
+export interface AsrPrompt {
+  result: AsrResult;
+  onReplace: () => void;
+  onInsert: () => void;
+  /** Escape or a click outside: leave the pane, keep the result to offer again. */
+  onDismiss: () => void;
+}
+
+/** A result and the ASR settings of the run that made it. */
+interface HeldAsr {
+  result: AsrResult;
+  asr: IAsrState | undefined;
+}
 
 /**
  * Loaded team/step ASR settings, and whether they are still loading, loaded
@@ -93,6 +114,7 @@ export function useTranscribeAsr({
   onTextAdd,
   getCurrentText,
   hasActiveTask = false,
+  mediaId,
 }: UseTranscribeAsrProps) {
   const [getName] = useLocLangName();
   const checkOnline = useCheckOnline(tPlayer.recognizeSpeech);
@@ -131,10 +153,56 @@ export function useTranscribeAsr({
     [clearForceAsr]
   );
 
-  const startAsr = useCallback((asrOverrideState?: IAsrState) => {
-    setAsrOverride(asrOverrideState);
-    setProgressVisible(true);
-  }, []);
+  const [pendingAsr, setPendingAsr] = useState<HeldAsr>();
+  /** A dismissed result, offered again instead of a run with the same settings. */
+  const [keptAsr, setKeptAsr] = useState<HeldAsr & { mediaId?: string }>();
+
+  /**
+   * Apply an ASR result. Onto an empty pane (verse markers alone don't count)
+   * it is added. A run with unchanged settings fills in only the verses the
+   * pane has no words for (when both have verse markers). Otherwise (changed settings, or text with no
+   * verses) ask Replace or Insert instead of silently duplicating or
+   * overwriting the user's text (TT-7856).
+   */
+  const applyAsrResult = useCallback(
+    (result: AsrResult, asr: IAsrState | undefined) => {
+      const full = cleanAsrTranscription(result.full);
+      if (!full) return;
+      const current = getCurrentText();
+      if (current.includes(full)) return;
+      if (!ignoreVs(current)?.trim()) {
+        // 'end' fills each empty marker with its own verse's words.
+        onTextAdd(full, 'end');
+        return;
+      }
+      // Both need verse markers: unmarked words in the pane can't be matched
+      // to verses, so they'd all look empty and get a second copy.
+      if (!result.changed && hasVerseMarker(full) && hasVerseMarker(current)) {
+        const missing = withoutFilledVerses(full, current);
+        if (missing) onTextAdd(missing, 'end');
+        return;
+      }
+      setPendingAsr({ result: { ...result, full }, asr });
+    },
+    [getCurrentText, onTextAdd]
+  );
+
+  const startAsr = useCallback(
+    (asrOverrideState?: IAsrState) => {
+      setKeptAsr(undefined);
+      if (
+        keptAsr &&
+        keptAsr.mediaId === mediaId &&
+        asrStatesEqual(keptAsr.asr, asrOverrideState)
+      ) {
+        applyAsrResult(keptAsr.result, keptAsr.asr);
+        return;
+      }
+      setAsrOverride(asrOverrideState);
+      setProgressVisible(true);
+    },
+    [keptAsr, mediaId, applyAsrResult]
+  );
 
   const openAsrLanguageSettings = useCallback(() => {
     snapshotAsrAtOpen();
@@ -181,18 +249,33 @@ export function useTranscribeAsr({
     [asrSettings, applyForceFromClosedAsr, startAsr]
   );
 
+  /** A result from the run that just finished. */
   const handleAutoTranscribe = useCallback(
-    (trans: string) => {
-      if (forceAsr) {
-        const cleaned = cleanAsrTranscription(trans);
-        if (cleaned) onTextAdd(cleaned, true);
-        return;
-      }
-      const added = autoTranscriptionToAppend(trans, getCurrentText());
-      if (added !== undefined) onTextAdd(added);
-    },
-    [forceAsr, getCurrentText, onTextAdd]
+    (result: AsrResult) => applyAsrResult(result, asrOverride ?? asrSettings),
+    [applyAsrResult, asrOverride, asrSettings]
   );
+
+  const asrPrompt = useMemo<AsrPrompt | undefined>(() => {
+    if (!pendingAsr) return undefined;
+    const { result } = pendingAsr;
+    return {
+      result,
+      onReplace: () => {
+        onTextAdd(result.full, 'replace');
+        setPendingAsr(undefined);
+      },
+      onInsert: () => {
+        // The whole result, so the user can compare it with the text they
+        // have; an empty marker in the pane still gets its verse's words.
+        onTextAdd(result.full, 'cursor');
+        setPendingAsr(undefined);
+      },
+      onDismiss: () => {
+        setKeptAsr({ ...pendingAsr, mediaId });
+        setPendingAsr(undefined);
+      },
+    };
+  }, [pendingAsr, onTextAdd, mediaId]);
 
   return {
     asrSettings,
@@ -208,5 +291,6 @@ export function useTranscribeAsr({
     handleTranscribe,
     handleAsrLanguageClose,
     handleAutoTranscribe,
+    asrPrompt,
   };
 }

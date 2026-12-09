@@ -28,7 +28,7 @@ import { IAsrState } from './asrState';
 import { useNeedsSisterLanguage } from './useNeedsSisterLanguage';
 import { asrShowsLanguagePicker } from './asrShowsLanguagePicker';
 import { asrPollStateLabel } from './asrPollStateLabel';
-import { useAsrTaskLifecycle } from './useAsrTaskLifecycle';
+import { useAsrTaskLifecycle, type AsrResult } from './useAsrTaskLifecycle';
 
 interface AsrProgressProps {
   mediaId: string;
@@ -38,8 +38,9 @@ interface AsrProgressProps {
   force?: boolean;
   /** Step/primary language when not the project vernacular (e.g. LWC). */
   primaryBcp47?: string;
-  contentVerses?: string[];
-  setTranscription: (transcription: string) => void;
+  onAsrResult: (result: AsrResult) => void;
+  /** The editor's text, which may be newer than the saved transcription. */
+  getCurrentText?: () => string;
   /** Bump passage-detail context after the mediafile pull (optional). */
   forceRefresh?: () => void;
   onClose: () => void;
@@ -51,8 +52,8 @@ export default function AsrProgress({
   asrState,
   force,
   primaryBcp47,
-  contentVerses,
-  setTranscription,
+  onAsrResult,
+  getCurrentText,
   forceRefresh,
   onClose,
 }: Readonly<AsrProgressProps>) {
@@ -76,8 +77,8 @@ export default function AsrProgress({
       phonetic,
       asrState,
       force,
-      contentVerses,
-      setTranscription,
+      onAsrResult,
+      getCurrentText,
       forceRefresh,
       onClose,
     });
@@ -105,7 +106,12 @@ export default function AsrProgress({
       }}
     >
       <Stack spacing={1} sx={{ width: '100%', maxWidth: '100%', minWidth: 0 }}>
-        {pollProgress && hasClipProgress ? (
+        <AiTimeProgress
+          estimateSec={estimateSec}
+          startedAt={run.startedAt}
+          textId="asr-time-estimate"
+        />
+        {pollProgress && hasClipProgress && (
           <>
             <LinearProgress
               id="asr-clip-progress"
@@ -116,12 +122,6 @@ export default function AsrProgress({
               {pollProgress.completed}/{pollProgress.total}
             </Typography>
           </>
-        ) : (
-          <AiTimeProgress
-            estimateSec={estimateSec}
-            startedAt={run.startedAt}
-            textId="asr-time-estimate"
-          />
         )}
         {(pollClip || taskId) && (
           <Box id="asr-clip-0">
