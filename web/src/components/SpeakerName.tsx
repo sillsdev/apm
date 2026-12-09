@@ -301,7 +301,8 @@ export function SpeakerName({
   // TODO cleanup: this effect pushes derived info ("name is a known rights
   // holder") into parent state. Parents should derive it instead, e.g. extract
   // the speakers list into a hook and compute hasRights from it, or have every
-  // parent trust a preselected speaker (AudacityManager doesn't yet). Do it
+  // parent trust a preselected speaker (SelectVoice doesn't: it relies on this
+  // effect to enable Convert for its saved default voice). Do it
   // with the speaker-rights consistency follow-up, since it changes how parents
   // track rights.
   React.useEffect(() => {
