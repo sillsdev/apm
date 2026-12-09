@@ -1821,7 +1821,7 @@ const initialState = {
 			"asrPending": "PENDING",
 			"asrQueued": "QUEUED",
 			"asrReplace": "Replace",
-			"asrReplaceExisting": "Replace the existing transcription with the new auto transcription, or insert it at the cursor?",
+			"asrReplaceExisting": "Replace the existing transcription with the new auto transcription, or insert it so both are available?",
 			"asrRequestFailed": "Speech recognition settings could not be loaded.",
 			"asrSaveFailed": "Speech recognition settings could not be saved.",
 			"asrSaveTeamDefault": "Save as team default",
