@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
-import SpeakerName from './SpeakerName';
+import SpeakerName, {
+  findSpeaker,
+  getOptionLabel,
+  normalizedSpeakerName,
+} from './SpeakerName';
 
 jest.mock('../context/useGlobal', () => ({
   useGlobal: (key: string) => {
@@ -38,7 +42,12 @@ jest.mock('react-redux', () => ({
   shallowEqual: (a: unknown, b: unknown) => a === b,
 }));
 
-jest.mock('./ProvideRights', () => () => null);
+jest.mock('./ProvideRights', () => {
+  const MockProvideRights = (props: { onRights: () => void }) => (
+    <button onClick={props.onRights}>Provide rights</button>
+  );
+  return MockProvideRights;
+});
 
 const theme = createTheme();
 
@@ -96,5 +105,92 @@ describe('SpeakerName upload dialog (mobile)', () => {
     expect(
       await screen.findByRole('button', { name: 'Alice' })
     ).toBeInTheDocument();
+  });
+
+  it('makes a new speaker the speaker once rights are provided', async () => {
+    renderUploadSpeaker();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select Speaker...' }));
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'Bob' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Add Bob' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Provide rights' }));
+
+    expect(
+      await screen.findByRole('button', { name: 'Bob' })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the original speaker when the field is cleared and the dialog cancelled', async () => {
+    renderUploadSpeaker();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select Speaker...' }));
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Alice' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
+
+    // MUI shows the clear button on hover only.
+    fireEvent.click(screen.getByTitle('Clear'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(
+      await screen.findByRole('button', { name: 'Alice' })
+    ).toBeInTheDocument();
+  });
+
+  it('stays open when the backdrop is clicked', async () => {
+    renderUploadSpeaker();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select Speaker...' }));
+    // MUI Dialog treats a click on its container (outside the paper) as a
+    // backdrop click.
+    const outside = document.querySelector('.MuiDialog-container');
+    expect(outside).not.toBeNull();
+    fireEvent.mouseDown(outside as Element);
+    fireEvent.click(outside as Element);
+    // Let any close transition finish.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});
+
+describe('normalizedSpeakerName', () => {
+  it('trims the name', () => {
+    expect(normalizedSpeakerName('  Bob ')).toBe('Bob');
+  });
+
+  it.each([undefined, null, '', '   '])('returns null for %p', (raw) => {
+    expect(normalizedSpeakerName(raw)).toBeNull();
+  });
+});
+
+describe('findSpeaker', () => {
+  const speakers = [{ name: 'Alice' }, { name: ' Bob ' }];
+
+  it('matches ignoring case and outer spaces', () => {
+    expect(findSpeaker(speakers, ' alice')).toBe(speakers[0]);
+    expect(findSpeaker(speakers, 'BOB')).toBe(speakers[1]);
+  });
+
+  it('returns undefined for an empty name or no match', () => {
+    expect(findSpeaker(speakers, '  ')).toBeUndefined();
+    expect(findSpeaker(speakers, 'Carol')).toBeUndefined();
+    expect(findSpeaker([], 'Alice')).toBeUndefined();
+  });
+});
+
+describe('getOptionLabel', () => {
+  it('returns typed text as is', () => {
+    expect(getOptionLabel('Bob')).toBe('Bob');
+  });
+
+  it('returns the typed name for an "Add" option', () => {
+    expect(getOptionLabel({ inputValue: 'Bob', name: 'Add Bob' })).toBe('Bob');
+  });
+
+  it('returns the name for a speaker option', () => {
+    expect(getOptionLabel({ name: 'Alice' })).toBe('Alice');
   });
 });

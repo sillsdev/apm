@@ -2,7 +2,10 @@ import * as React from 'react';
 import { useGlobal } from '../context/useGlobal';
 import { ICommunityStrings, ISharedStrings, MediaFileD } from '../model';
 import TextField from '@mui/material/TextField';
-import Autocomplete, { createFilterOptions } from '@mui/material/Autocomplete';
+import Autocomplete, {
+  AutocompleteCloseReason,
+  createFilterOptions,
+} from '@mui/material/Autocomplete';
 import SupportAgentIcon from '@mui/icons-material/SupportAgent';
 import Dialog from '@mui/material/Dialog';
 import DialogTitle from '@mui/material/DialogTitle';
@@ -18,21 +21,28 @@ import { useOrbitData } from '../hoc/useOrbitData';
 import { useSnackBar } from '../hoc/SnackBar';
 import { Button } from '../control/Button';
 
-interface NameOptionType {
+export interface NameOptionType {
   inputValue?: string;
   name: string;
 }
 
 const filter = createFilterOptions<NameOptionType>();
 
+const SPEAKER_CANCEL_ID = 'speakerCancel';
+// Upload dialog's Cancel button (MediaUploadContent / AudioTab).
+const UPLOAD_CANCEL_ID = 'uploadCancel';
+
 /** Non-empty trimmed name, or null if the value is missing / whitespace-only. */
-function normalizedSpeakerName(raw: string | undefined | null): string | null {
+export function normalizedSpeakerName(
+  raw: string | undefined | null
+): string | null {
   if (raw == null) return null;
   const t = raw.trim();
   return t.length === 0 ? null : t;
 }
 
-function findSpeaker(speakers: NameOptionType[], name: string) {
+/** The speaker whose name matches `name`, ignoring case and outer spaces. */
+export function findSpeaker(speakers: NameOptionType[], name: string) {
   const normalized = normalizedSpeakerName(name);
   if (!normalized) return undefined;
   const n = normalized.toLocaleLowerCase();
@@ -42,7 +52,8 @@ function findSpeaker(speakers: NameOptionType[], name: string) {
   });
 }
 
-const getOptionLabel = (option: string | NameOptionType) => {
+/** Text for an option: typed text, an "Add …" option's name, or a speaker. */
+export const getOptionLabel = (option: string | NameOptionType) => {
   if (typeof option === 'string') {
     return option;
   }
@@ -52,17 +63,15 @@ const getOptionLabel = (option: string | NameOptionType) => {
   return option.name;
 };
 
-interface ISelectDialogProps {
+type ISelectDialogProps = Pick<
+  IProps,
+  'name' | 'planId' | 'noNewVoice' | 'team' | 'aiip'
+> & {
   open: boolean;
-  name: string;
   speakers: NameOptionType[];
-  planId?: string;
-  noNewVoice?: boolean | undefined;
-  team?: string | undefined;
-  aiip: boolean;
   onCommit: (name: string) => void;
   onCancel: () => void;
-}
+};
 
 function SpeakerSelectDialog({
   open,
@@ -121,13 +130,18 @@ function SpeakerSelectDialog({
     setPendingSpeaker(nextName);
   };
 
-  const handleLeave = (event: any, reason: string) => {
-    const nextFocusId = event?.relatedTarget?.id;
+  const handleLeave = (
+    event: React.SyntheticEvent,
+    reason: AutocompleteCloseReason
+  ) => {
+    const nextFocus = (event as React.FocusEvent).relatedTarget;
+    const nextFocusId =
+      nextFocus instanceof HTMLElement ? nextFocus.id : undefined;
     if (
       reason === 'blur' &&
       typedTextRef.current &&
-      nextFocusId !== 'uploadCancel' &&
-      nextFocusId !== 'speakerCancel'
+      nextFocusId !== UPLOAD_CANCEL_ID &&
+      nextFocusId !== SPEAKER_CANCEL_ID
     )
       handleSelect(typedTextRef.current);
   };
@@ -221,7 +235,7 @@ function SpeakerSelectDialog({
         )}
       </DialogContent>
       <DialogActions>
-        <Button id="speakerCancel" onClick={onCancel}>
+        <Button id={SPEAKER_CANCEL_ID} onClick={onCancel}>
           {ts.cancel}
         </Button>
       </DialogActions>
