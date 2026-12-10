@@ -1248,9 +1248,9 @@ const initialState = {
 			"save": "Save",
 			"saving": "Saving...",
 			"title": "Record/Edit Audio",
-			"toobig": "File is too large ({0}MB). File Limit is {1}MB",
+			"toobig": "Estimated size: {0}/{1}MB.",
 			"tooBigAfterCompression": "Our estimate was incorrect. The file is too large after compression ({0}MB). File Limit is {1}MB",
-			"toobigwarn": "File is near size limit {0}/{1}MB",
+			"toobigwarn": "Estimated size: {0}/{1}MB.",
 			"uncompressed": "Uncompressed",
 		}
 	}),

@@ -225,7 +225,7 @@ interface IExportFilter {
 export interface IExportArtifacts extends IExportCommon, IExportFilter {}
 
 export const mediaFileName = (mf: MediaFile | undefined) =>
-  mf?.attributes?.s3file || mf?.attributes?.originalFile || '';
+  mf?.attributes?.originalFile || mf?.attributes?.s3file || '';
 
 export const nameFromTemplate = (
   mf: MediaFile,

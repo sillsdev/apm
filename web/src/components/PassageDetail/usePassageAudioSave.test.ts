@@ -6,8 +6,6 @@ interface IUploadProps {
 
 const mockUpload = jest.fn();
 let mockGlobals: Record<string, unknown> = {};
-// The passage's stored versions, by file name.
-let mockVersions: string[] = [];
 
 jest.mock('react-redux', () => ({ useSelector: jest.fn() }));
 
@@ -31,10 +29,8 @@ jest.mock('../../crud', () => ({
 
 jest.mock('../../crud/autosaveMedia', () => ({
   AutosaveSuffix: '_autosave',
-  removeAllAutosaves: jest.fn(() => {
-    mockVersions = mockVersions.filter((name) => !name.includes('_autosave'));
-  }),
-  // Keeps the newest autosave, and the test reading mockVersions stores only one.
+  promoteAutosave: jest.fn(),
+  removeAllAutosaves: jest.fn(),
   removeOldAutosaves: jest.fn(),
 }));
 
@@ -47,6 +43,7 @@ jest.mock('../../utils/passageDefaultFilename', () => ({
 }));
 
 import {
+  promoteAutosave,
   removeAllAutosaves,
   removeOldAutosaves,
 } from '../../crud/autosaveMedia';
@@ -70,8 +67,7 @@ const webmBlob = new Blob(['second'], { type: 'audio/webm' });
 
 // The real upload calls afterUploadCb and then settles; a failed one has no
 // media id.
-const succeed = async (files: File[], props: IUploadProps) => {
-  mockVersions.push(...files.map((file) => file.name));
+const succeed = async (_files: File[], props: IUploadProps) => {
   await props.afterUploadCb('media1');
 };
 
@@ -84,7 +80,7 @@ const fail = async (_files: File[], props: IUploadProps) => {
 const holdNextUpload = (outcome = succeed) => {
   let finish = () => {};
   const finished = new Promise<void>((resolve) => {
-    finish = () => resolve();
+    finish = resolve;
   });
   mockUpload.mockImplementationOnce(
     async (files: File[], props: IUploadProps) => {
@@ -92,7 +88,7 @@ const holdNextUpload = (outcome = succeed) => {
       await outcome(files, props);
     }
   );
-  return () => finish();
+  return finish;
 };
 
 /** Lets time pass, along with the promises that settle during it. */
@@ -109,7 +105,7 @@ const setup = (overrides: Partial<Props> = {}) => {
   const initialProps: Props = {
     passageId: 'p1',
     currentBlob: wavBlob,
-    edited: true,
+    savedBlob: undefined,
     enabled: true,
     performedBy: 'Speaker',
     onStored,
@@ -128,11 +124,11 @@ describe('usePassageAudioSave', () => {
     jest.useFakeTimers();
     mockUpload.mockReset();
     mockUpload.mockImplementation(succeed);
-    mockVersions = [];
     mockGlobals = {
       offline: false,
       connected: true,
       memory,
+      user: 'u1',
       plan: 'plan1',
       errorReporter: reporter,
     };
@@ -143,7 +139,7 @@ describe('usePassageAudioSave', () => {
   });
 
   describe('autosave', () => {
-    it('stores an edit once the interval has passed', async () => {
+    it('silently stores an edit once the interval has passed', async () => {
       setup();
 
       await elapse(AutosaveIntervalMs - 1);
@@ -151,13 +147,6 @@ describe('usePassageAudioSave', () => {
 
       await elapse(1);
       expect(uploadedNames()).toEqual(['base_autosave.wav']);
-    });
-
-    it('uploads silently', async () => {
-      setup();
-
-      await elapse(AutosaveIntervalMs);
-
       expect(mockUpload.mock.calls[0]?.[2]).toBe(true);
     });
 
@@ -176,7 +165,7 @@ describe('usePassageAudioSave', () => {
 
     it.each<[string, Partial<Props>]>([
       ['there is no audio', { currentBlob: null }],
-      ['nothing is edited', { edited: false }],
+      ['the audio is already saved', { savedBlob: wavBlob }],
       ['it is not enabled', { enabled: false }],
     ])('does not run when %s', async (_name, overrides) => {
       setup(overrides);
@@ -270,7 +259,7 @@ describe('usePassageAudioSave', () => {
   });
 
   describe('save', () => {
-    it('stores a permanent version and removes all autosaves', async () => {
+    it('saves a new version and removes autosaves if it starts before an autosave triggers', async () => {
       const { result, onStored } = setup();
 
       await act(async () => {
@@ -281,20 +270,69 @@ describe('usePassageAudioSave', () => {
       expect(mockUpload.mock.calls[0]?.[2]).toBe(false);
       expect(onStored).toHaveBeenCalledWith(wavBlob);
       expect(removeAllAutosaves).toHaveBeenCalledWith(autosaveProps);
+      expect(promoteAutosave).not.toHaveBeenCalled();
     });
 
-    it('uploads nothing when there is no audio', async () => {
-      const { result } = setup({ currentBlob: null });
+    it('renames the latest autosave when the audio has not changed', async () => {
+      const { result, onStored } = setup({ savedBlob: wavBlob });
 
       await act(async () => {
-        await expect(result.current.save()).resolves.toBeNull();
+        await expect(result.current.save()).resolves.toBe(wavBlob);
       });
 
       expect(mockUpload).not.toHaveBeenCalled();
-      expect(removeAllAutosaves).not.toHaveBeenCalled();
+      expect(onStored).not.toHaveBeenCalled();
+      expect(promoteAutosave).toHaveBeenCalledWith(memory, 'p1', 'u1');
     });
 
-    it('rejects and keeps the autosaves when the upload fails', async () => {
+    it('waits for a running autosave of the same audio and renames it', async () => {
+      const finishAutosave = holdNextUpload();
+      const { result } = setup();
+
+      await elapse(AutosaveIntervalMs);
+      act(() => void result.current.save());
+      await elapse();
+      expect(promoteAutosave).not.toHaveBeenCalled();
+
+      finishAutosave();
+      await elapse();
+      expect(promoteAutosave).toHaveBeenCalledWith(memory, 'p1', 'u1');
+      expect(uploadedNames()).toEqual(['base_autosave.wav']);
+    });
+
+    it('waits for a running autosave of other audio, then saves a new version', async () => {
+      const finishAutosave = holdNextUpload();
+      const { result, update } = setup();
+
+      await elapse(AutosaveIntervalMs);
+      update({ currentBlob: webmBlob });
+      act(() => void result.current.save());
+      await elapse();
+      expect(uploadedNames()).toEqual(['base_autosave.wav']);
+
+      finishAutosave();
+      await elapse();
+      expect(uploadedNames()).toEqual(['base_autosave.wav', 'base.webm']);
+      expect(removeAllAutosaves).toHaveBeenCalledWith(autosaveProps);
+      expect(promoteAutosave).not.toHaveBeenCalled();
+    });
+
+    it('fails if it starts during an autosave and that autosave fails', async () => {
+      const finishAutosave = holdNextUpload(fail);
+      const { result } = setup();
+
+      await elapse(AutosaveIntervalMs);
+      await act(async () => {
+        const saved = result.current.save();
+        finishAutosave();
+        await expect(saved).rejects.toThrow('upload failed');
+      });
+
+      expect(uploadedNames()).toEqual(['base_autosave.wav']);
+      expect(promoteAutosave).not.toHaveBeenCalled();
+    });
+
+    it('keeps autosaves when its own upload fails', async () => {
       mockUpload.mockImplementationOnce(fail);
       const { result, onStored } = setup();
 
@@ -305,25 +343,6 @@ describe('usePassageAudioSave', () => {
       expect(onStored).not.toHaveBeenCalled();
       expect(removeAllAutosaves).not.toHaveBeenCalled();
       expect(result.current.saving).toBe(false);
-    });
-
-    it('keeps the saved audio and no autosave when an autosave is running', async () => {
-      const finishAutosave = holdNextUpload();
-      const finishSave = holdNextUpload();
-      const { result, update } = setup();
-
-      await elapse(AutosaveIntervalMs);
-      update({ currentBlob: webmBlob });
-      act(() => {
-        void result.current.save();
-      });
-
-      finishAutosave();
-      await elapse();
-      finishSave();
-      await elapse();
-
-      expect(mockVersions).toEqual(['base.webm']);
     });
   });
 });

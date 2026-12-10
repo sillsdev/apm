@@ -7,7 +7,7 @@ import React, {
   useCallback,
 } from 'react';
 // see: https://upmostly.com/tutorials/how-to-use-the-usecontext-hook-in-react
-import { useGetGlobal, useGlobal } from '../context/useGlobal';
+import { useGlobal } from '../context/useGlobal';
 import { useRenderProfiler } from '../utils/perf';
 import { useParams } from 'react-router-dom';
 import { shallowEqual } from 'react-redux';
@@ -304,7 +304,7 @@ const PassageDetailProvider = (props: IProps) => {
   const currentSegmentIndexRef = useRef(-1);
   /** Change token for the current segment; see initState.currentSegmentSeq. */
   const currentSegmentSeqRef = useRef(0);
-  const { startSave, startClear, waitForSave, forceClearPending } =
+  const { startSave, startClear, waitForSave, forceClearPending, leavePage } =
     useContext(UnsavedContext).state;
   const highlightRef = useRef<number | undefined>(undefined);
   const refreshRef = useRef<number>(0);
@@ -313,7 +313,6 @@ const PassageDetailProvider = (props: IProps) => {
   const settingSegmentRef = useRef(false);
   const inPlayerRef = useRef<string | undefined>(undefined);
   const { getOrgDefault } = useOrgDefaults();
-  const getGlobal = useGetGlobal();
   const { canPublish } = useProjectPermissions();
   const teamWorkflowProcess = useTeamWorkflowProcess(org);
   const isBoldWorkflow = teamWorkflowProcess === BOLD_WORKFLOW_PROCESS;
@@ -380,11 +379,10 @@ const PassageDetailProvider = (props: IProps) => {
 
   const setCurrentStep = (stepId: string) => {
     if (isNavigationBlocked()) return;
-    if (getGlobal('changed')) {
-      setConfirm(stepId);
-    } else {
-      attemptSetCurrentStep(stepId);
-    }
+    void leavePage(
+      () => attemptSetCurrentStep(stepId),
+      () => setConfirm(stepId)
+    );
   };
 
   const passageNavigate = usePassageNavigate(() => {}, isNavigationBlocked);

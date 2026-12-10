@@ -4,7 +4,7 @@ import { convertToFormat, useMediaUpload } from '../crud';
 import { AlertSeverity, type useSnackBar } from '../hoc/useSnackBar';
 import { infoMsg, logError, Severity } from '../utils';
 import { toError } from '../utils/toError';
-import type { SizeRejection, SizeStatus } from './useRecordSizeLimit';
+import type { SizeRejection, SizeStatus } from './useSizeLimit';
 
 export type RecordSaveInput = {
   toolId: string;

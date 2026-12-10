@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useSelector } from 'react-redux';
 import { useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useMediaUpload, useSharedResRead, VernacularTag } from '../../crud';
 import {
   AutosaveSuffix,
+  promoteAutosave,
   removeAllAutosaves,
   removeOldAutosaves,
 } from '../../crud/autosaveMedia';
@@ -18,7 +20,7 @@ export const AutosaveIntervalMs = 3000;
 interface IProps {
   passageId: string;
   currentBlob: Blob | null | undefined;
-  edited: boolean;
+  savedBlob: Blob | undefined;
   enabled: boolean;
   performedBy: string;
   mimeType?: string;
@@ -32,7 +34,7 @@ interface IProps {
 export const usePassageAudioSave = ({
   passageId,
   currentBlob,
-  edited,
+  savedBlob,
   enabled,
   performedBy,
   mimeType,
@@ -41,6 +43,7 @@ export const usePassageAudioSave = ({
   const [offline] = useGlobal('offline');
   const [connected] = useGlobal('connected');
   const [memory] = useGlobal('memory');
+  const [user] = useGlobal('user');
   const [plan] = useGlobal('plan');
   const [reporter] = useGlobal('errorReporter');
   const { passage, currentstep } = usePassageDetailContext();
@@ -98,7 +101,12 @@ export const usePassageAudioSave = ({
 
   // A manual save
   const save = async () => {
-    if (currentBlob) {
+    if (!currentBlob) return currentBlob;
+    // A running autosave becomes the latest version, unless it fails.
+    const latest = (await saving) ?? savedBlob;
+    if (latest === currentBlob) {
+      await promoteAutosave(memory, passageId, user);
+    } else {
       await saveAs(currentBlob);
       await removeAllAutosaves(autosaveProps);
     }
@@ -106,15 +114,17 @@ export const usePassageAudioSave = ({
   };
 
   useEffect(() => {
-    if (!currentBlob || !edited || !enabled || saving) return;
+    if (!currentBlob || currentBlob === savedBlob) return;
+    if (!enabled || saving) return;
     if (!offline && !connected) return;
+    // flushSync renders the running autosave right away, so save() can never miss it
     const timer = setTimeout(
-      () => void track(saveAs(currentBlob, AutosaveSuffix)),
+      () => flushSync(() => void track(saveAs(currentBlob, AutosaveSuffix))),
       AutosaveIntervalMs
     );
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentBlob, edited, enabled, saving, offline, connected]);
+  }, [currentBlob, savedBlob, enabled, saving, offline, connected]);
 
   return { save: () => track(save()), saving: !!saving };
 };

@@ -62,6 +62,11 @@ import NoChickenIcon from '../control/NoChickenIcon';
 import VoiceConversionLogo from '../control/VoiceConversionLogo';
 import NormalizeIcon from '../control/NormalizeIcon';
 import { useAudioConversion } from '../utils/useAudioConversion';
+import { typeLimit } from '../utils/typeLimit';
+import { UploadType } from './UploadType';
+import { useStepTool } from '../crud/useStepTool';
+import { parseRecordSaveAsWav } from '../crud/useWavRecorder';
+import { estimateSize, type SizePackage } from './useSizeLimit';
 import { shallowEqual, useSelector } from 'react-redux';
 import { IAudioDownloadStrings, IWsAudioPlayerStrings } from '../model';
 import { audioDownloadSelector, wsAudioPlayerSelector } from '../selector';
@@ -114,6 +119,8 @@ export interface AudioPlayerProps {
   onRecordingComplete?: (blob: Blob) => void;
   /** Called once when playback reaches the end of the clip. */
   onFinish?: () => void;
+  /** Called with the audio's estimated file size whenever its length changes. */
+  onSizeChange?: (size: SizePackage) => void;
 
   /** Menu items to show in the overflow menu (e.g. <MenuItem> elements) */
   menuItems?: React.ReactNode;
@@ -247,6 +254,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       shouldStopAfterStickySelection = true,
       onRecordingComplete,
       onFinish,
+      onSizeChange,
       onAudioChange,
       highlights = [],
       enableZoom = true,
@@ -359,8 +367,11 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     // Ref to track whether a region add is programmatic
     const programmaticRef = useRef(false);
 
-    const { recording, setRecording, isBoldWorkflow } =
+    const { recording, setRecording, isBoldWorkflow, currentstep } =
       usePassageDetailContext();
+    const { settings: toolSettings } = useStepTool(currentstep);
+    const saveAsWav = parseRecordSaveAsWav(toolSettings);
+    const limitMb = typeLimit(UploadType.Media);
     const [offline] = useGlobal('offline');
     const {
       progress: conversionProcessing,
@@ -688,13 +699,40 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
           setCurrentTime(sel.start);
         }
       });
-      ws.on('decode', (d) => {
+      ws.on('finish', () => {
+        onFinish?.();
+      });
+
+      return () => {
+        dragCleanup?.();
+        audioManager.release(handle);
+        ws.destroy();
+        wsRef.current = null;
+        regionsRef.current = null;
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    useEffect(() => {
+      const ws = wsRef.current;
+      if (!ws) return;
+      return ws.on('decode', (d) => {
         if (d < 0.01) {
           return;
         }
         setDuration(d);
-        if (recording) return;
         onReady?.(d);
+        onSizeChange?.(
+          estimateSize({
+            seconds: d,
+            channels: ws.getDecodedData()?.numberOfChannels ?? 1,
+            saveAsWav,
+            recording,
+            audioBytes: internalAudio?.size,
+            limitMb,
+          })
+        );
+        if (recording) return;
         if (stickySelectionRef.current && ws.options.minPxPerSec < 20)
           ws.zoom(20);
 
@@ -731,19 +769,15 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
           });
         }
       });
-      ws.on('finish', () => {
-        onFinish?.();
-      });
-
-      return () => {
-        dragCleanup?.();
-        audioManager.release(handle);
-        ws.destroy();
-        wsRef.current = null;
-        regionsRef.current = null;
-      };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    }, [
+      recording,
+      onReady,
+      onSizeChange,
+      saveAsWav,
+      internalAudio,
+      limitMb,
+      waveformColors,
+    ]);
 
     /* ----- Sync audio source ----- */
     useEffect(() => {
@@ -863,6 +897,15 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       pushUndo();
       setInternalAudio(null);
       onAudioChangeRef.current?.(null);
+      onSizeChange?.(
+        estimateSize({
+          seconds: 0,
+          channels: 1,
+          saveAsWav,
+          recording: false,
+          limitMb,
+        })
+      );
       const ws = wsRef.current;
       if (ws) {
         ws.setTime(0);

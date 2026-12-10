@@ -8,6 +8,7 @@ import {
   PassageDetailContext,
   PassageDetailProvider,
 } from '../context/PassageDetailContext';
+import { UnsavedContext } from '../context/UnsavedContext';
 import StickyRedirect from '../components/StickyRedirect';
 import {
   ToolSlug,
@@ -58,22 +59,37 @@ const DesktopOnlyStep = () => {
 const LeaveUnsavedGuard = () => {
   const { prjId, pasId } = useParams();
   const getGlobal = useGetGlobal();
+  const { anyToolSavesOnLeave, leavePage } = useContext(UnsavedContext).state;
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const here = `/detail/${prjId}/${pasId}`;
   const blocker = useBlocker(
     ({ nextLocation }) =>
       !isElectron &&
       !nextLocation.pathname.startsWith(here) &&
-      Boolean(getGlobal('changed'))
+      (Boolean(getGlobal('changed')) || anyToolSavesOnLeave())
   );
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
-    if (window.confirm(ts.leaveUnsavedChanges)) {
-      blocker.proceed();
-    } else {
+    const stay = () => {
       blocker.reset();
       navigationCancelled();
+    };
+    const confirmLeave = () => {
+      if (window.confirm(ts.leaveUnsavedChanges)) blocker.proceed();
+      else stay();
+    };
+    if (!anyToolSavesOnLeave()) {
+      confirmLeave();
+      return;
     }
+    // leavePage shows its own save failures; it rejects only if proceeding
+    // throws, a bug that should surface as an unhandled rejection.
+    void leavePage(() => blocker.proceed(), confirmLeave).then((left) => {
+      if (!left) stay();
+    });
+    // anyToolSavesOnLeave and leavePage are left out: the provider recreates them
+    // every render, and they only matter when the blocker changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocker, ts.leaveUnsavedChanges]);
   return null;
 };
