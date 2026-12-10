@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 
 type ShouldBlock = (args: { nextLocation: { pathname: string } }) => boolean;
 
@@ -11,6 +11,9 @@ const mockBlocker = {
   reset: jest.fn(),
 };
 let mockShouldBlock: ShouldBlock | undefined;
+// What the guard reads from UnsavedContext.
+const mockUnsaved = { anyToolSavesOnLeave: false };
+const mockLeavePage = jest.fn();
 
 // The message TT-7694 agreed on for steps mobile does not implement yet.
 const desktopOnlyEn =
@@ -58,6 +61,20 @@ jest.mock('../context/useGlobal', () => ({
 }));
 
 jest.mock('../utils/useMyNavigate', () => ({ navigationCancelled: jest.fn() }));
+
+// Context created inside the factory (see jest-testing-takeaways).
+jest.mock('../context/UnsavedContext', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  return {
+    UnsavedContext: React.createContext({
+      state: {
+        anyToolSavesOnLeave: () => mockUnsaved.anyToolSavesOnLeave,
+        leavePage: (leave: () => void, askToSaveOtherTools: () => void) =>
+          mockLeavePage(leave, askToSaveOtherTools),
+      },
+    }),
+  };
+});
 
 // Run the real selectors against a stub strings state so a component that
 // hard-codes English instead of reading its strings layout fails.
@@ -215,6 +232,8 @@ describe('PassageDetail', () => {
     mockPdState.rowData = [{ version: 1 }];
     mockStrings.mobile.desktopOnlyStep = desktopOnlyEn;
     for (const key of Object.keys(mockGlobals)) delete mockGlobals[key];
+    mockUnsaved.anyToolSavesOnLeave = false;
+    mockLeavePage.mockReset();
   });
 
   it('renders the desktop grids', () => {
@@ -254,6 +273,59 @@ describe('PassageDetail', () => {
       expect(mockBlocker.reset).toHaveBeenCalledTimes(1);
       expect(mockBlocker.proceed).not.toHaveBeenCalled();
       expect(navigationCancelled).toHaveBeenCalledTimes(1);
+    });
+
+    describe('with a tool saved on leave', () => {
+      beforeEach(() => {
+        mockUnsaved.anyToolSavesOnLeave = true;
+      });
+
+      it('blocks leaving with nothing marked unsaved', () => {
+        render(<PassageDetail />);
+        expect(mockShouldBlock!({ nextLocation: { pathname: '/team' } })).toBe(
+          true
+        );
+      });
+
+      it('saves without asking, then proceeds', async () => {
+        mockBlocker.state = 'blocked';
+        mockLeavePage.mockImplementation(async (leave: () => void) => {
+          leave();
+          return true;
+        });
+        render(<PassageDetail />);
+        await waitFor(() =>
+          expect(mockBlocker.proceed).toHaveBeenCalledTimes(1)
+        );
+        expect(confirmSpy).not.toHaveBeenCalled();
+        expect(mockBlocker.reset).not.toHaveBeenCalled();
+      });
+
+      it('stays and signals cancellation when the save does not finish', async () => {
+        mockBlocker.state = 'blocked';
+        mockLeavePage.mockResolvedValue(false);
+        render(<PassageDetail />);
+        await waitFor(() => expect(mockBlocker.reset).toHaveBeenCalledTimes(1));
+        expect(mockBlocker.proceed).not.toHaveBeenCalled();
+        expect(navigationCancelled).toHaveBeenCalledTimes(1);
+      });
+
+      it("asks with the leave confirm about another tool's unsaved changes", async () => {
+        mockBlocker.state = 'blocked';
+        confirmSpy.mockReturnValue(true);
+        mockLeavePage.mockImplementation(
+          async (_leave: () => void, askToSaveOtherTools: () => void) => {
+            askToSaveOtherTools();
+            return true;
+          }
+        );
+        render(<PassageDetail />);
+        await waitFor(() =>
+          expect(mockBlocker.proceed).toHaveBeenCalledTimes(1)
+        );
+        expect(confirmSpy).toHaveBeenCalledWith('Leave unsaved?');
+        expect(mockBlocker.reset).not.toHaveBeenCalled();
+      });
     });
   });
 

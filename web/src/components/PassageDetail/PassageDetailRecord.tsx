@@ -72,6 +72,7 @@ export function PassageDetailRecord() {
     clearRequested,
     clearCompleted,
     waitForSave,
+    setSaveOnLeave,
   } = useContext(UnsavedContext).state;
   const { subscribe, unsubscribe, localizeHotKey } =
     useContext(HotKeyContext).state;
@@ -132,18 +133,24 @@ export function PassageDetailRecord() {
   const { save } = usePassageAudioSave({
     passageId,
     currentBlob,
-    edited,
+    savedBlob,
     enabled: canRecord && !recording && !busy,
     performedBy: speaker,
     mimeType: saveAsWav ? 'audio/wav' : undefined,
-    onStored: (blob) =>
-      setSavedBlob((prev) => (prev === savedBlob ? blob : prev)),
+    onStored: setSavedBlob,
   });
 
   useEffect(() => {
     if (!busy) toolChanged(toolId, edited);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [edited, busy]);
+
+  useEffect(() => {
+    setSaveOnLeave(toolId, canSave);
+    return () => setSaveOnLeave(toolId, false);
+    // setSaveOnLeave is left out: the provider recreates it every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canSave]);
 
   useEffect(() => {
     if (!saveRequested(toolId)) {

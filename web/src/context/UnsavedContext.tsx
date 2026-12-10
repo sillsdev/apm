@@ -2,12 +2,17 @@
 import React, { PropsWithChildren, useEffect, useRef, useState } from 'react';
 // see: https://upmostly.com/tutorials/how-to-use-the-usecontext-hook-in-react
 import { useGetGlobal, useGlobal } from '../context/useGlobal';
-import { IMainStrings } from '../model';
+import { IMainStrings, ISharedStrings } from '../model';
 import { waitForIt } from '../utils/waitForIt';
+import { errorMessage } from '../utils/toError';
 import { useSnackBar } from '../hoc/SnackBar';
 import Confirm from '../components/AlertDialog';
 import { shallowEqual, useSelector } from 'react-redux';
-import { mainSelector } from '../selector';
+import { mainSelector, sharedSelector } from '../selector';
+
+/** Seconds to wait for a tool's save-on-leave before giving up. Long enough
+ *  for a slow upload of a long recording. */
+const SaveOnLeaveTimeoutSeconds = 400;
 
 export interface IRowData {}
 
@@ -37,6 +42,14 @@ const initState = {
   ) => {},
   /** Drop all pending tool change/save flags (e.g. discard / unmounted tools). */
   forceClearPending: () => {},
+  /** Mark a tool to be saved, without asking, when the user leaves the page. */
+  setSaveOnLeave: (toolId: string, saveOnLeave: boolean) => {},
+  anyToolSavesOnLeave: () => false,
+  /** See leavePage in UnsavedProvider. */
+  leavePage: async (
+    leave: () => any,
+    askToSaveOtherTools: () => void
+  ): Promise<boolean> => false,
   anySaving: (butMyTooId?: string) => false,
   saveRequested: (toolId: string) => false,
   clearRequested: (toolId: string) => false,
@@ -60,6 +73,7 @@ const UnsavedContext = React.createContext({
 
 const UnsavedProvider = (props: PropsWithChildren) => {
   const t: IMainStrings = useSelector(mainSelector, shallowEqual);
+  const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const [, setBusy] = useGlobal('remoteBusy');
   const [alertOpen, setAlertOpen] = useGlobal('alertOpen'); //global because planSheet checks it //verified this is not used in a function 2/18/25
   const saveConfirm = React.useRef<(() => any) | undefined>(undefined);
@@ -76,6 +90,9 @@ const UnsavedProvider = (props: PropsWithChildren) => {
   >({});
   const [, setComplete] = useGlobal('progress');
   const toolsChangedRef = useRef<IIndexableSaveInfo<SaveInfo>>({});
+  // Tools saved without asking when the user leaves. Kept apart from
+  // toolsChangedRef, because a tool in that list counts as unsaved.
+  const saveOnLeaveRef = useRef(new Set<string>());
   const getGlobal = useGetGlobal();
   const setChanged = (c: boolean) => {
     setChangedx(c);
@@ -165,6 +182,7 @@ const UnsavedProvider = (props: PropsWithChildren) => {
   };
 
   const forceClearPending = () => {
+    saveOnLeaveRef.current.clear();
     if (Object.keys(toolsChangedRef.current).length === 0) return;
     toolsChangedRef.current = {};
     setToolsChanged({});
@@ -282,6 +300,55 @@ const UnsavedProvider = (props: PropsWithChildren) => {
     if (resolvedMethod) return resolvedMethod();
   };
 
+  const setSaveOnLeave = (toolId: string, saveOnLeave: boolean) => {
+    if (saveOnLeave) saveOnLeaveRef.current.add(toolId);
+    else saveOnLeaveRef.current.delete(toolId);
+  };
+
+  const anyToolSavesOnLeave = () => saveOnLeaveRef.current.size > 0;
+
+  /**
+   * Leave the page by running `leave`, after saving every save-on-leave tool
+   * without asking. During network loss, such a tool's unsaved changes can't
+   * be saved, so the user confirms losing them instead. Unsaved changes in
+   * other tools go to `askToSaveOtherTools`, the caller's own dialog.
+   * Resolves false when the user stays on the page.
+   */
+  const leavePage = async (
+    leave: () => any,
+    askToSaveOtherTools: () => void
+  ): Promise<boolean> => {
+    const toolIdsToSave = [...saveOnLeaveRef.current];
+    const networkLost =
+      !getGlobal('offline') && (!getGlobal('connected') || !navigator.onLine);
+    if (networkLost && toolIdsToSave.some(isChanged)) {
+      if (!window.confirm(ts.leaveUnsavedChanges)) return false;
+      startClear();
+      forceClearPending();
+      leave();
+      return true;
+    }
+    const otherToolsUnsaved = Object.keys(toolsChangedRef.current).some(
+      (toolId) => isChanged(toolId) && !toolIdsToSave.includes(toolId)
+    );
+    if (otherToolsUnsaved) {
+      askToSaveOtherTools();
+      return true;
+    }
+    if (toolIdsToSave.length === 0) {
+      leave();
+      return true;
+    }
+    toolIdsToSave.forEach(startSave);
+    try {
+      await waitForSave(leave, SaveOnLeaveTimeoutSeconds);
+      return true;
+    } catch (err) {
+      showMessage(errorMessage(err));
+      return false;
+    }
+  };
+
   const checkSavedFn = (method: () => any) => {
     const timeout =
       getGlobal('remoteBusy') || getGlobal('importexportBusy') || anySaving()
@@ -297,14 +364,12 @@ const UnsavedProvider = (props: PropsWithChildren) => {
         () => false,
         1000
       )
-        .then(() => {
-          if (changedRef.current) {
+        .then(() =>
+          leavePage(method, () => {
             saveConfirm.current = method;
             setAlertOpen(true);
-          } else {
-            method();
-          }
-        })
+          })
+        )
         .catch((err) => {
           showMessage(t.loadingTable);
         });
@@ -352,6 +417,9 @@ const UnsavedProvider = (props: PropsWithChildren) => {
           clearCompleted,
           waitForSave,
           forceClearPending,
+          setSaveOnLeave,
+          anyToolSavesOnLeave,
+          leavePage,
           anySaving,
           toolChanged,
           saveRequested,
