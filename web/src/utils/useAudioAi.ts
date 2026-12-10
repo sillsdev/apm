@@ -19,10 +19,15 @@ import {
   AudioAiErrorCode,
   AudioAiTimeoutError,
 } from './audioAiError';
+import {
+  AeroAudioTaskStatus,
+  parseAeroAudioTaskPoll,
+} from './aeroAudioTaskPoll';
 
 interface fileTask {
   taskId: string;
   cb: (file: File | Error) => void;
+  onStatus?: (status: AeroAudioTaskStatus) => void;
   cancelRef: React.RefObject<boolean>;
   emptyResultPolls?: number;
   pollStartedAt?: number;
@@ -46,6 +51,8 @@ export interface IRequestAudio {
   file: File;
   targetVoice?: string;
   cb: (file: File | Error) => void;
+  /** Called with the Aero task's state and progress on each poll. */
+  onStatus?: (status: AeroAudioTaskStatus) => void;
 }
 
 interface AudioAIResult {
@@ -106,18 +113,22 @@ export const useAudioAi = (): AudioAIResult => {
     } finally {
       task.polling = false;
     }
-    const response = result as unknown as { message: string };
-    if (response?.message) {
+    const status = parseAeroAudioTaskPoll(result);
+    task.onStatus?.(status);
+    if (status.state === 'FAILURE')
+      throw new Error(status.error ?? 'AI task failed ' + task.taskId);
+    if (status.url) {
+      const url = status.url;
       task.validating = true;
       try {
-        const b = await loadBlobAsync(response?.message);
+        const b = await loadBlobAsync(url);
         if (!b?.size) {
           noteEmptyS3Result(task);
           return undefined;
         }
         cleanupS3(task);
         if (token) {
-          const audioBase = response.message.split('?')[0] as string;
+          const audioBase = url.split('?')[0] as string;
           const filename = audioBase.split('/').pop() as string;
           deleteS3File(filename);
         }
@@ -176,7 +187,8 @@ export const useAudioAi = (): AudioAIResult => {
     cancelRef: React.RefObject<boolean>,
     file: File,
     targetVoice: string | undefined,
-    cb: (file: File | Error) => void
+    cb: (file: File | Error) => void,
+    onStatus?: (status: AeroAudioTaskStatus) => void
   ): Promise<void> => {
     if (getGlobal('offline') || !getGlobal('connected') || !token) {
       cb(
@@ -216,6 +228,7 @@ export const useAudioAi = (): AudioAIResult => {
                 returnAsS3List.current.push({
                   taskId,
                   cb,
+                  onStatus,
                   cancelRef,
                   emptyResultPolls: 0,
                   pollStartedAt: Date.now(),
@@ -243,6 +256,7 @@ export const useAudioAi = (): AudioAIResult => {
     file,
     targetVoice,
     cb,
+    onStatus,
   }: IRequestAudio): Promise<void> => {
     if (getGlobal('offline') || !getGlobal('connected')) {
       cb(new AudioAiError(AudioAiErrorCode.offline));
@@ -251,7 +265,7 @@ export const useAudioAi = (): AudioAIResult => {
     const useS3 = true; // file.size > 6000000 || Boolean(targetVoice);  V2 doesn't work with data in request
     // larger sizes give Network Error
     if (useS3)
-      s3request(func, cancelRef, file, targetVoice, cb).catch((err) =>
+      s3request(func, cancelRef, file, targetVoice, cb, onStatus).catch((err) =>
         cb(err as Error)
       );
     else
@@ -264,14 +278,15 @@ export const useAudioAi = (): AudioAIResult => {
             returnAsS3List.current.push({
               taskId,
               cb,
+              onStatus,
               cancelRef,
               emptyResultPolls: 0,
               pollStartedAt: Date.now(),
             });
             if (!taskTimer.current) launchTimer(func);
           } else if (response.status === HttpStatusCode.PayloadTooLarge) {
-            s3request(func, cancelRef, file, targetVoice, cb).catch((err) =>
-              cb(err as Error)
+            s3request(func, cancelRef, file, targetVoice, cb, onStatus).catch(
+              (err) => cb(err as Error)
             );
           } else cb(new Error(response.statusText));
         })
@@ -283,9 +298,14 @@ export const useAudioAi = (): AudioAIResult => {
             const msg = `payload too large: ${file.size} ... retrying`;
             logError(Severity.info, errorReporter, msg);
 
-            return s3request(func, cancelRef, file, targetVoice, cb).catch(
-              (err) => cb(err as Error)
-            );
+            return s3request(
+              func,
+              cancelRef,
+              file,
+              targetVoice,
+              cb,
+              onStatus
+            ).catch((err) => cb(err as Error));
           } else if (
             err.code === 'ERR_NETWORK' ||
             err.message === 'Network Error'
@@ -293,9 +313,14 @@ export const useAudioAi = (): AudioAIResult => {
             const msg = `network error (size: ${file.size}) ... retrying `;
             logError(Severity.info, errorReporter, msg);
 
-            return s3request(func, cancelRef, file, targetVoice, cb).catch(
-              (err) => cb(err as Error)
-            );
+            return s3request(
+              func,
+              cancelRef,
+              file,
+              targetVoice,
+              cb,
+              onStatus
+            ).catch((err) => cb(err as Error));
           } else cb(err as Error);
         });
   };

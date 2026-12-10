@@ -53,6 +53,8 @@ import { HotKeyContext } from '../context/HotKeyContext';
 import { Button } from '../control';
 import { estimateAiSeconds, recordAiSample } from '../control/estimateAiTime';
 import AiTimeProgress from './AiTimeProgress';
+import AiTaskStatus from './AiTaskStatus';
+import { AeroAudioTaskStatus } from '../utils/aeroAudioTaskPoll';
 import WSAudioPlayerZoom, { maxZoom } from './WSAudioPlayerZoom';
 import {
   logError,
@@ -515,6 +517,7 @@ function WSAudioPlayer(props: IProps) {
   const [aiRun, setAiRun] = useState<{
     startedAt: number;
     estimateSec: number;
+    status?: AeroAudioTaskStatus;
   }>();
   const readyRef = useRef(false);
   const [ready, setReadyx] = useState(false);
@@ -1923,6 +1926,7 @@ function WSAudioPlayer(props: IProps) {
               textId="ai-time-estimate"
             />
           )}
+          <AiTaskStatus status={aiRun?.status} />
           <Button
             id="ai-cancel"
             onClick={() => {
@@ -2005,6 +2009,10 @@ function WSAudioPlayer(props: IProps) {
                 cancelRef: cancelAIRef,
                 file: new File([blob], filename, { type: 'audio/wav' }),
                 targetVoice,
+                onStatus: (status) =>
+                  setAiRun((prev) =>
+                    prev?.startedAt === startedAt ? { ...prev, status } : prev
+                  ),
                 cb: (file: File | Error) => {
                   if (file instanceof File) {
                     wsRegionReplace(new Blob([file], { type: file.type }))

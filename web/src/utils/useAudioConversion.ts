@@ -8,6 +8,7 @@ import { useVoiceUrl } from '../crud/useVoiceUrl';
 import { clipAudio, normalizeAudio, replaceAudioSegment } from './audioUtils';
 import { AudioAiFunc, S3_POLL_MAX_WAIT_MS, useAudioAi } from './useAudioAi';
 import { useCheckOnline } from './useCheckOnline';
+import { AeroAudioTaskStatus } from './aeroAudioTaskPoll';
 
 interface Run {
   current: boolean;
@@ -17,6 +18,8 @@ interface Run {
 export interface AiProgress {
   startedAt: number;
   estimateSec: number;
+  /** The Aero task's state and progress, once it has been polled. */
+  status?: AeroAudioTaskStatus;
 }
 
 export const useAudioConversion = () => {
@@ -79,6 +82,10 @@ export const useAudioConversion = () => {
           cancelRef: run,
           file: new File([clip], `${startedAt}ai.wav`, { type: 'audio/wav' }),
           targetVoice,
+          onStatus: (status) => {
+            if (runRef.current === run)
+              setProgress((prev) => (prev ? { ...prev, status } : prev));
+          },
           cb: (result) =>
             result instanceof File ? resolve(result) : reject(result),
         }).catch(reject)

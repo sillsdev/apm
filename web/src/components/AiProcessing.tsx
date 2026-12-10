@@ -4,10 +4,13 @@ import { Button } from '../control';
 import { ISharedStrings, IWsAudioPlayerStrings } from '../model';
 import { sharedSelector, wsAudioPlayerSelector } from '../selector';
 import AiTimeProgress from './AiTimeProgress';
+import AiTaskStatus from './AiTaskStatus';
+import { AeroAudioTaskStatus } from '../utils/aeroAudioTaskPoll';
 
 interface AiProcessingProps {
   startedAt: number;
   estimateSec: number;
+  status?: AeroAudioTaskStatus;
   onCancel: () => void;
 }
 
@@ -15,6 +18,7 @@ interface AiProcessingProps {
 export function AiProcessing({
   startedAt,
   estimateSec,
+  status,
   onCancel,
 }: AiProcessingProps) {
   const t: IWsAudioPlayerStrings = useSelector(
@@ -43,6 +47,7 @@ export function AiProcessing({
         startedAt={startedAt}
         textId="ai-time-estimate"
       />
+      <AiTaskStatus status={status} />
       <Button id="ai-cancel" onClick={onCancel}>
         {ts.cancel}
       </Button>
