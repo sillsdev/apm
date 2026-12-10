@@ -215,6 +215,26 @@ describe('updateError — held while the browser is offline', () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
+  it('a retry timer set while online does not fire once the browser is offline', () => {
+    // TT-7904: the reconnect edge replays (or sends the ITF); a retry fired
+    // in between could be mid-replay when the catch-up ITF is built.
+    onLine.mockReturnValue(true);
+    const { retry, skip, handler } = setup();
+    const tx = makeTransform('tx-drop');
+    handler(tx, new Error('Failed to fetch'));
+    onLine.mockReturnValue(false);
+    jest.runOnlyPendingTimers();
+    expect(retry).not.toHaveBeenCalled();
+
+    // Back online, that attempt did not count: the full budget remains.
+    onLine.mockReturnValue(true);
+    for (let i = 0; i < OrbitNetworkErrorRetries; i += 1) {
+      handler(tx, new Error('Failed to fetch'));
+      jest.runOnlyPendingTimers();
+    }
+    expect(skip).not.toHaveBeenCalled();
+  });
+
   it('tells the user once that changes are waiting', () => {
     const { retryToasts, failTimes } = setup();
 

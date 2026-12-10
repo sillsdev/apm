@@ -201,9 +201,12 @@ export const updateError = ({
           // TT-7911: a hold that began meanwhile (disconnect or reconnect
           // ITF) owns the queue, and its release replays it. This attempt
           // was cut short by the hold, so it does not count.
+          // TT-7904: so is one whose network went meanwhile; the reconnect
+          // edge replays it or sends it in the catch-up ITF.
           if (
             isRemoteQueueHeld() ||
-            generation !== getRemoteQueueHoldGeneration()
+            generation !== getRemoteQueueHoldGeneration() ||
+            isBrowserOffline()
           ) {
             attempt.count = 0;
             return;

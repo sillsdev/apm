@@ -246,7 +246,7 @@ describe('markNeedItfSyncOnDisconnect (TT-7905)', () => {
     expect(needItfSync()).toBe(false);
   });
 
-  it('does not mark on web or in offline-only mode', () => {
+  it('does not mark on web (it keeps no flag) or in offline-only mode', () => {
     markNeedItfSyncOnDisconnect({
       isElectron: false,
       offline: false,
@@ -305,13 +305,37 @@ describe('markNeedItfSyncOnDisconnect holds the queue (TT-7911)', () => {
     expect(isRemoteQueueHeld()).toBe(false);
   });
 
-  it('does not hold on web or in offline-only mode', () => {
-    markNeedItfSync();
+  /**
+   * TT-7904: web keeps no flag, but every web reconnect may take the
+   * catch-up path, so queued edits wait for the reconnect edge too.
+   */
+  it('holds on web when edits are queued, until the reconnect edge', () => {
+    const r = remote(2);
     markNeedItfSyncOnDisconnect({
       isElectron: false,
       offline: false,
-      remote: remote(2),
+      remote: r,
     });
+    expect(isRemoteQueueHeld()).toBe(true);
+    expect(r.requestQueue.autoProcess).toBe(false);
+    expect(needItfSync()).toBe(false);
+
+    releaseRemoteQueueOnReconnect();
+    expect(isRemoteQueueHeld()).toBe(false);
+    expect(r.requestQueue.autoProcess).toBe(true);
+  });
+
+  it('does not hold on web when nothing is queued', () => {
+    markNeedItfSyncOnDisconnect({
+      isElectron: false,
+      offline: false,
+      remote: remote(0),
+    });
+    expect(isRemoteQueueHeld()).toBe(false);
+  });
+
+  it('does not hold in offline-only mode', () => {
+    markNeedItfSync();
     markNeedItfSyncOnDisconnect({
       isElectron: true,
       offline: true,

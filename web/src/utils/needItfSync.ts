@@ -81,7 +81,9 @@ export const mayRunStartupItf = ({
  *  manual switch to offline mode. Mark it so the next online start sends an
  *  ITF instead of relying on the persisted queue alone.
  *  TT-7911: once an ITF is due, hold the queue until the reconnect edge so no
- *  retry sends an edit the ITF will carry (startItfOnReconnect releases it). */
+ *  retry sends an edit the ITF will carry (startItfOnReconnect releases it).
+ *  TT-7904: web keeps no flag, but any web reconnect may take the catch-up
+ *  path, so queued edits are held to the reconnect edge there too. */
 export const markNeedItfSyncOnDisconnect = ({
   isElectron,
   offline,
@@ -91,8 +93,13 @@ export const markNeedItfSyncOnDisconnect = ({
   offline: boolean;
   remote: JSONAPISource | undefined;
 }) => {
-  if (!isElectron || offline) return;
-  if ((remote?.requestQueue?.length ?? 0) > 0) markNeedItfSync();
+  if (offline) return;
+  const queued = (remote?.requestQueue?.length ?? 0) > 0;
+  if (!isElectron) {
+    if (queued) holdRemoteQueueUntilReconnect(remote);
+    return;
+  }
+  if (queued) markNeedItfSync();
   if (needItfSync()) holdRemoteQueueUntilReconnect(remote);
 };
 

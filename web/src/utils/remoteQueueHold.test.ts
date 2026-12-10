@@ -18,6 +18,7 @@ jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
 import { TaskQueue } from '@orbit/core';
 import {
   clearQueuedEditsSentByItf,
+  gateRemoteQueue,
   hasInterruptedQueueRewrite,
   ignoreRemovedFromQueue,
   holdRemoteQueue,
@@ -26,6 +27,8 @@ import {
   queuedTaskId,
   recoverItfQueueRewrite,
   releaseRemoteQueueOnReconnect,
+  RemovedFromQueue,
+  waitForQueueIdle,
 } from './remoteQueueHold';
 
 const update = (
@@ -446,5 +449,140 @@ describe('rewriting the queue after a confirmed ITF keeps unsent edits', () => {
     expect(idsOf(queue)).toEqual(['t1']);
     expect(stored.has('remote-requests-itf-rewrite')).toBe(false);
     expect(mockLogError).toHaveBeenCalled();
+  });
+});
+
+/**
+ * TT-7904: a hold must stop a replay that is already running. Orbit's
+ * TaskQueue moves to the next task without looking at autoProcess, so the
+ * gate (a beforeTask listener) keeps the next task waiting while the queue is
+ * held, and waitForQueueIdle lets the ITF run wait for the task in flight.
+ * Runs Orbit's own TaskQueue.
+ */
+describe('a hold stops a replay already running (TT-7904)', () => {
+  const settle = () => new Promise((r) => setTimeout(r, 10));
+  const ignore = () => undefined;
+  let unGate: (() => void) | undefined;
+  let release: (() => void) | undefined;
+  afterEach(() => {
+    release?.();
+    release = undefined;
+    unGate?.();
+    unGate = undefined;
+  });
+
+  /** A real, gated TaskQueue whose sends finish when the test says so. */
+  const gatedQueue = () => {
+    const sent: string[] = [];
+    const calls: Array<{
+      resolve: (v?: unknown) => void;
+      reject: (e: Error) => void;
+    }> = [];
+    const queue = new TaskQueue({
+      perform: (task: Task) =>
+        new Promise((resolve, reject) => {
+          sent.push(queuedTaskId(task) ?? '?');
+          calls.push({ resolve, reject });
+        }),
+    });
+    unGate = gateRemoteQueue(queue as never);
+    const remote = { requestQueue: queue } as unknown as JSONAPISource;
+    return { queue, remote, sent, calls };
+  };
+  const idsOf = (queue: TaskQueue) => queue.entries.map(queuedTaskId);
+
+  it('a held queue does not start its next task', async () => {
+    const { queue, remote, sent, calls } = gatedQueue();
+    queue.push(update('t1', [])).catch(ignore);
+    queue.push(update('t2', [])).catch(ignore);
+    await settle();
+    expect(sent).toEqual(['t1']);
+
+    release = holdRemoteQueue(remote);
+    calls[0].resolve();
+    await settle();
+    expect(sent).toEqual(['t1']);
+    expect(idsOf(queue)).toEqual(['t2']);
+
+    release();
+    await settle();
+    expect(sent).toEqual(['t1', 't2']);
+  });
+
+  it("the release's replay sends the waiting task once", async () => {
+    const { queue, remote, sent, calls } = gatedQueue();
+    queue.push(update('t1', [])).catch(ignore);
+    queue.push(update('t2', [])).catch(ignore);
+    await settle();
+    release = holdRemoteQueue(remote);
+    calls[0].resolve();
+    await settle();
+
+    release();
+    // As orbitReset does after a release, a few microtasks on: retry()
+    // resets the task, and the gated chain must not have sent it already.
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    queue.retry().catch(ignore);
+    await settle();
+    expect(sent).toEqual(['t1', 't2']);
+  });
+
+  it('a task removed while held is not sent after the release', async () => {
+    const { queue, remote, sent, calls } = gatedQueue();
+    queue.push(update('t1', [])).catch(ignore);
+    queue.push(update('t2', [])).catch(ignore);
+    await settle();
+    release = holdRemoteQueue(remote);
+    calls[0].resolve();
+    await settle();
+
+    // As a confirmed ITF's queue rewrite does with a task it carried.
+    await queue.shift(new RemovedFromQueue());
+    release();
+    await settle();
+    expect(sent).toEqual(['t1']);
+    expect(queue.empty).toBe(true);
+  });
+
+  it('waitForQueueIdle waits for the task in flight to settle', async () => {
+    const { queue, remote, sent, calls } = gatedQueue();
+    queue.push(update('t1', [])).catch(ignore);
+    queue.push(update('t2', [])).catch(ignore);
+    await settle();
+    release = holdRemoteQueue(remote);
+    let idle = false;
+    void waitForQueueIdle(queue as never).then(() => {
+      idle = true;
+    });
+    await settle();
+    expect(idle).toBe(false);
+
+    calls[0].resolve();
+    await settle();
+    expect(idle).toBe(true);
+    expect(sent).toEqual(['t1']);
+    expect(idsOf(queue)).toEqual(['t2']);
+  });
+
+  it('waitForQueueIdle resolves when the task in flight fails', async () => {
+    const { queue, remote, calls } = gatedQueue();
+    queue.push(update('t1', [])).catch(ignore);
+    await settle();
+    release = holdRemoteQueue(remote);
+    const idle = waitForQueueIdle(queue as never);
+    calls[0].reject(new Error('Failed to fetch'));
+    await expect(idle).resolves.toBeUndefined();
+    // A failed task stays at the head for the ITF or the replay.
+    expect(idsOf(queue)).toEqual(['t1']);
+  });
+
+  it('waitForQueueIdle resolves at once when nothing is in flight', async () => {
+    const { queue, remote } = gatedQueue();
+    await expect(waitForQueueIdle(queue as never)).resolves.toBeUndefined();
+    release = holdRemoteQueue(remote);
+    queue.push(update('t1', [])).catch(ignore);
+    await settle();
+    await expect(waitForQueueIdle(queue as never)).resolves.toBeUndefined();
+    await expect(waitForQueueIdle(undefined)).resolves.toBeUndefined();
   });
 });

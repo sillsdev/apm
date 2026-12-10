@@ -76,6 +76,7 @@ import { findRecords } from './crud/tryFindRecord';
 import { RecordOperation, RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
 import {
+  gateRemoteQueue,
   hasInterruptedQueueRewrite,
   ignoreRemovedFromQueue,
   recoverItfQueueRewrite,
@@ -315,6 +316,8 @@ const sourcesImpl = async (
           useRemoteId: true,
         },
       });
+      // TT-7904: a hold also stops a replay already running.
+      gateRemoteQueue(remote.requestQueue);
       try {
         await remote.activated;
       } catch (ex) {

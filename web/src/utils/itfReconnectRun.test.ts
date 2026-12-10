@@ -18,7 +18,7 @@ jest.mock('./logErrorService', () => ({
 jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
 
 import type JSONAPISource from '@orbit/jsonapi';
-import type { Task } from '@orbit/core';
+import { TaskQueue, type Task } from '@orbit/core';
 import {
   cancelItfReconnect,
   dismissItfReconnect,
@@ -39,7 +39,9 @@ import {
   needSnapshotItf,
 } from './needItfSync';
 import {
+  gateRemoteQueue,
   isRemoteQueueHeld,
+  queuedTaskId,
   releaseRemoteQueueOnReconnect,
 } from './remoteQueueHold';
 import { orbitReset } from '../crud/orbitReset';
@@ -532,5 +534,63 @@ describe('queue held from the disconnect (TT-7911)', () => {
 
     expect(isRemoteQueueHeld()).toBe(false);
     expect(queue.autoProcess).toBe(true);
+  });
+});
+
+/**
+ * TT-7904: a replay can already be running when the run starts (a retry
+ * timer, the reconnect replay). The hold stops the next task, and the ITF is
+ * built only once the task in flight has settled, so no queued task goes
+ * both per item and in the ITF. Runs Orbit's own TaskQueue.
+ */
+describe('a replay already running when the ITF run starts (TT-7904)', () => {
+  let unGate: (() => void) | undefined;
+  beforeEach(() => localStorage.clear());
+  afterEach(async () => {
+    cancelItfReconnect();
+    await whenItfReconnectSettled();
+    dismissItfReconnect();
+    setItfReconnectRunner(undefined);
+    unGate?.();
+    unGate = undefined;
+  });
+
+  it('builds the ITF only after the task in flight settles', async () => {
+    const sent: string[] = [];
+    const sends: Array<() => void> = [];
+    const queue = new TaskQueue({
+      perform: (task: Task) =>
+        new Promise((resolve) => {
+          sent.push(queuedTaskId(task) ?? '?');
+          sends.push(() => resolve(undefined));
+        }),
+    });
+    unGate = gateRemoteQueue(queue as never);
+    queue.push(editPassage).catch(() => undefined);
+    queue.push(renameTeam).catch(() => undefined);
+    await flush();
+    expect(sent).toEqual(['t-passage']);
+
+    const exported: Array<Array<string | undefined>> = [];
+    const runner = makeRunner(queue as never, {
+      exportItf: jest.fn(async (r: JSONAPISource) => {
+        const taskIds = r.requestQueue.entries.map(queuedTaskId);
+        exported.push(taskIds);
+        return { ...itfFile(), taskIds };
+      }),
+    });
+    const run = runItfReconnect();
+    await flush();
+    expect(runner.exportItf).not.toHaveBeenCalled();
+
+    sends[0]();
+    await run;
+    await flush();
+
+    // The sent edit is not in the ITF; the next one went only in the ITF.
+    expect(exported).toEqual([['t-org']]);
+    expect(sent).toEqual(['t-passage']);
+    expect(queue.empty).toBe(true);
+    expect(isRemoteQueueHeld()).toBe(false);
   });
 });

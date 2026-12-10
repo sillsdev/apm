@@ -9,6 +9,7 @@ import {
 import {
   holdRemoteQueue,
   releaseRemoteQueueOnReconnect,
+  waitForQueueIdle,
 } from './remoteQueueHold';
 
 /**
@@ -195,6 +196,9 @@ const runOnce = async (current: ItfReconnectRunner) => {
     await settleAfter(current, () => current.replay(remote));
   };
   try {
+    // TT-7904: a replay already running may have a task on the wire; the
+    // hold stops the next one, and the backlog is counted once it settles.
+    await waitForQueueIdle(remote?.requestQueue);
     if (!(await isDue(current, remote))) {
       // TT-7913: a web backlog below N keeps the per-item replay.
       await replayInstead();
