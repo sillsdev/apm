@@ -9,6 +9,7 @@ import { related } from '../../crud/related';
 import { remoteIdGuid } from '../../crud/remoteId';
 import {
   AddRecord,
+  recordRef,
   ReplaceRelatedRecord,
   UpdateRelatedRecord,
   UpdateLastModifiedBy,
@@ -260,6 +261,8 @@ async function restoreSectionResource({
 }): Promise<void> {
   const mediaRec = findRecord(memory, 'mediafile', mediaId) as
     MediaFileD | undefined;
+  // Link by id when the media row is not in memory yet.
+  const mediaRef = mediaRec ?? recordRef('mediafile', mediaId);
 
   // Pending meta freezes sequence at stage time; successful siblings or later
   // adds may already occupy it (batch compact / delayed retry). Prefer the
@@ -299,22 +302,22 @@ async function restoreSectionResource({
       )
     );
   }
-  if (restore.artifactCategoryId && mediaRec) {
+  if (restore.artifactCategoryId) {
     ops.push(
       ...ReplaceRelatedRecord(
         t,
-        mediaRec,
+        mediaRef,
         'artifactCategory',
         'artifactcategory',
         restore.artifactCategoryId
       )
     );
   }
-  if (restore.passageId && mediaRec) {
+  if (restore.passageId) {
     ops.push(
       ...ReplaceRelatedRecord(
         t,
-        mediaRec,
+        mediaRef,
         'passage',
         'passage',
         restore.passageId

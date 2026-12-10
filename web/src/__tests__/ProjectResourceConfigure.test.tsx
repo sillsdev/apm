@@ -21,7 +21,7 @@ jest.mock('../schema', () => schemaMock(() => mockMemory));
 // Barrel utils pulls react-localization (ESM) via useCheckOnline → store.
 jest.mock('../utils', () => ({
   logError: jest.fn(),
-  Severity: { error: 0, info: 1 },
+  Severity: { info: 0, error: 1, retry: 2 },
 }));
 
 import ProjectResourceConfigure from '../components/PassageDetail/Internalization/ProjectResourceConfigure';
