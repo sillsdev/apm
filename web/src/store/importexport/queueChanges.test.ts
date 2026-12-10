@@ -1,7 +1,11 @@
 import { RecordSchema } from '@orbit/records';
 import type { RecordIdentity, RecordOperation } from '@orbit/records';
 import type { Task } from '@orbit/core';
-import { collectQueueChanges, type QueueChange } from './queueChanges';
+import {
+  collectQueueChanges,
+  heldBackKeys,
+  type QueueChange,
+} from './queueChanges';
 
 const schema = new RecordSchema({
   models: {
@@ -89,7 +93,7 @@ beforeEach(() => {
 
 describe('collectQueueChanges', () => {
   it('returns nothing for an empty queue', () => {
-    expect(collect()).toEqual({ changes: [], taskIds: [] });
+    expect(collect()).toEqual({ changes: [], taskIds: [], heldNew: [] });
   });
 
   it('maps addRecord of a record the server lacks to a new row', () => {
@@ -408,5 +412,169 @@ describe('collectQueueChanges', () => {
     );
     expect(changes).toEqual([]);
     expect(taskIds).toEqual([]);
+  });
+});
+
+describe('collectQueueChanges: tasks after one carried in part (TT-7904)', () => {
+  // Replaces the section's passage set on a server row: carried in part.
+  const replacePassages = (...members: string[]) =>
+    task({
+      op: 'replaceRelatedRecords',
+      record: id('section', 's1'),
+      relationship: 'passages',
+      relatedRecords: members.map((m) => id('passage', m)),
+    });
+  const rename = (type: string, i: string, name: string) =>
+    task({
+      op: 'replaceAttribute',
+      record: id(type, i),
+      attribute: 'name',
+      value: name,
+    });
+
+  it('holds back a later task on the same record, out of the ITF too', () => {
+    const { changes, taskIds } = collect(
+      task({
+        op: 'updateRecord',
+        record: {
+          type: 'section',
+          id: 's1',
+          attributes: { name: 'Older' },
+          relationships: { passages: { data: [id('passage', 'ps1')] } },
+        },
+      }),
+      rename('section', 's1', 'Newer')
+    );
+    // Both replay per item, in order, after the ITF: Newer wins.
+    expect(taskIds).toEqual([]);
+    expect(change(changes, 'section', 's1')?.attributes).toEqual({
+      name: 'Older',
+    });
+  });
+
+  it('still carries a later task on an unrelated record', () => {
+    const { changes, taskIds } = collect(
+      replacePassages('ps1'),
+      rename('plan', 'pl1', 'Plan B')
+    );
+    expect(taskIds).toEqual(['t2']);
+    expect(change(changes, 'plan', 'pl1')?.attributes).toEqual({
+      name: 'Plan B',
+    });
+  });
+
+  it('still carries a task before the one carried in part', () => {
+    const { changes, taskIds } = collect(
+      rename('section', 's1', 'First'),
+      replacePassages('ps1')
+    );
+    expect(taskIds).toEqual(['t1']);
+    expect(change(changes, 'section', 's1')?.attributes).toEqual({
+      name: 'First',
+    });
+  });
+
+  it('holds back a later change to a member of a replaced set', () => {
+    const { taskIds } = collect(
+      replacePassages('ps1', 'ps2'),
+      task({
+        op: 'replaceRelatedRecord',
+        record: id('passage', 'ps2'),
+        relationship: 'section',
+        relatedRecord: null,
+      })
+    );
+    expect(taskIds).toEqual([]);
+  });
+
+  it('holds back tasks that touch what a held-back task touched, in turn', () => {
+    const { changes, taskIds, heldNew } = collect(
+      replacePassages('ps1'),
+      // Links to the section whose set t1 replaces.
+      task({
+        op: 'addRecord',
+        record: {
+          type: 'passage',
+          id: 'new-ps',
+          attributes: { reference: '1:2' },
+          relationships: { section: one('section', 's1') },
+        },
+      }),
+      // Touches only the passage t2 adds.
+      task({
+        op: 'replaceAttribute',
+        record: id('passage', 'new-ps'),
+        attribute: 'state',
+        value: 'transcribed',
+      }),
+      rename('plan', 'pl1', 'Plan B')
+    );
+    expect(taskIds).toEqual(['t4']);
+    expect(change(changes, 'passage', 'new-ps')).toBeUndefined();
+    expect(heldNew).toEqual([id('passage', 'new-ps')]);
+  });
+
+  it('carries a later link to a record a partly carried task only updated', () => {
+    const { changes, taskIds } = collect(
+      task(
+        {
+          op: 'replaceAttribute',
+          record: id('activitystate', 'a1'),
+          attribute: 'state',
+          value: 'x',
+        },
+        {
+          op: 'replaceAttribute',
+          record: id('section', 's1'),
+          attribute: 'name',
+          value: 'S',
+        }
+      ),
+      task({
+        op: 'addRecord',
+        record: {
+          type: 'passage',
+          id: 'new-ps',
+          attributes: { reference: '1:2' },
+          relationships: { section: one('section', 's1') },
+        },
+      })
+    );
+    expect(taskIds).toEqual(['t2']);
+    expect(change(changes, 'passage', 'new-ps')?.isNew).toBe(true);
+  });
+});
+
+describe('heldBackKeys', () => {
+  const links: Record<string, RecordIdentity[]> = {
+    'mediafile:take': [id('passage', 'held-ps')],
+    'mediafile:derived': [id('mediafile', 'take')],
+    'discussion:held-d': [id('mediafile', 'linked')],
+  };
+  const linksOf = (r: RecordIdentity) => links[`${r.type}:${r.id}`] ?? [];
+  const takes = ['take', 'derived', 'linked', 'free'].map((t) =>
+    id('mediafile', t)
+  );
+
+  it('holds nothing back when no task was held back', () => {
+    expect(heldBackKeys([], takes, linksOf)).toEqual(new Set());
+  });
+
+  it('holds back takes linked to or from a held-back record, in turn', () => {
+    expect(
+      heldBackKeys(
+        [id('passage', 'held-ps'), id('discussion', 'held-d')],
+        takes,
+        linksOf
+      )
+    ).toEqual(
+      new Set([
+        'passage:held-ps',
+        'discussion:held-d',
+        'mediafile:take',
+        'mediafile:derived',
+        'mediafile:linked',
+      ])
+    );
   });
 });

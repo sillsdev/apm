@@ -27,9 +27,18 @@ export interface QueueChanges {
   changes: QueueChange[];
   /**
    * Transform ids of the tasks every operation of which is in `changes`. A
-   * task left out holds an operation the server import can't apply.
+   * task left out stays in the queue and replays per item after the ITF.
+   * That is a task holding an operation the server import can't apply (carried
+   * in part), and every later task that touches a record such a task wrote, or
+   * links to a record it added, removed or replaced the members of (held back
+   * whole, so a later edit never reaches the server before an earlier one).
    */
   taskIds: string[];
+  /**
+   * Records added by a held-back task. They reach the server per item after
+   * the ITF, so nothing in the ITF may link to them.
+   */
+  heldNew: RecordIdentity[];
 }
 
 export interface QueueLookup {
@@ -119,6 +128,54 @@ const keyOf = (r: RecordIdentity) => `${r.type}:${r.id}`;
 
 const identityOf = (r: RecordIdentity | null) =>
   r && { type: r.type, id: r.id };
+
+/**
+ * The record keys a task's operations touch, read from the operations alone.
+ * `writes`: records whose own row changes, including each member of a to-many
+ * link (the server stores it as the member's foreign key). `links`: records
+ * linked to through a hasOne. `pins`: records added or removed, and owners
+ * of a to-many set that is replaced; a link to one of them depends on when
+ * that change reaches the server.
+ */
+interface Footprint {
+  writes: string[];
+  links: string[];
+  pins: string[];
+  added: RecordIdentity[];
+}
+
+const footprintOf = (ops: readonly QueuedOp[]): Footprint => {
+  const f: Footprint = { writes: [], links: [], pins: [], added: [] };
+  const members = (
+    owner: RecordIdentity,
+    list: unknown[],
+    replace: boolean
+  ) => {
+    for (const m of list) if (isIdentity(m)) f.writes.push(keyOf(m));
+    if (replace) f.pins.push(keyOf(owner));
+  };
+  for (const op of ops) {
+    const rec = op.record;
+    f.writes.push(keyOf(rec));
+    if (op.op === 'addRecord') f.added.push({ type: rec.type, id: rec.id });
+    if (op.op === 'addRecord' || op.op === 'removeRecord')
+      f.pins.push(keyOf(rec));
+    if (isObject(rec.relationships)) {
+      for (const value of Object.values(rec.relationships)) {
+        const data = isObject(value) ? value.data : undefined;
+        if (Array.isArray(data)) members(rec, data, true);
+        else if (isIdentity(data)) f.links.push(keyOf(data));
+      }
+    }
+    if (Array.isArray(op.relatedRecords)) members(rec, op.relatedRecords, true);
+    if (isIdentity(op.relatedRecord)) {
+      if (op.op === 'replaceRelatedRecord')
+        f.links.push(keyOf(op.relatedRecord));
+      else members(rec, [op.relatedRecord], false);
+    }
+  }
+  return f;
+};
 
 export function collectQueueChanges(
   tasks: readonly Task[] | readonly unknown[],
@@ -284,15 +341,70 @@ export function collectQueueChanges(
     return handlers.get(op.op)?.(op) ?? false;
   };
 
+  // TT-7904: a task left in the queue replays after the ITF. A later task on
+  // the same records must replay after it, not reach the server first in the
+  // ITF, or the older value overwrites the newer one. So it is held back
+  // whole (not in `changes` either: a create sent twice makes two rows), and
+  // what it touches holds back the tasks after it in turn.
+  const heldWrites = new Set<string>();
+  const heldPins = new Set<string>();
+  const heldNew: RecordIdentity[] = [];
+  const hold = (f: Footprint) => {
+    f.writes.forEach((k) => heldWrites.add(k));
+    f.pins.forEach((k) => heldPins.add(k));
+  };
+
   const taskIds: string[] = [];
   for (const task of tasks) {
     const read = readTask(task);
     if (!read || read.ops.length === 0) continue;
+    const f = footprintOf(read.ops.filter(isQueuedOp));
+    const heldBack =
+      f.writes.some((k) => heldWrites.has(k)) ||
+      f.links.some((k) => heldPins.has(k));
+    if (heldBack) {
+      hold(f);
+      heldNew.push(...f.added);
+      continue;
+    }
     let complete = true;
     for (const op of read.ops) {
       complete = isQueuedOp(op) && apply(op) && complete;
     }
     if (complete) taskIds.push(read.id);
+    else hold(f);
   }
-  return { changes: [...byKey.values()], taskIds };
+  return { changes: [...byKey.values()], taskIds, heldNew };
+}
+
+/**
+ * TT-7904: the keys of the records a held-back task adds (`heldNew`), plus
+ * the `takes` linked to or from one of them, in turn. Those records reach
+ * the server per item after the ITF, so a local-only take linked with one
+ * waits for the Upload Pending drain instead of going in the ITF.
+ */
+export function heldBackKeys(
+  heldNew: readonly RecordIdentity[],
+  takes: readonly RecordIdentity[],
+  linksOf: (r: RecordIdentity) => (RecordIdentity | null)[]
+): Set<string> {
+  const held = new Map(heldNew.map((r) => [keyOf(r), r]));
+  const linkKeys = (r: RecordIdentity) =>
+    linksOf(r)
+      .filter((t): t is RecordIdentity => t !== null)
+      .map(keyOf);
+  let grew = held.size > 0;
+  while (grew) {
+    grew = false;
+    const linkedFromHeld = new Set([...held.values()].flatMap(linkKeys));
+    for (const take of takes) {
+      const k = keyOf(take);
+      if (held.has(k)) continue;
+      if (linkedFromHeld.has(k) || linkKeys(take).some((t) => held.has(t))) {
+        held.set(k, take);
+        grew = true;
+      }
+    }
+  }
+  return new Set(held.keys());
 }

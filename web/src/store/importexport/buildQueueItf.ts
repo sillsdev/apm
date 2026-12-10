@@ -17,6 +17,7 @@ import bugsnagClient from '../../auth/bugsnagClient';
 import { desktopApi } from './exportBackend';
 import {
   collectQueueChanges,
+  heldBackKeys,
   PROFILE_TYPE,
   SYNC_WRITABLE_TYPES,
   type QueueChange,
@@ -42,7 +43,10 @@ export interface QueueItf {
    * Cloud-backed only after the server confirms the import.
    */
   uploadPendingKeys: string[];
-  /** Transform ids of the queued tasks the ITF fully carries. */
+  /**
+   * Transform ids of the queued tasks the ITF fully carries (queueChanges
+   * `taskIds`). Every other task replays per item after the import.
+   */
   taskIds: string[];
 }
 
@@ -143,19 +147,27 @@ const serverIdIn = (memory: Memory) => (r: RecordIdentity) => {
 /**
  * Web: local-only takes (Upload Pending recordings) become new mediafile rows
  * under their local id, with their audio from the Local Media Blob store.
- * A take whose audio isn't on this device is left for the Upload Pending drain.
+ * A take whose audio isn't on this device, or that is linked with a record a
+ * held-back task adds, is left for the Upload Pending drain.
  */
 async function addLocalTakes(
   memory: Memory,
-  changes: Map<string, QueueChange>
+  changes: Map<string, QueueChange>,
+  heldNew: readonly RecordIdentity[]
 ): Promise<TakeAudio[]> {
   const takes: TakeAudio[] = [];
   const names = new Set<string>();
-  for (const mf of memory.cache.getRecordsSync('mediafile')) {
+  const localOnly = memory.cache
+    .getRecordsSync('mediafile')
+    .filter((mf) => isLocalOnlyMediafile(memory, mf.id));
+  const held = heldBackKeys(heldNew, localOnly, (r) => {
+    const found = memory.cache.getRecordSync(r);
+    return found ? Object.values(hasOneLinks(memory, found)) : [];
+  });
+  for (const mf of localOnly) {
     const attributes = { ...(mf.attributes ?? {}) };
     const audioUrl = attributes.audioUrl;
-    if (!isLocalOnlyMediafile(memory, mf.id) || typeof audioUrl !== 'string')
-      continue;
+    if (held.has(keyOf(mf)) || typeof audioUrl !== 'string') continue;
     const blobKey = localMediaIdFromPath(audioUrl);
     const blob = blobKey ? await getLocalMediaBlob(blobKey) : undefined;
     if (!blob) continue;
@@ -383,7 +395,7 @@ export async function buildQueueItf({
     serverId,
   });
   const changes = new Map(collected.changes.map((c) => [keyOf(c.record), c]));
-  const takes = await addLocalTakes(memory, changes);
+  const takes = await addLocalTakes(memory, changes, collected.heldNew);
   const takeIds = new Set(
     [...changes.values()]
       .filter((c) => c.record.type === 'mediafile' && c.isNew)
