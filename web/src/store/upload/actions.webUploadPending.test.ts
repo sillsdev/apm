@@ -497,7 +497,12 @@ describe('nextUpload never makes a project resource Upload Pending', () => {
       'https://api.test/api/mediafiles/42',
       expect.anything()
     );
-    expect(cb).toHaveBeenCalledWith(0, false, undefined, expect.any(String));
+    expect(cb.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+      0,
+      false,
+      undefined,
+      expect.any(String),
+    ]);
   });
 
   it('reports failure, not a copy saved on the device, when offline', async () => {
@@ -512,7 +517,12 @@ describe('nextUpload never makes a project resource Upload Pending', () => {
     onLine.mockRestore();
 
     expect(saveUploadPendingBlob).not.toHaveBeenCalled();
-    expect(cb).toHaveBeenCalledWith(0, false, undefined, expect.any(String));
+    expect(cb.mock.calls.at(-1)?.slice(0, 4)).toEqual([
+      0,
+      false,
+      undefined,
+      expect.any(String),
+    ]);
   });
 
   it.each([
