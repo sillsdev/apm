@@ -7,19 +7,36 @@ import bugsnagClient from '../auth/bugsnagClient';
  * TT-7911: while an ITF holding queued offline edits is built and sent, the
  * remote queue must not replay them (no duplicates). The replay paths
  * (orbitReset, updateError's retry timer, queryError) check the hold before
- * calling `requestQueue.retry()`, which ignores autoProcess.
+ * calling `requestQueue.retry()`, which ignores autoProcess. TT-7904: a
+ * replay already running stops before its next task (gateRemoteQueue).
  *
  * Two owners can hold at once: the disconnect that makes an ITF due (held
  * until the reconnect edge) and the ITF run itself. The queue is held until
  * every holder has released. The hold lives in memory only; a restart starts
  * unheld and the startup ITF settles the persisted queue.
  */
+type RequestQueue = JSONAPISource['requestQueue'];
+type QueueProcessor = NonNullable<RequestQueue['currentProcessor']>;
+
 const holders = new Set<symbol>();
-const heldQueues = new Set<JSONAPISource['requestQueue']>();
+const heldQueues = new Set<RequestQueue>();
 /** Bumped when a hold begins, so a retry timer from before it can tell. */
 let holdGeneration = 0;
+/** Resolved when the last holder releases; created on first need. */
+let released: { promise: Promise<void>; resolve: () => void } | undefined;
 
 export const isRemoteQueueHeld = () => holders.size > 0;
+
+const whenReleased = () => {
+  if (!released) {
+    let resolve = () => undefined as void;
+    const promise = new Promise<void>((r) => {
+      resolve = r;
+    });
+    released = { promise, resolve };
+  }
+  return released.promise;
+};
 
 export const getRemoteQueueHoldGeneration = () => holdGeneration;
 
@@ -41,7 +58,71 @@ export const holdRemoteQueue = (remote: JSONAPISource | undefined) => {
       q.autoProcess = true;
     });
     heldQueues.clear();
+    released?.resolve();
+    released = undefined;
   };
+};
+
+/**
+ * Processors the gate let through: their send starts within a few
+ * microtasks, so waitForQueueIdle waits for them as if already started.
+ * Keyed to the settlement, which `retry()` replaces when it resets one.
+ */
+const admitted = new WeakMap<QueueProcessor, Promise<unknown>>();
+
+const nextMacrotask = () => new Promise((r) => setTimeout(r, 0));
+
+/** Never settles: parks a TaskQueue chain that has been superseded. */
+const parked = new Promise<never>(() => undefined);
+
+/**
+ * TT-7904: autoProcess alone does not stop a replay already running; Orbit's
+ * TaskQueue goes on to the next task without reading it (`_settleEach`). It
+ * does await every `beforeTask` listener first, so this one keeps the next
+ * task waiting while the queue is held. Installed once per remote, where it
+ * is created. Returns the listener's removal.
+ *
+ * After the release, Orbit sends the task it captured without checking that
+ * it is still current. So the listener waits a macrotask, for the releaser's
+ * own replay (orbitReset's `retry()`) to run, and then parks this chain if
+ * the queue moved on meanwhile: the task left the queue (a confirmed ITF
+ * carried it, or a skip), or `retry()` reset it and a newer chain sends it.
+ * Letting the old chain go on would send that task a second time.
+ */
+export const gateRemoteQueue = (queue: RequestQueue) =>
+  queue.on('beforeTask', async () => {
+    const processor = queue.currentProcessor;
+    if (!processor) return;
+    if (isRemoteQueueHeld()) {
+      const settlement = processor.settle();
+      while (isRemoteQueueHeld()) await whenReleased();
+      await nextMacrotask();
+      const superseded =
+        queue.currentProcessor !== processor ||
+        processor.settle() !== settlement ||
+        processor.settled;
+      if (superseded) return parked;
+    }
+    admitted.set(processor, processor.settle());
+  });
+
+/**
+ * TT-7904: resolves once no task of `queue` is on its way to the server, so
+ * an ITF built after it does not carry a task also sent per item. Call it
+ * while holding the queue, so the gate stops the next task. Never rejects:
+ * a failed task stays at the head, where the ITF or the replay picks it up.
+ * Waits on the task's own settlement, not `process()` (which starts sending)
+ * or `retry()` (which would send it again).
+ */
+export const waitForQueueIdle = async (queue: RequestQueue | undefined) => {
+  const inFlight = () => {
+    const p = queue?.currentProcessor;
+    if (!p || p.settled) return undefined;
+    return p.started || admitted.get(p) === p.settle() ? p : undefined;
+  };
+  for (let p = inFlight(); p; p = inFlight()) {
+    await p.settle().catch(() => undefined);
+  }
 };
 
 let releaseDisconnectHold: (() => void) | undefined;
@@ -97,8 +178,6 @@ export const ignoreRemovedFromQueue = (error: unknown): void => {
   if (error instanceof Error && error.name === 'RemovedFromQueue') return;
   throw error;
 };
-
-type RequestQueue = JSONAPISource['requestQueue'];
 
 /**
  * What a queue rewrite must leave: `keep` in order at the front, then any
