@@ -7132,7 +7132,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="passageRecord.toobig">
-            <source>File is too large ({0}MB). File Limit is {1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaRecord.tsx</context>
@@ -7146,7 +7146,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="passageRecord.toobigwarn">
-            <source>File is near size limit {0}/{1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaRecord.tsx</context>

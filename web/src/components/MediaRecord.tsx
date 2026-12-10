@@ -31,7 +31,7 @@ import { JSONParse } from '../utils';
 import { UploadType } from './UploadType';
 import { mb } from '../utils/mb';
 import { toError } from '../utils/toError';
-import { useRecordSizeLimit } from './useRecordSizeLimit';
+import { useSizeLimit } from './useSizeLimit';
 import { useRecordSave } from './useRecordSave';
 import { shallowEqual, useSelector } from 'react-redux';
 import { passageRecordSelector, sharedSelector } from '../selector';
@@ -403,7 +403,7 @@ function MediaRecord(props: IProps) {
     rejectionMessage,
     rejectTake,
     clearRejection,
-  } = useRecordSizeLimit({
+  } = useSizeLimit({
     audioBlob,
     recording,
     waveformDuration,
