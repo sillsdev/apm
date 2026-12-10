@@ -360,12 +360,19 @@ export function dismissPendingMediaUpload(id: string): void {
     queueKeptRowDelete(row.keptMediafileId);
 }
 
-/** Drop the passage's pending vernacular uploads, with optional extra filter. */
+/**
+ * Drop the passage's pending vernacular uploads, with optional extra filter,
+ * and queue the delete of the cloud row a failed PUT kept for each, as
+ * Dismiss does (TT-7907). `keep` names server mediafile ids of takes just
+ * stored: a row whose audio went to one of them is the new take, whose row
+ * its upload removes itself.
+ */
 export function clearPendingUploads(
   keyMap: RecordKeyMap,
   planId: string,
   passageId: string,
-  filter?: (record: PendingUploadMediaRecord) => boolean
+  filter?: (record: PendingUploadMediaRecord) => boolean,
+  { keep = [] }: { keep?: readonly string[] } = {}
 ): void {
   const key = pendingUploadPassageKey({
     ...pendingUploadIds(keyMap, planId, passageId),
@@ -375,10 +382,13 @@ export function clearPendingUploads(
     .filter(
       (p) =>
         pendingUploadPassageKey(p.record) === key &&
+        !(p.audioSentTo && keep.includes(p.audioSentTo)) &&
         (!filter || filter(p.record))
     )
     .forEach((p) => {
       removePendingMediaUpload(p.id);
+      if (isServerMediafileId(p.keptMediafileId))
+        queueKeptRowDelete(p.keptMediafileId);
       void evictMediaCache(p.localAbsolutePath);
     });
 }

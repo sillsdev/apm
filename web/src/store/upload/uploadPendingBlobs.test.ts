@@ -510,6 +510,30 @@ describe('kept cloud row (TT-7907)', () => {
     expect(mockQueueKeptRowDelete.mock.calls).toEqual([['42']]);
   });
 
+  it('clearing a passage queues the kept cloud row of each take it drops', async () => {
+    await save('k1');
+    await recordUploadPendingFailure('k1', '42');
+    await save('k2', { originalFile: 'other.webm' });
+    await recordUploadPendingFailure('k2', '43');
+    await save('busy', { originalFile: 'busy.webm' });
+    await recordUploadPendingFailure('busy', '44');
+    await save('new', { originalFile: 'new.webm' });
+    await recordUploadPendingFailure('new', '45');
+    await save('filtered', { originalFile: 'skip.webm' });
+    await recordUploadPendingFailure('filtered', '46');
+    claimUploadPending('busy');
+
+    await clearUploadPendingForPassage(
+      'proj1',
+      { planId: 'plan1', passageId: 'pass1', artifactTypeId: null },
+      (r) => r.originalFile !== 'skip.webm',
+      { keep: ['new'] }
+    );
+    releaseUploadPending('busy');
+
+    expect(mockQueueKeptRowDelete.mock.calls).toEqual([['42'], ['43']]);
+  });
+
   it('a later attempt saving the blob again keeps the kept cloud row', async () => {
     // Each upload attempt re-saves the blob before its POST; that POST gets
     // the same row back (same offline id), so the record must survive.

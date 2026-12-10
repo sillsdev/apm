@@ -21,6 +21,10 @@ let capturedPlayerProps: {
   onAudioChange?: (audio: Blob | null) => void;
 } | null = null;
 
+let capturedSaveProps: {
+  onStored: (blob: Blob, mediaId: string) => void;
+} | null = null;
+
 let capturedUploaderProps: {
   finish?: (mediaRemoteIds?: string[]) => Promise<void>;
 } | null = null;
@@ -78,10 +82,15 @@ jest.mock('../AudioPlayer', () => {
 });
 
 jest.mock('./usePassageAudioSave', () => ({
-  usePassageAudioSave: () => ({
-    save: jest.fn().mockResolvedValue(undefined),
-    saving: false,
-  }),
+  usePassageAudioSave: (props: {
+    onStored: (blob: Blob, mediaId: string) => void;
+  }) => {
+    capturedSaveProps = props;
+    return {
+      save: jest.fn().mockResolvedValue(undefined),
+      saving: false,
+    };
+  },
 }));
 
 jest.mock(
@@ -306,6 +315,12 @@ import { PassageDetailRecord } from './PassageDetailRecord';
 
 const renderRecord = () => render(<PassageDetailRecord />);
 
+/** The new take is stored (saved, or kept on this device) as `mediaId`. */
+const storeTake = (mediaId: string) =>
+  act(() => {
+    capturedSaveProps!.onStored(new Blob(['take']), mediaId);
+  });
+
 const recordButton = () =>
   document.querySelector<HTMLElement>('[aria-label="record"]');
 
@@ -336,6 +351,7 @@ const resetState = () => {
   mockHasUploadPendingForPassage.mockResolvedValue(false);
   mockClearUploadPendingForPassage.mockResolvedValue(undefined);
   capturedPlayerProps = null;
+  capturedSaveProps = null;
   capturedUploaderProps = null;
   mockStepComplete.mockReturnValue(false);
   passageDetailCtx.isBoldWorkflow = true;
@@ -388,7 +404,11 @@ describe('PassageDetailRecord BOLD step completion', () => {
     });
 
     expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', true);
-    expect(mockClearPendingUploads).toHaveBeenCalledWith(...CLEAR_ARGS);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['new-media-id'] }
+    );
   });
 
   it('does not complete the step when Load File uploads nothing', async () => {
@@ -531,7 +551,7 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
     ).toBeNull();
   });
 
-  it('warns before record start when pending exists; No blocks; Yes records and clears pending', async () => {
+  it('warns before record start when pending exists; No blocks; Yes records and keeps pending', async () => {
     seedPendingForCurrentPassage();
     renderRecord();
 
@@ -560,9 +580,72 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
       document.getElementById('alertYes')?.click();
     });
 
-    expect(mockClearPendingUploads).toHaveBeenCalledWith(...CLEAR_ARGS);
+    // TT-7904: the earlier take stays until the new one is stored, so a
+    // cancelled recording or a failed save loses nothing.
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
     expect(mockStartRecording).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-testid="uploader-open"]')).toBeNull();
+  });
+
+  it('drops the earlier pending take once the new recording is stored', async () => {
+    seedPendingForCurrentPassage();
+    renderRecord();
+    await act(async () => {
+      recordButton()?.click();
+    });
+    await waitFor(() => {
+      expect(document.getElementById('alertYes')).not.toBeNull();
+    });
+    await act(async () => {
+      document.getElementById('alertYes')?.click();
+    });
+
+    storeTake('555');
+
+    expect(mockClearPendingUploads).toHaveBeenCalledTimes(1);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['555'] }
+    );
+  });
+
+  it('drops earlier takes only for the first store after a recording starts', async () => {
+    renderRecord();
+    // A save with no new recording (e.g. an edit) keeps earlier takes.
+    storeTake('500');
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
+
+    await act(async () => {
+      recordButton()?.click();
+    });
+    storeTake('501');
+    storeTake('502');
+
+    expect(mockClearPendingUploads).toHaveBeenCalledTimes(1);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['501'] }
+    );
+  });
+
+  it('a Load File import, not a later save, replaces the earlier takes', async () => {
+    renderRecord();
+    await act(async () => {
+      recordButton()?.click();
+    });
+    await act(async () => {
+      await capturedUploaderProps!.finish!(['600']);
+    });
+    storeTake('601');
+
+    expect(mockClearPendingUploads).toHaveBeenCalledTimes(1);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['600'] }
+    );
   });
 });
 
@@ -625,7 +708,7 @@ describe('PassageDetailRecord pending upload warn on web', () => {
     expect(mockStartRecording).not.toHaveBeenCalled();
   });
 
-  it('clears Upload Pending blobs when Yes continues recording', async () => {
+  it('keeps Upload Pending blobs until the new recording is stored', async () => {
     mockHasUploadPendingForPassage.mockResolvedValue(true);
     mockClearUploadPendingForPassage.mockResolvedValue(undefined);
     renderRecord();
@@ -640,6 +723,13 @@ describe('PassageDetailRecord pending upload warn on web', () => {
       document.getElementById('alertYes')?.click();
     });
 
+    expect(mockStartRecording).toHaveBeenCalledTimes(1);
+    expect(mockClearUploadPendingForPassage).not.toHaveBeenCalled();
+
+    // Offline, the new take is an Upload Pending blob too: its key is the
+    // id of its local-only mediafile, and it must survive the clear.
+    storeTake('new-key');
+
     expect(mockClearUploadPendingForPassage).toHaveBeenCalledWith(
       'proj1',
       {
@@ -647,10 +737,10 @@ describe('PassageDetailRecord pending upload warn on web', () => {
         passageId: '201',
         artifactTypeId: null,
       },
-      undefined
+      undefined,
+      { keep: ['new-key'] }
     );
     expect(mockClearPendingUploads).not.toHaveBeenCalled();
-    expect(mockStartRecording).toHaveBeenCalledTimes(1);
   });
 
   it('allows recording when the store cannot be read', async () => {

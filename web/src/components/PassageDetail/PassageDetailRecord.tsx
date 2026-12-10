@@ -120,6 +120,10 @@ export function PassageDetailRecord() {
   // Audio in the player.
   const [currentBlob, setCurrentBlob] = useState<Blob | null>();
   const [speaker, setSpeaker] = useState('');
+  // TT-7904: passage whose earlier pending takes a new recording replaces.
+  // They are dropped only once that recording is stored, so cancelling it or
+  // a failed save leaves them in place.
+  const replacePendingFor = useRef<string | undefined>(undefined);
 
   const passageId = useMemo(
     () => related(sharedResource, 'passage') ?? passage.id,
@@ -145,8 +149,13 @@ export function PassageDetailRecord() {
     enabled: canRecord && !recording && !busy,
     performedBy: speaker,
     mimeType: saveAsWav ? 'audio/wav' : undefined,
-    onStored: (blob) =>
-      setSavedBlob((prev) => (prev === savedBlob ? blob : prev)),
+    onStored: (blob, mediaId) => {
+      setSavedBlob((prev) => (prev === savedBlob ? blob : prev));
+      if (replacePendingFor.current === passageId) {
+        replacePendingFor.current = undefined;
+        clearPassagePending(undefined, [mediaId]);
+      }
+    },
   });
 
   useEffect(() => {
@@ -242,13 +251,17 @@ export function PassageDetailRecord() {
     }
   };
 
-  /** `keep`: web Upload Pending blob keys to spare (see afterUpload). */
+  /**
+   * `keep`: ids of takes just stored, to spare (web: Upload Pending blob
+   * keys; desktop: server ids, see clearPendingUploads).
+   */
   const clearPassagePending = (
     filter?: Parameters<typeof clearPendingUploads>[3],
     keep?: readonly string[]
   ) => {
     if (isElectron) {
-      if (filter) clearPendingUploads(keyMap, plan, passageId, filter);
+      if (keep) clearPendingUploads(keyMap, plan, passageId, filter, { keep });
+      else if (filter) clearPendingUploads(keyMap, plan, passageId, filter);
       else clearPendingUploads(keyMap, plan, passageId);
       return;
     }
@@ -266,7 +279,7 @@ export function PassageDetailRecord() {
   };
 
   const startRecording = async () => {
-    clearPassagePending();
+    replacePendingFor.current = passageId;
     try {
       await playerRef.current?.startRecording();
     } catch {
@@ -291,6 +304,8 @@ export function PassageDetailRecord() {
           mediaRemoteIds[0]
         : undefined;
     if (id) {
+      // The import replaces the earlier takes, a recording's among them.
+      replacePendingFor.current = undefined;
       // A file imported offline is a local-only mediafile whose id is its
       // Upload Pending blob key: drop the takes it replaces, not its audio.
       clearPassagePending(undefined, mediaRemoteIds);

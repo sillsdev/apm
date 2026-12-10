@@ -22,7 +22,11 @@ interface IProps {
   enabled: boolean;
   performedBy: string;
   mimeType?: string;
-  onStored: (blob: Blob) => void;
+  /**
+   * The audio is stored as mediafile `mediaId`: a server id, or offline on
+   * web the Upload Pending key its local-only mediafile uses.
+   */
+  onStored: (blob: Blob, mediaId: string) => void;
 }
 
 /**
@@ -75,7 +79,7 @@ export const usePassageAudioSave = ({
     skipImportExportWait: true,
     afterUploadCb: async (mediaId) => {
       if (!mediaId || !currentBlob) return;
-      onStored(currentBlob);
+      onStored(currentBlob, mediaId);
       await removeOldAutosaves(autosaveProps);
     },
   });

@@ -1,7 +1,9 @@
+import type { RecordKeyMap } from '@orbit/records';
 import { UploadType } from '../../components/UploadType';
 import { pendingKeptRowDeletes } from './keptCloudRows';
 import {
   appendPendingMediaUpload,
+  clearPendingUploads,
   findPendingUploadIdForIdentity,
   hasPendingUploadForPassage,
   loadPendingMediaUploads,
@@ -505,5 +507,62 @@ describe('kept cloud row (TT-7907)', () => {
     dismissPendingMediaUpload('row-1');
 
     expect(pendingKeptRowDeletes()).toEqual([]);
+  });
+
+  // Rows store server ids; with no mapping the local ids are used as they are.
+  const noKeyMap = { idToKey: () => undefined } as unknown as RecordKeyMap;
+
+  it('clearing a passage queues the kept cloud row of each take it drops', () => {
+    row({ keptMediafileId: '42' });
+    appendPendingMediaUpload({
+      id: 'row-2',
+      localAbsolutePath: '/media/b.mp3',
+      fileSize: 100,
+      uploadType: UploadType.Media,
+      record: { ...baseRecord, originalFile: 'b.mp3' },
+      keptMediafileId: '43',
+    });
+    appendPendingMediaUpload({
+      id: 'other-passage',
+      localAbsolutePath: '/media/c.mp3',
+      fileSize: 100,
+      uploadType: UploadType.Media,
+      record: { ...baseRecord, passageId: 'passage-2' },
+      keptMediafileId: '44',
+    });
+
+    clearPendingUploads(noKeyMap, 'plan-1', 'passage-1');
+
+    expect(loadPendingMediaUploads().map((p) => p.id)).toEqual([
+      'other-passage',
+    ]);
+    expect(pendingKeptRowDeletes()).toEqual(['42', '43']);
+  });
+
+  it('clearing a passage keeps the kept cloud row of a take the filter spares', () => {
+    row({ keptMediafileId: '42' });
+
+    clearPendingUploads(noKeyMap, 'plan-1', 'passage-1', () => false);
+
+    expect(loadPendingMediaUploads()).toHaveLength(1);
+    expect(pendingKeptRowDeletes()).toEqual([]);
+  });
+
+  it('clearing a passage spares the take whose audio went to a kept id', () => {
+    // The take just stored: its row is still here until its upload finishes.
+    row({ audioSentTo: '50' });
+    appendPendingMediaUpload({
+      id: 'older',
+      localAbsolutePath: '/media/b.mp3',
+      fileSize: 100,
+      uploadType: UploadType.Media,
+      record: { ...baseRecord, originalFile: 'b.mp3' },
+    });
+
+    clearPendingUploads(noKeyMap, 'plan-1', 'passage-1', undefined, {
+      keep: ['50'],
+    });
+
+    expect(loadPendingMediaUploads().map((p) => p.id)).toEqual(['row-1']);
   });
 });
