@@ -466,6 +466,73 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
   });
 });
 
+// A project resource's section resources are made later, in the Configure
+// step. A drain that uploaded it again would leave a server mediafile that no
+// section resource points to, so it is never saved as Upload Pending.
+describe('nextUpload never makes a project resource Upload Pending', () => {
+  const runProjectResource = (
+    extra: Partial<Parameters<typeof nextUpload>[0]> = {}
+  ) => run({ uploadType: UploadType.ProjectResource, ...extra });
+
+  it('does not save a project resource on the device', async () => {
+    const cb = runProjectResource();
+    await settle();
+
+    expect(saveUploadPendingBlob).not.toHaveBeenCalled();
+    expect(cb).toHaveBeenCalledWith(0, true, expect.anything());
+    expect(settleUploadPending).not.toHaveBeenCalled();
+  });
+
+  it('deletes the cloud row and reports failure when its PUT fails', async () => {
+    putStatus = 500;
+    mockedAxios.delete.mockResolvedValue({} as never);
+    const onTerminalFailure = jest.fn();
+    const cb = runProjectResource({ onTerminalFailure });
+    await settle();
+
+    expect(saveUploadPendingBlob).not.toHaveBeenCalled();
+    expect(recordUploadPendingFailure).not.toHaveBeenCalled();
+    expect(onTerminalFailure).not.toHaveBeenCalled();
+    expect(mockedAxios.delete).toHaveBeenCalledWith(
+      'https://api.test/api/mediafiles/42',
+      expect.anything()
+    );
+    expect(cb).toHaveBeenCalledWith(0, false, undefined, expect.any(String));
+  });
+
+  it('reports failure, not a copy saved on the device, when offline', async () => {
+    const onLine = jest
+      .spyOn(window.navigator, 'onLine', 'get')
+      .mockReturnValue(false);
+    mockedAxios.post.mockImplementation(async () => {
+      throw Object.assign(new Error('Network Error'), { isAxiosError: true });
+    });
+    const cb = runProjectResource();
+    await settle();
+    onLine.mockRestore();
+
+    expect(saveUploadPendingBlob).not.toHaveBeenCalled();
+    expect(cb).toHaveBeenCalledWith(0, false, undefined, expect.any(String));
+  });
+
+  it.each([
+    UploadType.Media,
+    UploadType.Resource,
+    UploadType.IntellectualProperty,
+    UploadType.Graphic,
+    UploadType.PdfResource,
+  ])('still saves upload type %s as Upload Pending', async (uploadType) => {
+    run({ uploadType });
+    await settle();
+
+    expect(saveUploadPendingBlob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        request: expect.objectContaining({ uploadType }),
+      })
+    );
+  });
+});
+
 describe('nextUpload keeps date-created stable across retries (TT-7922)', () => {
   const postedDateCreated = (call: number): unknown =>
     (

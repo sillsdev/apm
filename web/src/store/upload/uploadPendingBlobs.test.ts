@@ -162,6 +162,27 @@ describe('uploadPendingBlobs', () => {
     expect(await getLocalMediaBlob('bad')).toBeDefined();
   });
 
+  it('leaves out a project resource an earlier build saved', async () => {
+    // Re-uploading one would make a mediafile no section resource points to.
+    await save('take');
+    await saveUploadPendingBlob({
+      key: 'resource',
+      projectId: 'proj1',
+      file: file(),
+      request: { ...request(), uploadType: UploadType.ProjectResource },
+    });
+
+    expect((await listUploadPendingEntries('proj1')).map((e) => e.key)).toEqual(
+      ['take']
+    );
+    // Still listed for the Pending Uploads dialog, where it can be discarded.
+    expect(
+      (await listUploadPendingEntriesForProjects(new Set(['proj1']))).map(
+        (e) => e.key
+      )
+    ).toContain('resource');
+  });
+
   it('finds the blob for a recording identity only when a passage scopes it', async () => {
     await save('k1');
     await save('k2', { passageId: '' });

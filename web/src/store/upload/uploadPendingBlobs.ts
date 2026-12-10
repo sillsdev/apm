@@ -136,14 +136,24 @@ const toEntry = (row: LocalMediaBlobRecord): UploadPendingEntry | undefined => {
   };
 };
 
-/** Upload Pending entries for one project, oldest first. */
+/**
+ * Upload Pending entries for one project, oldest first: what the drain and
+ * the leave gate upload. Leaves out project resources an earlier build saved
+ * (a project resource is no longer Upload Pending): their section resources
+ * are made in the Configure step, so uploading one again would leave a
+ * mediafile nothing points to. The Pending Uploads dialog still lists them,
+ * so they can be discarded.
+ */
 export const listUploadPendingEntries = async (
   projectId: string
 ): Promise<UploadPendingEntry[]> =>
   (await listLocalMediaBlobsByProject(projectId, 'uploadPending'))
     .sort((a, b) => a.createdAt - b.createdAt)
     .map(toEntry)
-    .filter((e): e is UploadPendingEntry => e !== undefined);
+    .filter(
+      (e): e is UploadPendingEntry =>
+        e !== undefined && e.request.uploadType !== UploadType.ProjectResource
+    );
 
 /**
  * Upload Pending entries in any of `projectIds`, oldest first (Team badge /

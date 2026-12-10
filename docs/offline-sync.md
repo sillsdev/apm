@@ -40,6 +40,8 @@ There is only ever one run (`itfReconnectRun`, `trackItfRun` for the startup ITF
 
 **Local-only records stay out of the queue.** Sources' `remote-update` strategy passes each transform through `splitLocalOnlyOps`. A change to a local-only take, or a link to one from another record, is not sent: it is held on the take's Upload Pending row (`uploadPendingHeldOps`) and replayed once the take is on the server. A record created with such a link (a prompt's section resource) waits as a whole, so the server never gets it without its take.
 
+**Project resources are never Upload Pending.** A project resource upload (Add Resource wizard) is not saved as a blob: its section resources are made afterwards in the Configure step, so a later re-upload would leave a mediafile nothing points to. If it fails, the wizard reports the failure. `listUploadPendingEntries` leaves out any project resource blob an earlier build saved, so the drain and the leave gate don't upload it; the Pending Uploads dialog still lists it for discarding.
+
 **Upload Pending drain.** It is started by the browser `online` event, opening a project, the end of each DataChanges sync, the service worker's Background Sync, the leave gate's "Upload all" and the Pending Uploads dialog's Retry. It sends the current project's takes oldest first (`drainUploadPending`) and:
 
 - stops at the first take that returns false, on the assumption that the network is down again;
