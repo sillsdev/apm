@@ -18,7 +18,12 @@ jest.mock('../selector', () => ({
   mediaActionsSelector: jest.fn(),
 }));
 jest.mock('react-redux', () => ({
-  useSelector: () => ({ play: 'Play', pause: 'Pause' }),
+  useSelector: () => ({
+    play: 'Play',
+    pause: 'Pause',
+    playbackSpeed: 'Playback speed',
+    playbackSpeedValue: '{0}x',
+  }),
   shallowEqual: jest.fn(),
 }));
 
@@ -52,6 +57,7 @@ describe('<MinimalAudioPlayer />', () => {
       mediaId: 'm1',
       clip: { start: 2, end: 9 },
       onFinish,
+      playbackRate: 1,
     });
   });
 
@@ -95,5 +101,21 @@ describe('<MinimalAudioPlayer />', () => {
     fireEvent.change(screen.getByRole('slider'), { target: { value: 12 } });
 
     expect(mockPlayer.seek).toHaveBeenLastCalledWith(12);
+  });
+
+  it('has no speed button unless allowSpeed', () => {
+    render(<MinimalAudioPlayer srcMediaId="m1" />);
+    expect(screen.queryByTestId('playback-speed')).toBeNull();
+  });
+
+  it('the speed button steps the playback speed', () => {
+    render(<MinimalAudioPlayer srcMediaId="m1" allowSpeed />);
+    const button = screen.getByTestId('playback-speed');
+    expect(button).toHaveTextContent('1x');
+
+    fireEvent.click(button);
+
+    expect(button).toHaveTextContent('1.25x');
+    expect(mockPlayerProps?.playbackRate).toBe(1.25);
   });
 });

@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { shallowEqual, useSelector } from 'react-redux';
 import {
   Box,
+  Button,
   CircularProgress,
   IconButton,
   Slider,
@@ -17,11 +19,14 @@ import { Duration } from '../control/Duration';
 import { useLazyAudio } from '../utils/useLazyAudio';
 import { LazyAudioStatus } from '../utils/lazyAudioStatus';
 import type { TimeRange } from '../control/formatTime';
+import { nextPlaybackSpeed } from '../utils/playbackSpeeds';
 
 interface IProps {
   srcMediaId: string;
   clip?: TimeRange;
   onFinish?: () => void;
+  /** Show a button that cycles the playback speed. */
+  allowSpeed?: boolean;
   sx?: SxProps;
 }
 
@@ -34,12 +39,15 @@ export function MinimalAudioPlayer({
   srcMediaId,
   clip,
   onFinish,
+  allowSpeed,
   sx = [],
 }: IProps) {
+  const [speed, setSpeed] = useState(1);
   const player = useLazyAudio({
     mediaId: srcMediaId,
     clip,
     onFinish,
+    playbackRate: speed,
   });
   const playing = player.status === LazyAudioStatus.Playing;
   const tm: IMediaActionsStrings = useSelector(
@@ -103,6 +111,19 @@ export function MinimalAudioPlayer({
           }}
         />
       </Box>
+      {allowSpeed && (
+        <LightTooltip title={tm.playbackSpeed}>
+          <Button
+            data-testid="playback-speed"
+            size="small"
+            color="inherit"
+            onClick={() => setSpeed(nextPlaybackSpeed(speed))}
+            sx={{ minWidth: 0, flexShrink: 0, px: 0.5 }}
+          >
+            {tm.playbackSpeedValue.replace('{0}', String(speed))}
+          </Button>
+        </LightTooltip>
+      )}
     </Stack>
   );
 }

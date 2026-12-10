@@ -16,6 +16,8 @@ export interface UseLazyAudioProps {
   /** Play only this part of the media; an `end` of 0 plays to the end. */
   clip?: TimeRange;
   onFinish?: () => void;
+  /** Speed multiplier; 1 is normal speed. */
+  playbackRate?: number;
 }
 
 export interface LazyAudio {
@@ -44,6 +46,7 @@ export function useLazyAudio({
   mediaId,
   clip,
   onFinish,
+  playbackRate = 1,
 }: UseLazyAudioProps): LazyAudio {
   const [blobState, fetchBlob] = useFetchMediaBlob();
 
@@ -160,6 +163,12 @@ export function useLazyAudio({
       setStatus(LazyAudioStatus.Idle);
     };
   }, [audioEle, mediaId, start, end]);
+
+  // A new src resets playbackRate to defaultPlaybackRate, so set both.
+  useEffect(() => {
+    audioEle.defaultPlaybackRate = playbackRate;
+    audioEle.playbackRate = playbackRate;
+  }, [audioEle, playbackRate]);
 
   // Once this media is downloaded, give the element its source,
   // and play it if nothing paused the player while it waited.
