@@ -15,9 +15,12 @@ import {
 import {
   RecordOperation,
   RecordIdentity,
+  RecordKeyMap,
   RecordTransformBuilder,
 } from '@orbit/records';
 import { related } from '../../crud/related';
+import { remoteId } from '../../crud/remoteId';
+import { recordOfflineDelete } from '../../utils/offlineDeletes';
 import { findRecord } from '../../crud/tryFindRecord';
 import { UpdateRelatedPassageOps } from '../../crud/updatePassageState';
 import { parseRef } from '../../crud/passage';
@@ -42,9 +45,25 @@ export const useWfLocalSave = (props: IProps) => {
   const [plan] = useGlobal('plan'); //will be constant here
   const [user] = useGlobal('user');
   const [offlineOnly] = useGlobal('offlineOnly'); //will be constant here
+  const [offline] = useGlobal('offline'); //will be constant here
+  const [project] = useGlobal('project'); //will be constant here
   const { getPassageTypeRec, checkIt } = usePassageType();
   const { setPublishTo, isPublished } = usePublishDestination();
   const forceDataChanges = useDataChanges();
+  /** TT-7904: offline mode has no remote queue, and the snapshot ITF reads
+   *  only records that still exist, so a removed server row is recorded for
+   *  the snapshot ITF to send as archived. Online, or with the connection
+   *  lost, the remove is queued and sent like any other edit. A record with
+   *  no server id was never on the server. */
+  const removeRecord = async (rec: RecordIdentity) => {
+    const serverId = offline
+      ? remoteId(rec.type, rec.id, memory?.keyMap as RecordKeyMap)
+      : undefined;
+    const t = new RecordTransformBuilder();
+    await memory.update(t.removeRecord(rec));
+    if (serverId)
+      recordOfflineDelete({ project, type: rec.type, remoteId: serverId });
+  };
   return async (
     sheet: ISheet[],
     sections: SectionD[],
@@ -108,10 +127,7 @@ export const useWfLocalSave = (props: IProps) => {
             await memory.update(ops);
             lastSec = secRec;
           } else if (item.deleted) {
-            const t = new RecordTransformBuilder();
-            await memory.update(
-              t.removeRecord(item.sectionId as RecordIdentity)
-            );
+            await removeRecord(item.sectionId as RecordIdentity);
           } else {
             // Adding Section
             const newRec = {
@@ -213,8 +229,7 @@ export const useWfLocalSave = (props: IProps) => {
           UpdateRelatedPassageOps(lastSec.id, plan, user, t, ops);
           await memory.update(ops);
         } else if (item.deleted) {
-          const t = new RecordTransformBuilder();
-          await memory.update(t.removeRecord(item.passage as RecordIdentity));
+          await removeRecord(item.passage as RecordIdentity);
         } else {
           // Adding Passage
           const passRec = {

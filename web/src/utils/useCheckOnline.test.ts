@@ -220,3 +220,72 @@ describe('useCheckOnline (TT-7720)', () => {
     expect(mockStartItfOnReconnect).not.toHaveBeenCalled();
   });
 });
+
+describe('Online (TT-7904)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedAxios.get.mockResolvedValue({ data: {} } as never);
+  });
+
+  const { Online } =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require('./useCheckOnline') as typeof import('./useCheckOnline');
+
+  it('answers false once, without asking the server, when not checking', async () => {
+    const cb = jest.fn();
+    Online(false, cb);
+    // let a request, had one been made, resolve
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledWith(false);
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+  });
+
+  it('answers once with the server result when checking', async () => {
+    const cb = jest.fn();
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        Online(true, (r) => {
+          cb(r);
+          resolve();
+        });
+      });
+    });
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('useCheckOnline in offline mode (TT-7904)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    localStorage.clear();
+    globals.connected = false;
+    globals.offline = true;
+    mockedAxios.get.mockResolvedValue({ data: {} } as never);
+  });
+
+  afterAll(() => {
+    globals.offline = false;
+    globals.connected = true;
+  });
+
+  it('calls back once with false and does not reconnect', async () => {
+    const { useCheckOnline } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('./useCheckOnline') as typeof import('./useCheckOnline');
+    const { result } = renderHook(() => useCheckOnline('TT-7904'));
+    const cb = jest.fn();
+    await act(async () => {
+      result.current(cb);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledWith(false);
+    expect(mockStartItfOnReconnect).not.toHaveBeenCalled();
+    expect(setConnected).not.toHaveBeenCalledWith(true);
+  });
+});

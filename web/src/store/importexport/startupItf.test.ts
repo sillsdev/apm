@@ -50,6 +50,10 @@ import {
   needSnapshotItf,
 } from '../../utils/needItfSync';
 import {
+  listOfflineDeletes,
+  recordOfflineDelete,
+} from '../../utils/offlineDeletes';
+import {
   sendStartupItfs,
   startupItfSteps,
   webStartupItfSteps,
@@ -304,6 +308,24 @@ describe('sendStartupItfs (TT-7913)', () => {
     expect(ids()).toEqual(['t2']);
     expect(needSnapshotItf()).toBe(false);
     expect(needItfSync()).toBe(false);
+  });
+
+  // TT-7904
+  it('forgets the offline-mode deletes only once the snapshot import is confirmed', async () => {
+    markOfflineModeItf();
+    const del = { project: 'p1', type: 'passage', remoteId: '41' };
+    recordOfflineDelete(del);
+    const { send } = setup();
+    mockSnapshot.mockResolvedValue({ ...snapshotFile, offlineDeletes: [del] });
+    mockUpload.mockRejectedValueOnce(new Error('500'));
+
+    await send({ queue: false, snapshot: true });
+    expect(listOfflineDeletes()).toEqual([del]);
+
+    dismissItfReconnect();
+    mockUpload.mockResolvedValueOnce(snapshotReport);
+    await send({ queue: false, snapshot: true });
+    expect(listOfflineDeletes()).toEqual([]);
   });
 
   it('cancel of the queue ITF keeps the queue and the flags, and sends no snapshot', async () => {

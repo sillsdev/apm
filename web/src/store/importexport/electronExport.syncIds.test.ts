@@ -76,6 +76,8 @@ const api = {
 import { electronExport } from './electronExport';
 import { ExportType } from './types';
 import { getSerializer } from '../../serializers/getSerializer';
+import { desktopExportBackend } from './exportBackend';
+import type { OfflineDelete } from '../../utils/offlineDeletes';
 
 const actualGetSerializer = jest.requireActual(
   '../../serializers/getSerializer'
@@ -103,6 +105,14 @@ const schema = new RecordSchema({
       relationships: {
         sourceMedia: { kind: 'hasOne', type: 'mediafile' },
       },
+    },
+    section: {
+      keys: { remoteId: {} },
+      attributes: { name: { type: 'string' }, dateUpdated: { type: 'string' } },
+    },
+    passage: {
+      keys: { remoteId: {} },
+      attributes: { dateUpdated: { type: 'string' } },
     },
     intellectualproperty: {
       keys: { remoteId: {} },
@@ -184,7 +194,10 @@ const written = (table: string) => {
   return doc.data;
 };
 
-const run = (exportType: ExportType) =>
+const run = (
+  exportType: ExportType,
+  offlineDeletes?: (project: string) => OfflineDelete[]
+) =>
   electronExport(
     exportType,
     undefined,
@@ -194,7 +207,15 @@ const run = (exportType: ExportType) =>
     'u1',
     'no data',
     'artifact',
-    () => offline as never
+    () => offline as never,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    offlineDeletes
+      ? { ...desktopExportBackend(), offlineDeletes }
+      : desktopExportBackend()
   );
 
 let mockKeyMap: RecordKeyMap;
@@ -249,4 +270,59 @@ describe('a full project export keeps server ids only (TT-7928)', () => {
     expect(media.map((m) => m.id)).toEqual(['56']);
     expect(media[0].relationships?.['source-media']?.data?.id).toBeUndefined();
   });
+});
+
+describe('the snapshot ITF sends offline-mode deletes (TT-7904)', () => {
+  const deletes: OfflineDelete[] = [
+    { project: 'p1', type: 'section', remoteId: '31' },
+    { project: 'p1', type: 'passage', remoteId: '41' },
+    { project: 'p2', type: 'passage', remoteId: '51' },
+  ];
+  const forProject = (project: string) =>
+    deletes.filter((d) => d.project === project);
+
+  it('writes each as an archived row under its server id', async () => {
+    const result = await run(ExportType.ITFSYNC, forProject);
+    expect(written('sections')).toEqual([
+      { type: 'sections', id: '31', attributes: { archived: true } },
+    ]);
+    expect(written('passages')).toEqual([
+      { type: 'passages', id: '41', attributes: { archived: true } },
+    ]);
+    // Only this project's deletes, and the caller learns which were sent.
+    expect(result?.deletes).toHaveLength(2);
+    expect(result?.deletes).toEqual(
+      expect.arrayContaining(deletes.slice(0, 2))
+    );
+  });
+
+  it('sends a project whose only change is a delete', async () => {
+    mockTableRecs = () => [];
+    const result = await run(ExportType.ITFSYNC, forProject);
+    expect(result?.changes).toBe(2);
+    expect(api.zipAddZip).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds the archived rows after the changed records of the table', async () => {
+    const changed = {
+      type: 'section',
+      id: 's-local',
+      attributes: { name: 'New', dateUpdated: NEW },
+    } as InitializedRecord;
+    mockTableRecs = (table) => (table === 'section' ? [changed] : []);
+    await run(ExportType.ITFSYNC, forProject);
+    expect((written('sections') ?? []).map((r) => r.id)).toEqual([
+      's-local',
+      '31',
+    ]);
+  });
+
+  it.each([ExportType.ITFSYNC, ExportType.ITFBACKUP, ExportType.ITF])(
+    'a %s export without them writes none',
+    async (exportType) => {
+      const result = await run(exportType);
+      expect(written('sections')).toBeUndefined();
+      expect(result?.deletes).toBeUndefined();
+    }
+  );
 });

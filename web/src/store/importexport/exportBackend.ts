@@ -3,6 +3,7 @@ import type { MainAPI } from '@model/main-api';
 import type { MediaFileD } from '../../model';
 import { dataPath, PathType } from '../../utils/dataPath';
 import type { ItfZipApi } from './webZip';
+import type { OfflineDelete } from '../../utils/offlineDeletes';
 
 /** Where a mediafile's audio is read from, and its file name in the zip. */
 export interface MediaSource {
@@ -27,6 +28,13 @@ export interface ExportBackend {
    * ITF (Q10), so only projects with local changes end up in the zip.
    */
   syncAllProjects: boolean;
+  /**
+   * TT-7904: server rows of a project (local id) deleted in desktop offline
+   * mode, written as `archived: true` rows. Only the desktop snapshot ITF
+   * (exportItfSync) sets it: a backup or a manual export must not carry
+   * them, and on web the queue-built ITF already sends removes.
+   */
+  offlineDeletes?: (project: string) => OfflineDelete[];
 }
 
 /**

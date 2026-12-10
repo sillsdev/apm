@@ -21,6 +21,7 @@ export enum LocalKey {
   goingOnline = 'goingOnline', // reloading and going online
   needItfSync = 'needItfSync', // online-linked user worked offline; send ITF on next go-online if changed
   needSnapshotItf = 'needSnapshotItf', // TT-7913: a manual offline-mode session's edits wait for the snapshot ITF
+  offlineDeletes = 'offlineDeletes', // TT-7904: server rows deleted in offline mode, sent as archived rows in the snapshot ITF
   loggedIn = 'isLoggedIn', // true if logged in
   offlineAdmin = 'offlineAdmin', // allow admin functions because offline only
   developer = 'developer', // enable developer features

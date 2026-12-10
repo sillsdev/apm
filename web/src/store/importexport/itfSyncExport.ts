@@ -5,12 +5,17 @@ import type bugsnagClient from '../../auth/bugsnagClient';
 import type { OfflineProject, Plan, VProject } from '../../model';
 import { ExportType } from './types';
 import { electronExport } from './electronExport';
+import { desktopExportBackend } from './exportBackend';
 import {
   clearNeedItfSync,
   clearNeedSnapshotItf,
 } from '../../utils/needItfSync';
 import logError, { Severity } from '../../utils/logErrorService';
 import { infoMsg } from '../../utils/infoMsg';
+import {
+  offlineDeletesFor,
+  type OfflineDelete,
+} from '../../utils/offlineDeletes';
 
 /** An ITF ready to send, and the records it carries. Desktop (after IPC) and
  *  web (jszip, TT-7912) both hand over a Uint8Array. */
@@ -27,6 +32,12 @@ export interface ItfSyncFile {
    * which carries whatever was queued when it ran.
    */
   taskIds?: string[];
+  /**
+   * TT-7904: desktop snapshot ITF only. The offline-mode deletes it carries
+   * as archived rows; forgotten once the import is confirmed
+   * (forgetOfflineDeletes).
+   */
+  offlineDeletes?: OfflineDelete[];
 }
 
 /** The startup sync (Sources → ImportTab) still hands a Buffer on. */
@@ -62,7 +73,14 @@ export async function exportItfSync({
       0,
       '',
       '',
-      getOfflineProject
+      getOfflineProject,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      // TT-7904: only this snapshot ITF carries the offline-mode deletes.
+      { ...desktopExportBackend(), offlineDeletes: offlineDeletesFor }
     );
     if (!fr || fr.changes <= 0) {
       // Nothing to send — don't keep retrying an empty export.
@@ -75,6 +93,7 @@ export async function exportItfSync({
       buffer: fr.buffer,
       fileName: fr.message,
       records: fr.records ?? [],
+      ...(fr.deletes && { offlineDeletes: fr.deletes }),
     };
   } catch (err: unknown) {
     const error = err instanceof Error ? err : new Error(String(err));
