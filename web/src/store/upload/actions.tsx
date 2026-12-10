@@ -11,6 +11,10 @@ import {
 import { infoMsg, logError, Severity } from '../../utils';
 import { DateTime } from 'luxon';
 import type { NextUploadProps } from './nextUploadProps';
+import {
+  TOO_BIG_UPLOAD_STATUS,
+  UNSUPPORTED_UPLOAD_STATUS,
+} from './uploadPendingResult';
 import { typeLimit } from '../../utils/typeLimit';
 import { UploadType } from '../../components/UploadType';
 import { Dispatch } from 'redux';
@@ -111,16 +115,14 @@ export const nextUpload =
         : undefined;
     // Web: key of this recording's Upload Pending Local Media Blob, once saved.
     let uploadPendingKey: string | undefined;
-    const sendError = (n: number, message: string, mediaid?: number): void => {
+    // statusNum: as completeCB's; nextUpload's own refusals use the HTTP
+    // status the server would give, so a drain classifies them alike.
+    const sendError = (n: number, message: string, statusNum?: number) => {
       dispatch({
-        payload: {
-          current: n,
-          error: message,
-          mediaid,
-        },
+        payload: { current: n, error: message },
         type: UPLOAD_ITEM_FAILED,
       });
-      if (cb) cb(n, false, undefined, message);
+      if (cb) cb(n, false, undefined, message, statusNum);
     };
     const { name, size, type } = files[n] as File;
     const report: UploadPendingReport = { name, errorReporter };
@@ -132,11 +134,15 @@ export const nextUpload =
       isDownloadable &&
       !acceptExtPat.test(record.originalFile.split('?')[0] || '')
     ) {
-      sendError(n, `${name}:unsupported`);
+      sendError(n, `${name}:unsupported`, UNSUPPORTED_UPLOAD_STATUS);
       return;
     }
     if (size > typeLimit(uploadType) * 1000000) {
-      sendError(n, `${name}:toobig:${(size / 1000000).toFixed(2)}`);
+      sendError(
+        n,
+        `${name}:toobig:${(size / 1000000).toFixed(2)}`,
+        TOO_BIG_UPLOAD_STATUS
+      );
       return;
     }
     if (offline) {
@@ -216,7 +222,7 @@ export const nextUpload =
           payload: { current: n, error: message },
           type: UPLOAD_ITEM_FAILED,
         });
-        if (cb) cb(n, false, data, message);
+        if (cb) cb(n, false, data, message, statusNum);
       }
     };
 

@@ -26,13 +26,16 @@ export interface NextUploadProps {
   /**
    * Called once per file. On failure, errorMessage carries the raw error code
    * (unsupported type, too big, local write, or network) for the caller to
-   * surface.
+   * surface, and statusNum the HTTP status of the refusal: undefined when no
+   * response arrived or the device failed. The Upload Pending drain uses it
+   * to tell a refusal that repeats from one that may not (TT-7904).
    */
   cb?: (
     n: number,
     success: boolean,
     data?: MediaFileAttributes,
-    errorMessage?: string
+    errorMessage?: string,
+    statusNum?: number
   ) => void;
   onTerminalFailure?: (info: UploadTerminalFailureInfo) => void;
   /** When retrying from the pending queue, pass the entry id to remove after a successful upload. */

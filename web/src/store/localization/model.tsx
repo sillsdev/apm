@@ -994,6 +994,7 @@ export interface IMediaTabStrings extends Localize.LocalizedStringsMethods {
     "pendingUploadOnDeviceOnly": string;
     "pendingUploadPathLabel": string;
     "pendingUploadQueuedHint": string;
+    "pendingUploadRefused": string;
     "pendingUploadRetryLater": string;
     "pendingUploadRetryOne": string;
     "pendingUploadRiskHint": string;

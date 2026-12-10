@@ -6,7 +6,10 @@ import {
   drainUploadPending,
   withProjectDrainLock,
 } from '../store/upload/drainUploadPending';
-import { listUploadPendingEntries } from '../store/upload/uploadPendingBlobs';
+import {
+  isUploadPendingParked,
+  listUploadPendingEntries,
+} from '../store/upload/uploadPendingBlobs';
 import {
   isUploadPendingDrainMessage,
   requestUploadPendingBackgroundSync,
@@ -104,13 +107,22 @@ export function useUploadPendingRetry(): UploadPendingRetryApi {
         return await withProjectDrainLock<UploadPendingDrainResult>(
           projectId,
           async () => {
-            await drainUploadPending(
-              await listUploadPendingEntries(projectId),
+            // TT-7904: a parked take waits for the user's Retry.
+            const pass = await drainUploadPending(
+              (await listUploadPendingEntries(projectId)).filter(
+                (e) => !isUploadPendingParked(e)
+              ),
               (entry) => uploadOneRef.current(entry),
               catchUpHoldsDrain
             );
-            // In-flight and failed uploads are still listed.
-            const left = await listUploadPendingEntries(projectId);
+            if (pass.stopped) return 'pending';
+            // In-flight and failed uploads are still listed. A parked take
+            // needs the user, and one not ready waits on the remote queue,
+            // whose sync ends by requesting a drain; Background Sync retrying
+            // either would only repeat this pass.
+            const left = (await listUploadPendingEntries(projectId)).filter(
+              (e) => !isUploadPendingParked(e) && !pass.notReady.has(e.key)
+            );
             return left.length > 0 ? 'pending' : 'drained';
           },
           'skipped'

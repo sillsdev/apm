@@ -18,9 +18,15 @@ const entry = (key: string): UploadPendingEntry => ({
 });
 
 describe('drainUploadPending', () => {
+  const keysOf = (upload: jest.Mock) =>
+    upload.mock.calls.map(([e]: [UploadPendingEntry]) => e.key);
+
   it('does nothing for an empty queue', async () => {
     const upload = jest.fn();
-    await drainUploadPending([], upload);
+    await expect(drainUploadPending([], upload)).resolves.toEqual({
+      stopped: false,
+      notReady: new Set(),
+    });
     expect(upload).not.toHaveBeenCalled();
   });
 
@@ -33,25 +39,67 @@ describe('drainUploadPending', () => {
       order.push(e.key);
       await Promise.resolve();
       running -= 1;
-      return true;
+      return 'done' as const;
     });
 
     await drainUploadPending([entry('a'), entry('b'), entry('c')], upload);
     expect(order).toEqual(['a', 'b', 'c']);
   });
 
-  it('stops at the first failure so the next online event resumes', async () => {
-    const upload = jest.fn(async (e: UploadPendingEntry) => e.key !== 'b');
+  it('stops at a transient failure so the next online event resumes', async () => {
+    const upload = jest.fn(async (e: UploadPendingEntry) =>
+      e.key === 'b' ? ('transient' as const) : ('done' as const)
+    );
 
-    await drainUploadPending([entry('a'), entry('b'), entry('c')], upload);
-    expect(upload.mock.calls.map(([e]) => e.key)).toEqual(['a', 'b']);
+    const pass = await drainUploadPending(
+      [entry('a'), entry('b'), entry('c')],
+      upload
+    );
+    expect(keysOf(upload)).toEqual(['a', 'b']);
+    expect(pass.stopped).toBe(true);
+  });
+
+  it('goes on past a take that is not ready, and reports it (TT-7904)', async () => {
+    const upload = jest.fn(async (e: UploadPendingEntry) =>
+      e.key === 'a' ? ('notReady' as const) : ('done' as const)
+    );
+
+    const pass = await drainUploadPending([entry('a'), entry('b')], upload);
+    expect(keysOf(upload)).toEqual(['a', 'b']);
+    expect(pass).toEqual({ stopped: false, notReady: new Set(['a']) });
+  });
+
+  it('goes on past a take the server refused for good (TT-7904)', async () => {
+    const upload = jest.fn(async (e: UploadPendingEntry) =>
+      e.key === 'a' ? ('permanent' as const) : ('done' as const)
+    );
+
+    const pass = await drainUploadPending([entry('a'), entry('b')], upload);
+    expect(keysOf(upload)).toEqual(['a', 'b']);
+    expect(pass).toEqual({ stopped: false, notReady: new Set() });
+  });
+
+  it('stops before the next take while held', async () => {
+    let isHeld = false;
+    const upload = jest.fn(async () => {
+      isHeld = true;
+      return 'done' as const;
+    });
+
+    const pass = await drainUploadPending(
+      [entry('a'), entry('b')],
+      upload,
+      () => isHeld
+    );
+    expect(keysOf(upload)).toEqual(['a']);
+    expect(pass.stopped).toBe(true);
   });
 
   it('skips an entry already uploading in this tab', async () => {
-    const upload = jest.fn(async (_e: UploadPendingEntry) => true);
+    const upload = jest.fn(async (_e: UploadPendingEntry) => 'done' as const);
 
     await drainUploadPending([entry('busy'), entry('a')], upload);
-    expect(upload.mock.calls.map(([e]) => e.key)).toEqual(['a']);
+    expect(keysOf(upload)).toEqual(['a']);
   });
 });
 

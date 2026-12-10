@@ -24,7 +24,10 @@ export type UploadPendingDrainMessage = {
 };
 
 /**
- * - `drained`: nothing Upload Pending is left for the tab's project.
+ * - `drained`: nothing is left that a retry now could upload for the tab's
+ *   project. Takes the server refused (parked until the user retries) and
+ *   takes not ready yet (DataChanges' drain after each sync retries those)
+ *   may remain (TT-7904).
  * - `pending`: some is left (upload failed, offline, or still in flight).
  * - `skipped`: this tab cannot drain (no project or token, or another tab is
  *   draining that project), so the worker asks the next tab.

@@ -119,7 +119,14 @@ export function PendingUploadsDialog(props: IProps) {
           entries.map((entry) => ({
             id: entry.key,
             originalFile: entry.request.record.originalFile,
-            secondary: t.pendingUploadOnDeviceOnly,
+            // TT-7904: a take the server refused waits for this Retry.
+            secondary:
+              entry.request.parkedStatus === undefined
+                ? t.pendingUploadOnDeviceOnly
+                : t.pendingUploadRefused.replace(
+                    '{0}',
+                    String(entry.request.parkedStatus)
+                  ),
             web: entry,
           }))
         );
@@ -132,7 +139,12 @@ export function PendingUploadsDialog(props: IProps) {
           infoMsg(err as Error, 'Upload Pending list failed')
         );
       });
-  }, [projectIds, reporter, t.pendingUploadOnDeviceOnly]);
+  }, [
+    projectIds,
+    reporter,
+    t.pendingUploadOnDeviceOnly,
+    t.pendingUploadRefused,
+  ]);
 
   // `nextUpload` drops the pending row *after* awaiting its success callback,
   // and that callback is what runs `finishOrContinue` -> `refresh()`. Reading

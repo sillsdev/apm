@@ -9,7 +9,16 @@ import { MediaFileAttributes } from '../model';
 import * as actions from '../store';
 import { completePendingUploadRetry } from '../store/upload/completePendingUploadRetry';
 import type { UploadTerminalFailureInfo } from '../store/upload/actions';
-import type { UploadPendingEntry } from '../store/upload/uploadPendingBlobs';
+import {
+  parkUploadPending,
+  type UploadPendingEntry,
+} from '../store/upload/uploadPendingBlobs';
+import {
+  classifyUploadFailure,
+  type UploadPendingResult,
+} from '../store/upload/uploadPendingResult';
+import { infoMsg } from '../utils/infoMsg';
+import { logError, Severity } from '../utils/logErrorService';
 import { resolvePendingRecordForServer } from './localOnlyMedia';
 
 export interface UploadPendingBlobOptions {
@@ -19,20 +28,21 @@ export interface UploadPendingBlobOptions {
 /**
  * Web: returns a function that uploads one Upload Pending Local Media Blob
  * through `nextUpload`, finishing the Orbit restore on success. The promise
- * resolves with whether the upload succeeded and never rejects, because
- * `nextUpload` calls `cb` on every path.
+ * resolves with what the attempt came to (see UploadPendingResult) and never
+ * rejects, because `nextUpload` calls `cb` on every path. A take the server
+ * refused for good is parked, so later drains skip it (TT-7904).
  */
 export function useUploadPendingBlobUpload(): (
   entry: UploadPendingEntry,
   options?: UploadPendingBlobOptions
-) => Promise<boolean> {
+) => Promise<UploadPendingResult> {
   const dispatch = useDispatch();
   const getGlobal = useGetGlobal();
   const accessToken = useContext(TokenContext)?.state?.accessToken ?? '';
 
   return useCallback(
     (entry, options) =>
-      new Promise<boolean>((resolve) => {
+      new Promise<UploadPendingResult>((resolve) => {
         const coordinator = getGlobal('coordinator');
         // The coordinator registers these sources under these names at startup.
         const memory = coordinator?.getSource('memory') as Memory | undefined;
@@ -49,9 +59,21 @@ export function useUploadPendingBlobUpload(): (
           ? resolvePendingRecordForServer(memory, entry.request.record)
           : { ...entry.request.record };
         if (!record) {
-          resolve(false);
+          resolve('notReady');
           return;
         }
+        const park = async (statusNum: number) => {
+          try {
+            await parkUploadPending(entry.key, statusNum);
+          } catch (err: unknown) {
+            // Not parked: the next drain tries it again and parks it then.
+            logError(
+              Severity.error,
+              reporter,
+              infoMsg(err as Error, 'park Upload Pending take failed')
+            );
+          }
+        };
         dispatch(
           actions.nextUpload({
             // The snapshot was taken from a MediaFileAttributes record at
@@ -68,11 +90,18 @@ export function useUploadPendingBlobUpload(): (
             pendingRestore: entry.request.restore,
             getImportExportBusy: () => Boolean(getGlobal('importexportBusy')),
             onTerminalFailure: options?.onTerminalFailure,
-            cb: async (_n, success, data) => {
+            cb: async (_n, success, data, _message, statusNum) => {
+              if (!success) {
+                const result = classifyUploadFailure(statusNum);
+                if (result === 'permanent' && statusNum !== undefined)
+                  await park(statusNum);
+                resolve(result);
+                return;
+              }
               try {
                 const stringId = (data as { stringId?: string } | undefined)
                   ?.stringId;
-                if (success && stringId && memory && remote && backup) {
+                if (stringId && memory && remote && backup) {
                   // The upload sent entry.key as offlineId, so this pull
                   // also replaces a take's local-only record (TT-7907).
                   await completePendingUploadRetry({
@@ -85,8 +114,14 @@ export function useUploadPendingBlobUpload(): (
                     user: getGlobal('user'),
                   });
                 }
-              } finally {
-                resolve(success);
+                resolve('done');
+              } catch (err: unknown) {
+                // The audio is on the server; the take stays Upload Pending
+                // and a later pass finishes it without a second PUT. It is
+                // no sign the network is down, so the drain goes on.
+                resolve('notReady');
+                // nextUpload logs it and leaves the take Upload Pending.
+                throw err;
               }
             },
             // nextUpload is a thunk; the store's dispatch type doesn't model it.

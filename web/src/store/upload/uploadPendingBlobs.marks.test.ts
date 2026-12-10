@@ -32,11 +32,14 @@ import {
 import type { PendingUploadMediaRecord } from './pendingMediaUploads';
 import {
   discardUploadPendingBlob,
+  isUploadPendingParked,
   listUploadPendingEntries,
+  parkUploadPending,
   markUploadPendingAudioSent,
   recordUploadPendingFailure,
   saveUploadPendingBlob,
   settleUploadPending,
+  subscribeUploadPendingBlobs,
   uploadPendingAudioSentTo,
   type UploadPendingRequest,
 } from './uploadPendingBlobs';
@@ -140,5 +143,51 @@ describe('audio sent (TT-7904)', () => {
     });
 
     expect(await uploadPendingAudioSentTo('k1')).toBeUndefined();
+  });
+});
+
+describe('parked take (TT-7904)', () => {
+  it('records the refusal on the take and tells the list', async () => {
+    await save('k1');
+    const onChange = jest.fn();
+    const unsubscribe = subscribeUploadPendingBlobs(onChange);
+
+    await parkUploadPending('k1', 403);
+    unsubscribe();
+
+    const [entry] = await listUploadPendingEntries('proj1');
+    expect(entry.request.parkedStatus).toBe(403);
+    expect(isUploadPendingParked(entry)).toBe(true);
+    expect(onChange).toHaveBeenCalled();
+  });
+
+  it('a new attempt (the user’s Retry re-saves the blob) clears it', async () => {
+    await save('k1');
+    await parkUploadPending('k1', 422);
+
+    await save('k1');
+
+    const [entry] = await listUploadPendingEntries('proj1');
+    expect(isUploadPendingParked(entry)).toBe(false);
+  });
+
+  it('keeps the take Upload Pending', async () => {
+    await save('k1');
+    await parkUploadPending('k1', 403);
+
+    expect(await listUploadPendingEntries('proj1')).toHaveLength(1);
+  });
+
+  it('ignores a stored status that is not a number', async () => {
+    await putLocalMediaBlob({
+      clientTempId: 'k1',
+      projectId: 'proj1',
+      status: 'uploadPending',
+      blob: file(),
+      uploadRequest: { ...request(), parkedStatus: 'x' },
+    });
+
+    const [entry] = await listUploadPendingEntries('proj1');
+    expect(isUploadPendingParked(entry)).toBe(false);
   });
 });

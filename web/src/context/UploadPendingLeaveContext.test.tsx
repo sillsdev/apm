@@ -165,7 +165,7 @@ describe('UploadPendingLeaveProvider', () => {
     mockPending.projA = ['k1'];
     mockUploadOne.mockImplementation(async () => {
       mockPending.projA = [];
-      return true;
+      return 'done';
     });
     renderProvider();
     const proceed = jest.fn();
@@ -180,7 +180,7 @@ describe('UploadPendingLeaveProvider', () => {
   it('says so and stays when Upload all leaves recordings behind', async () => {
     localStorage.setItem(LAST_KEY, 'projA');
     mockPending.projA = ['k1'];
-    mockUploadOne.mockResolvedValue(false);
+    mockUploadOne.mockResolvedValue('transient');
     renderProvider();
     const proceed = jest.fn();
     act(() =>

@@ -230,7 +230,14 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
     const cb = run({ onTerminalFailure });
     await settle();
 
-    expect(cb).toHaveBeenCalledWith(0, false, undefined, expect.any(String));
+    // TT-7904: the status goes to cb as a field, for the drain to classify.
+    expect(cb).toHaveBeenCalledWith(
+      0,
+      false,
+      undefined,
+      expect.any(String),
+      500
+    );
     expect(recordUploadPendingFailure).toHaveBeenCalledWith('new-key', '42');
     expect(settleUploadPending).not.toHaveBeenCalled();
     expect(appendPendingMediaUpload).not.toHaveBeenCalled();
@@ -271,7 +278,8 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
           audioUrl: 'local-media:new-key',
           originalFile: 'test.mp3',
         }),
-        expect.any(String)
+        expect.any(String),
+        undefined
       );
     });
 
@@ -285,7 +293,26 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
       const cb = run();
       await settle();
 
-      expect(cb).toHaveBeenCalledWith(0, false, undefined, expect.any(String));
+      expect(cb).toHaveBeenCalledWith(
+        0,
+        false,
+        undefined,
+        expect.any(String),
+        400
+      );
+    });
+
+    it('reports a file it cannot send as the server would (TT-7904)', async () => {
+      const cb = run({ record: { ...record, originalFile: 'notes.exe' } });
+      await settle();
+
+      expect(cb).toHaveBeenCalledWith(
+        0,
+        false,
+        undefined,
+        expect.stringContaining('unsupported'),
+        415
+      );
     });
   });
 
