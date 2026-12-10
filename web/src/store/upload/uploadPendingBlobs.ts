@@ -35,6 +35,7 @@ import {
 export {
   claimUploadPending,
   isUploadPendingInFlight,
+  joinUploadPending,
   releaseUploadPending,
   whenUploadPendingIdle,
 } from './uploadPendingClaims';

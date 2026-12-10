@@ -4,7 +4,11 @@ jest.mock('./uploadPendingBlobs', () => ({
 
 import { UploadType } from '../../components/UploadType';
 import type { UploadPendingEntry } from './uploadPendingBlobs';
-import { drainUploadPending, withProjectDrainLock } from './drainUploadPending';
+import {
+  drainUploadPending,
+  waitForProjectDrainLock,
+  withProjectDrainLock,
+} from './drainUploadPending';
 
 const entry = (key: string): UploadPendingEntry => ({
   key,
@@ -169,5 +173,76 @@ describe('withProjectDrainLock', () => {
     await expect(
       withProjectDrainLock('p1', async () => 'drained', 'skipped')
     ).resolves.toBe('drained');
+  });
+});
+
+describe('waitForProjectDrainLock (TT-7904)', () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'navigator'
+  );
+  afterEach(() => {
+    if (originalNavigator) {
+      Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    }
+  });
+
+  /** One lock per name, granted in turn, as Web Locks does. */
+  const setQueuedLocks = () => {
+    const tails = new Map<string, Promise<unknown>>();
+    const request = jest.fn(
+      (name: string, callback: (lock: Lock | null) => Promise<unknown>) => {
+        const run = (tails.get(name) ?? Promise.resolve()).then(() =>
+          callback({ name } as Lock)
+        );
+        tails.set(
+          name,
+          run.catch(() => undefined)
+        );
+        return run;
+      }
+    );
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { locks: { request } },
+    });
+    return request;
+  };
+
+  it('waits for a drain holding the lock, then runs', async () => {
+    const request = setQueuedLocks();
+    let endBackground!: () => void;
+    const background = navigator.locks.request(
+      'upload-pending-drain:p1',
+      () =>
+        new Promise<void>((resolve) => {
+          endBackground = resolve;
+        })
+    );
+    const retry = jest.fn(async () => 'done');
+
+    const result = waitForProjectDrainLock('p1', retry);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(retry).not.toHaveBeenCalled();
+
+    endBackground();
+    await background;
+    await expect(result).resolves.toBe('done');
+    // Asked without ifAvailable, so it queues instead of giving up.
+    expect(request).toHaveBeenLastCalledWith(
+      'upload-pending-drain:p1',
+      expect.any(Function)
+    );
+  });
+
+  it('runs unlocked without Web Locks', async () => {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {},
+    });
+    await expect(
+      waitForProjectDrainLock('p1', async () => 'done')
+    ).resolves.toBe('done');
   });
 });

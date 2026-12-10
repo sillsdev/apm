@@ -9,6 +9,7 @@ import { MediaFileAttributes } from '../../model';
 import {
   claimUploadPending,
   findUploadPendingKeyForIdentity,
+  joinUploadPending,
   newUploadPendingKey,
   markUploadPendingAudioSent,
   recordUploadPendingFailure,
@@ -44,7 +45,8 @@ export interface ProtectOnDeviceProps extends UploadPendingReport {
  * Save the recording as an Upload Pending Local Media Blob before the cloud
  * attempt, so a failed or interrupted upload never loses it. Returns the
  * claimed blob key, or undefined when the device save failed; the upload
- * still proceeds since the cloud may yet succeed.
+ * still proceeds since the cloud may yet succeed. The caller releases the
+ * key when its attempt ends.
  */
 export const protectOnDevice = async ({
   retryKey,
@@ -59,12 +61,16 @@ export const protectOnDevice = async ({
   try {
     const existing =
       retryKey ?? (await findUploadPendingKeyForIdentity(projectId, identity));
-    // When an upload of that blob is already running in this tab, this
-    // attempt saves its own copy rather than racing on one row.
-    key =
-      existing && claimUploadPending(existing)
-        ? existing
-        : newUploadPendingKey();
+    if (existing && !claimUploadPending(existing)) {
+      // TT-7904: that take is already uploading in this tab. A copy under a
+      // new key would be a new offline id, so the server would make a second
+      // mediafile. Share the key instead, and leave its blob alone: the
+      // running attempt may be about to mark it Cloud-backed, which a re-save
+      // would undo.
+      joinUploadPending(existing);
+      return existing;
+    }
+    key = existing ?? newUploadPendingKey();
     if (key !== existing) claimUploadPending(key);
     await saveUploadPendingBlob({ key, projectId, file, request });
     if (!navigator.onLine) {

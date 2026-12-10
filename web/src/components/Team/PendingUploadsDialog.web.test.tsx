@@ -163,4 +163,56 @@ describe('PendingUploadsDialog on web (TT-7904)', () => {
       expect.anything()
     );
   });
+
+  it('Retry skips a take already uploading in this tab', async () => {
+    mockList.mockResolvedValue([entry('busy')]);
+    mockInFlight.mockImplementation((key) => key === 'busy');
+    await renderDialog();
+
+    await clickRetryOn(0);
+
+    expect(mockUploadOne).not.toHaveBeenCalled();
+  });
+
+  describe('with Web Locks', () => {
+    const grants: Array<() => Promise<unknown>> = [];
+    const request = jest.fn(
+      (_name: string, callback: (lock: Lock | null) => Promise<unknown>) =>
+        new Promise((resolve) => {
+          grants.push(() => callback({ name: _name } as Lock).then(resolve));
+        })
+    );
+    beforeEach(() => {
+      grants.length = 0;
+      Object.defineProperty(navigator, 'locks', {
+        configurable: true,
+        value: { request },
+      });
+    });
+    afterEach(() => {
+      delete (navigator as unknown as { locks?: unknown }).locks;
+    });
+
+    it('Retry waits for a drain of the take’s project to end', async () => {
+      mockList.mockResolvedValue([entry('a')]);
+      await renderDialog();
+
+      await clickRetryOn(0);
+      expect(request).toHaveBeenCalledWith(
+        'upload-pending-drain:proj-1',
+        expect.any(Function)
+      );
+      expect(mockUploadOne).not.toHaveBeenCalled();
+
+      // The drain holding the lock ends; the Retry gets it.
+      await act(async () => {
+        await grants[0]?.();
+        await flush();
+      });
+      expect(mockUploadOne).toHaveBeenCalledWith(
+        expect.objectContaining({ key: 'a' }),
+        expect.anything()
+      );
+    });
+  });
 });

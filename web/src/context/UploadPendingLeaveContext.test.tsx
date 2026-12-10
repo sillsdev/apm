@@ -194,6 +194,52 @@ describe('UploadPendingLeaveProvider', () => {
     expect(proceed).not.toHaveBeenCalled();
   });
 
+  it('Upload all waits for a drain of the project to end (TT-7904)', async () => {
+    const grants: Array<() => Promise<unknown>> = [];
+    const request = jest.fn(
+      (name: string, callback: (lock: Lock | null) => Promise<unknown>) =>
+        new Promise((resolve) => {
+          grants.push(() => callback({ name } as Lock).then(resolve));
+        })
+    );
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { request },
+    });
+    try {
+      localStorage.setItem(LAST_KEY, 'projA');
+      mockPending.projA = ['k1'];
+      mockUploadOne.mockImplementation(async () => {
+        mockPending.projA = [];
+        return 'done';
+      });
+      renderProvider();
+      const proceed = jest.fn();
+      act(() =>
+        guardLeave({ enteringProjectId: 'projB', reason: 'switch', proceed })
+      );
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Upload all' })
+      );
+
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith(
+          'upload-pending-drain:projA',
+          expect.any(Function)
+        )
+      );
+      expect(mockUploadOne).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await grants[0]?.();
+      });
+      await waitFor(() => expect(proceed).toHaveBeenCalled());
+      expect(mockUploadOne).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (navigator as unknown as { locks?: unknown }).locks;
+    }
+  });
+
   it('prompts about the previous project when one opens around the gate', async () => {
     // A deep link or reload opened projB while projA still has Upload Pending.
     localStorage.setItem(LAST_KEY, 'projA');

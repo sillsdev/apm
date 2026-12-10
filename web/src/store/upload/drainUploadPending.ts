@@ -39,6 +39,12 @@ export const drainUploadPending = async (
   return { stopped: false, notReady };
 };
 
+const hasWebLocks = (): boolean =>
+  typeof navigator !== 'undefined' && 'locks' in navigator;
+
+const drainLockName = (projectId: string): string =>
+  `upload-pending-drain:${projectId}`;
+
 /**
  * Runs `drain` while holding this project's Web Lock, so two tabs never drain
  * the same project at once: upload claims live in each tab's memory, and two
@@ -51,12 +57,25 @@ export const withProjectDrainLock = async <T>(
   drain: () => Promise<T>,
   busy: T
 ): Promise<T> => {
-  if (typeof navigator === 'undefined' || !('locks' in navigator)) {
-    return drain();
-  }
+  if (!hasWebLocks()) return drain();
   return navigator.locks.request(
-    `upload-pending-drain:${projectId}`,
+    drainLockName(projectId),
     { ifAvailable: true },
     async (lock) => (lock ? drain() : busy)
   );
+};
+
+/**
+ * Like withProjectDrainLock, but waits for the lock instead of giving up
+ * (TT-7904). For uploads the user started (the leave gate's Upload all, the
+ * Pending Uploads dialog's Retry): they must not run beside a drain in this
+ * or another tab, yet must still run once that drain ends, since it may have
+ * skipped the takes the user asked for.
+ */
+export const waitForProjectDrainLock = async <T>(
+  projectId: string,
+  drain: () => Promise<T>
+): Promise<T> => {
+  if (!hasWebLocks()) return drain();
+  return navigator.locks.request(drainLockName(projectId), drain);
 };

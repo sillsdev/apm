@@ -39,6 +39,7 @@ const settleUploadPending = jest.fn();
 const markUploadPendingAudioSent = jest.fn();
 const uploadPendingAudioSentTo = jest.fn();
 const claimUploadPending = jest.fn();
+const joinUploadPending = jest.fn();
 const releaseUploadPending = jest.fn();
 jest.mock('./uploadPendingBlobs', () => ({
   saveUploadPendingBlob: (...a: unknown[]) => saveUploadPendingBlob(...a),
@@ -51,6 +52,7 @@ jest.mock('./uploadPendingBlobs', () => ({
     markUploadPendingAudioSent(...a),
   uploadPendingAudioSentTo: (...a: unknown[]) => uploadPendingAudioSentTo(...a),
   claimUploadPending: (...a: unknown[]) => claimUploadPending(...a),
+  joinUploadPending: (...a: unknown[]) => joinUploadPending(...a),
   releaseUploadPending: (...a: unknown[]) => releaseUploadPending(...a),
   newUploadPendingKey: () => 'new-key',
 }));
@@ -459,14 +461,24 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
     });
   });
 
-  it('saves a separate copy when that blob is already uploading in this tab', async () => {
+  it('shares the key of a take already uploading in this tab, making no copy', async () => {
+    // TT-7904: a copy under a new key is a new offline id, so the server
+    // would make a second mediafile for the same take.
     claimUploadPending.mockImplementation((key: string) => key !== 'busy-key');
     run({ pendingUploadIdToClearOnSuccess: 'busy-key' });
     await settle();
 
-    expect(saveUploadPendingBlob).toHaveBeenCalledWith(
-      expect.objectContaining({ key: 'new-key' })
+    // The running upload's blob is left alone: it may be settling.
+    expect(saveUploadPendingBlob).not.toHaveBeenCalled();
+    const offlineIds = mockedAxios.post.mock.calls.map(
+      (c) =>
+        (c[1] as { data: { attributes: Record<string, unknown> } }).data
+          .attributes['offline-id']
     );
+    expect(offlineIds).toEqual(['busy-key']);
+    // Joined, then released: the running upload keeps its own claim.
+    expect(joinUploadPending).toHaveBeenCalledWith('busy-key');
+    expect(releaseUploadPending).toHaveBeenCalledWith('busy-key');
   });
 
   it('still uploads, and reports the problem, when the device save fails', async () => {

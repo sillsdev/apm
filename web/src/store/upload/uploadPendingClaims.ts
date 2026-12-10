@@ -5,21 +5,38 @@
  */
 
 /**
- * Keys whose upload is running in this tab. The online-retry drain skips
- * them so a recording is never sent twice at once.
+ * Keys whose upload is running in this tab, with how many attempts hold
+ * each. The online-retry drain skips them so a recording is never sent twice
+ * at once.
  */
-const inFlight = new Set<string>();
+const inFlight = new Map<string, number>();
 
 /** Returns false when the key is already being uploaded. */
 export const claimUploadPending = (key: string): boolean => {
   if (inFlight.has(key)) return false;
-  inFlight.add(key);
+  inFlight.set(key, 1);
   return true;
+};
+
+/**
+ * A second attempt at a take already uploading in this tab shares its key
+ * (TT-7904): its POST carries the same offline id, so the server returns the
+ * same row instead of making a second one. The key stays claimed until
+ * every attempt has released it, so the first attempt's release doesn't free
+ * it while the second still runs, nor the reverse.
+ */
+export const joinUploadPending = (key: string): void => {
+  inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
 };
 
 const idleWaiters = new Set<() => void>();
 
 export const releaseUploadPending = (key: string): void => {
+  const holders = (inFlight.get(key) ?? 1) - 1;
+  if (holders > 0) {
+    inFlight.set(key, holders);
+    return;
+  }
   inFlight.delete(key);
   if (inFlight.size > 0) return;
   idleWaiters.forEach((resolve) => resolve());

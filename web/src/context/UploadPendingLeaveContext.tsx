@@ -17,7 +17,10 @@ import {
 import { useUploadPendingBlobUpload } from '../crud/useUploadPendingBlobUpload';
 import { AlertSeverity, useSnackBar } from '../hoc/SnackBar';
 import { mediaTabSelector } from '../selector';
-import { drainUploadPending } from '../store/upload/drainUploadPending';
+import {
+  drainUploadPending,
+  waitForProjectDrainLock,
+} from '../store/upload/drainUploadPending';
 import { needsUploadPendingLeaveGate } from '../store/upload/uploadPendingLeaveGate';
 import {
   discardUploadPendingForProject,
@@ -202,11 +205,16 @@ export function UploadPendingLeaveProvider({
     const { request } = gate;
     setGate({ ...gate, busy: true, uploadFailed: false });
     const leaving = request.leavingProjectId;
-    listUploadPendingEntries(leaving)
-      // TT-7913: not a take a catch-up ITF is carrying.
-      .then((entries) =>
-        drainUploadPending(entries, (e) => uploadOne(e), isItfReconnectBusy)
+    // TT-7904: after any drain of this project in this or another tab, not
+    // beside it. A user's Upload all includes parked takes.
+    waitForProjectDrainLock(leaving, async () =>
+      drainUploadPending(
+        await listUploadPendingEntries(leaving),
+        (e) => uploadOne(e),
+        // TT-7913: not a take a catch-up ITF is carrying.
+        isItfReconnectBusy
       )
+    )
       .then(() => countPending(leaving))
       .then((left) => (left === 0 ? finish(request) : showUploadFailed()))
       .catch((err: unknown) => {
