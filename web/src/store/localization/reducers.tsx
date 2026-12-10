@@ -1047,6 +1047,7 @@ const initialState = {
 			"pendingUploadOnDeviceOnly": "Saved on this device only until the cloud confirms the upload.",
 			"pendingUploadPathLabel": "File saved at: {0}",
 			"pendingUploadQueuedHint": "You can retry from Team → {0} when your connection improves.",
+			"pendingUploadRefused": "The server did not accept this recording (error {0}). It will not be uploaded automatically: retry it, or remove it from the list.",
 			"pendingUploadRetryLater": "Try again when your internet connection is more stable.",
 			"pendingUploadRetryOne": "Retry",
 			"pendingUploadRiskHint": "Clearing site data, using a private/incognito window, or some Safari settings can erase these recordings before they upload.",

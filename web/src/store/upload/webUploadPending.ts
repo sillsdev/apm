@@ -9,12 +9,14 @@ import { MediaFileAttributes } from '../../model';
 import {
   claimUploadPending,
   findUploadPendingKeyForIdentity,
+  joinUploadPending,
   newUploadPendingKey,
-  clearUploadPendingKeptRow,
+  markUploadPendingAudioSent,
   recordUploadPendingFailure,
   releaseUploadPending,
   saveUploadPendingBlob,
   settleUploadPending,
+  uploadPendingAudioSentTo,
 } from './uploadPendingBlobs';
 import type {
   PendingUploadIdentity,
@@ -43,7 +45,8 @@ export interface ProtectOnDeviceProps extends UploadPendingReport {
  * Save the recording as an Upload Pending Local Media Blob before the cloud
  * attempt, so a failed or interrupted upload never loses it. Returns the
  * claimed blob key, or undefined when the device save failed; the upload
- * still proceeds since the cloud may yet succeed.
+ * still proceeds since the cloud may yet succeed. The caller releases the
+ * key when its attempt ends.
  */
 export const protectOnDevice = async ({
   retryKey,
@@ -58,12 +61,16 @@ export const protectOnDevice = async ({
   try {
     const existing =
       retryKey ?? (await findUploadPendingKeyForIdentity(projectId, identity));
-    // When an upload of that blob is already running in this tab, this
-    // attempt saves its own copy rather than racing on one row.
-    key =
-      existing && claimUploadPending(existing)
-        ? existing
-        : newUploadPendingKey();
+    if (existing && !claimUploadPending(existing)) {
+      // TT-7904: that take is already uploading in this tab. A copy under a
+      // new key would be a new offline id, so the server would make a second
+      // mediafile. Share the key instead, and leave its blob alone: the
+      // running attempt may be about to mark it Cloud-backed, which a re-save
+      // would undo.
+      joinUploadPending(existing);
+      return existing;
+    }
+    key = existing ?? newUploadPendingKey();
     if (key !== existing) claimUploadPending(key);
     await saveUploadPendingBlob({ key, projectId, file, request });
     if (!navigator.onLine) {
@@ -143,20 +150,45 @@ export const webTerminalFailure = async (
   return { ...patch, id: key ?? '', failedAt: new Date().toISOString() };
 };
 
-/** The kept row now has audio; a discard must not delete it (TT-7907). */
-export const clearKeptRowOnDevice = async (
+/**
+ * The PUT finished: remember the row the audio reached (TT-7904), and that
+ * the kept row now has audio, so a discard must not delete it (TT-7907).
+ */
+export const markAudioSentOnDevice = async (
   key: string,
+  mediafileId: string | undefined,
   { name, errorReporter }: UploadPendingReport
 ): Promise<void> => {
   try {
-    await clearUploadPendingKeptRow(key);
+    await markUploadPendingAudioSent(key, mediafileId);
   } catch (err: unknown) {
-    // A later discard of this take would then delete its uploaded row.
+    // A later attempt then sends the audio again, and a discard of this take
+    // would delete its uploaded row.
     logError(
       Severity.error,
       errorReporter,
-      infoMsg(err as Error, `clear kept cloud row failed: ${name}`)
+      infoMsg(err as Error, `note audio sent failed: ${name}`)
     );
+  }
+};
+
+/**
+ * The server mediafile an earlier attempt already sent this take's audio to,
+ * if any (TT-7904). Undefined when it can't be read: the PUT then repeats.
+ */
+export const audioSentToOnDevice = async (
+  key: string,
+  { name, errorReporter }: UploadPendingReport
+): Promise<string | undefined> => {
+  try {
+    return await uploadPendingAudioSentTo(key);
+  } catch (err: unknown) {
+    logError(
+      Severity.error,
+      errorReporter,
+      infoMsg(err as Error, `read audio sent failed: ${name}`)
+    );
+    return undefined;
   }
 };
 

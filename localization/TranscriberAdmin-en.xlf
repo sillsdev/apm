@@ -5110,6 +5110,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="mediaTab.pendingUploadRefused">
+         <segment>
+            <source>The server did not accept this recording (error {0}). It will not be uploaded automatically: retry it, or remove it from the list.</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="mediaTab.pendingUploadRetryLater">
          <segment>
             <source>Try again when your internet connection is more stable.</source>

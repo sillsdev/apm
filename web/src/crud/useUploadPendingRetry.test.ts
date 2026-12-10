@@ -40,11 +40,29 @@ jest.mock('../store/upload/completePendingUploadRetry', () => ({
     mockCompletePendingUploadRetry(...args),
 }));
 
+const mockParkUploadPending = jest.fn();
 // drainUploadPending runs for real; it reads the in-flight set from here.
 jest.mock('../store/upload/uploadPendingBlobs', () => ({
   listUploadPendingEntries: (...args: unknown[]) =>
     mockListUploadPendingEntries(...args),
   isUploadPendingInFlight: () => false,
+  isUploadPendingParked: (e: { request: { parkedStatus?: number } }) =>
+    e.request.parkedStatus !== undefined,
+  parkUploadPending: (...args: unknown[]) => mockParkUploadPending(...args),
+}));
+
+/** Keys whose passage the remote queue hasn't sent yet. */
+const mockNotReadyKeys = new Set<string>();
+jest.mock('./localOnlyMedia', () => ({
+  resolvePendingRecordForServer: (_memory: unknown, record: object) =>
+    mockNotReadyKeys.has(
+      String((record as { originalFile: string }).originalFile).replace(
+        '.webm',
+        ''
+      )
+    )
+      ? undefined
+      : { ...record },
 }));
 
 /** A reconnect run (catch-up decision or ITF) is under way. */
@@ -86,10 +104,20 @@ import { useUploadPendingRetry } from './useUploadPendingRetry';
 type NextUploadProps = {
   pendingUploadIdToClearOnSuccess: string;
   projectId: string;
-  cb: (n: number, success: boolean, data?: unknown) => Promise<void>;
+  cb: (
+    n: number,
+    success: boolean,
+    data?: unknown,
+    errorMessage?: string,
+    statusNum?: number
+  ) => Promise<void>;
 };
 
-const entry = (key: string, projectId = 'proj-1'): UploadPendingEntry => ({
+const entry = (
+  key: string,
+  projectId = 'proj-1',
+  parkedStatus?: number
+): UploadPendingEntry => ({
   key,
   projectId,
   file: new File(['a'], `${key}.webm`),
@@ -101,6 +129,7 @@ const entry = (key: string, projectId = 'proj-1'): UploadPendingEntry => ({
       originalFile: `${key}.webm`,
       contentType: 'audio/webm',
     } as UploadPendingEntry['request']['record'],
+    ...(parkedStatus === undefined ? {} : { parkedStatus }),
   },
 });
 
@@ -146,6 +175,8 @@ describe('useUploadPendingRetry', () => {
     jest.clearAllMocks();
     mockIsElectron = false;
     mockCatchUpBusy = false;
+    mockNotReadyKeys.clear();
+    mockParkUploadPending.mockResolvedValue(undefined);
     setOnline(true);
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
@@ -281,6 +312,55 @@ describe('useUploadPendingRetry', () => {
     expect(mockLogError).not.toHaveBeenCalled();
   });
 
+  describe('a take that cannot go yet does not block the rest (TT-7904)', () => {
+    /** The server refuses `refusedKey` with `status`; the rest succeed. */
+    const serverRefuses = (refusedKey: string, status: number) =>
+      mockNextUpload.mockImplementation((props: NextUploadProps) => {
+        void (props.pendingUploadIdToClearOnSuccess === refusedKey
+          ? props.cb(0, false, undefined, 'refused', status)
+          : props.cb(0, true, { stringId: 'mf' }));
+        return { type: 'NEXT_UPLOAD' };
+      });
+
+    it('parks a take the server refused and goes on to the next', async () => {
+      serverRefuses('a', 403);
+      mockListUploadPendingEntries.mockResolvedValue([entry('a'), entry('b')]);
+      renderHook(() => useUploadPendingRetry());
+
+      await waitFor(() => expect(uploadedKeys()).toEqual(['a', 'b']));
+      expect(mockParkUploadPending).toHaveBeenCalledWith('a', 403);
+    });
+
+    it('does not park a take after a server error, and stops there', async () => {
+      serverRefuses('a', 503);
+      mockListUploadPendingEntries.mockResolvedValue([entry('a'), entry('b')]);
+      renderHook(() => useUploadPendingRetry());
+
+      await waitFor(() => expect(uploadedKeys()).toEqual(['a']));
+      await act(async () => {});
+      expect(uploadedKeys()).toEqual(['a']);
+      expect(mockParkUploadPending).not.toHaveBeenCalled();
+    });
+
+    it('goes on past a take whose passage is not on the server yet', async () => {
+      mockNotReadyKeys.add('a');
+      mockListUploadPendingEntries.mockResolvedValue([entry('a'), entry('b')]);
+      renderHook(() => useUploadPendingRetry());
+
+      await waitFor(() => expect(uploadedKeys()).toEqual(['b']));
+    });
+
+    it('skips a parked take', async () => {
+      mockListUploadPendingEntries.mockResolvedValue([
+        entry('a', 'proj-1', 403),
+        entry('b'),
+      ]);
+      renderHook(() => useUploadPendingRetry());
+
+      await waitFor(() => expect(uploadedKeys()).toEqual(['b']));
+    });
+  });
+
   it('reports a failed listing and still drains on the next request', async () => {
     mockListUploadPendingEntries.mockRejectedValueOnce(new Error('idb'));
     const { result } = renderHook(() => useUploadPendingRetry());
@@ -412,6 +492,19 @@ describe('useUploadPendingRetry', () => {
     renderHook(() => useUploadPendingRetry());
 
     await expect(sendSwDrain()).resolves.toEqual({ result: 'pending' });
+  });
+
+  it('replies drained when only parked or not-ready takes remain (TT-7904)', async () => {
+    // A parked take waits for the user; a not-ready one for the remote
+    // queue, whose sync requests the next drain. A sync retry can't help.
+    mockNotReadyKeys.add('waiting');
+    const left = [entry('parked', 'proj-1', 403), entry('waiting')];
+    mockListUploadPendingEntries.mockResolvedValue(left);
+    const sendSwDrain = captureSwListener();
+    renderHook(() => useUploadPendingRetry());
+
+    await expect(sendSwDrain()).resolves.toEqual({ result: 'drained' });
+    expect(uploadedKeys()).toEqual([]);
   });
 
   it('replies skipped when no project is open', async () => {

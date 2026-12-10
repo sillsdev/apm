@@ -26,12 +26,14 @@ import {
 } from '../../store/upload/pendingMediaUploads';
 import {
   discardUploadPendingBlob,
+  isUploadPendingInFlight,
   listUploadPendingEntriesForProjects,
   subscribeUploadPendingBlobs,
   type UploadPendingEntry,
 } from '../../store/upload/uploadPendingBlobs';
 import { formatUploadTerminalFailureMessage } from '../../store/upload/uploadTerminalMessages';
 import { flushKeptRowDeletes } from '../../store/upload/flushKeptRowDeletes';
+import { waitForProjectDrainLock } from '../../store/upload/drainUploadPending';
 import { AlertSeverity, useSnackBar } from '../../hoc/SnackBar';
 import JSONAPISource from '@orbit/jsonapi';
 import { IndexedDBSource } from '@orbit/indexeddb';
@@ -119,7 +121,14 @@ export function PendingUploadsDialog(props: IProps) {
           entries.map((entry) => ({
             id: entry.key,
             originalFile: entry.request.record.originalFile,
-            secondary: t.pendingUploadOnDeviceOnly,
+            // TT-7904: a take the server refused waits for this Retry.
+            secondary:
+              entry.request.parkedStatus === undefined
+                ? t.pendingUploadOnDeviceOnly
+                : t.pendingUploadRefused.replace(
+                    '{0}',
+                    String(entry.request.parkedStatus)
+                  ),
             web: entry,
           }))
         );
@@ -132,7 +141,12 @@ export function PendingUploadsDialog(props: IProps) {
           infoMsg(err as Error, 'Upload Pending list failed')
         );
       });
-  }, [projectIds, reporter, t.pendingUploadOnDeviceOnly]);
+  }, [
+    projectIds,
+    reporter,
+    t.pendingUploadOnDeviceOnly,
+    t.pendingUploadRefused,
+  ]);
 
   // `nextUpload` drops the pending row *after* awaiting its success callback,
   // and that callback is what runs `finishOrContinue` -> `refresh()`. Reading
@@ -252,13 +266,19 @@ export function PendingUploadsDialog(props: IProps) {
   }
 
   async function dispatchWeb(entry: UploadPendingEntry): Promise<void> {
-    await uploadPendingBlob(entry, {
-      onTerminalFailure: (info) => {
-        showMessage(
-          formatUploadTerminalFailureMessage(t, info),
-          AlertSeverity.Warning
-        );
-      },
+    // TT-7904: wait for any drain of the take's project (this tab or
+    // another) instead of uploading beside it, then skip the take if an
+    // upload of it is still running here.
+    await waitForProjectDrainLock(entry.projectId, async () => {
+      if (isUploadPendingInFlight(entry.key)) return;
+      await uploadPendingBlob(entry, {
+        onTerminalFailure: (info) => {
+          showMessage(
+            formatUploadTerminalFailureMessage(t, info),
+            AlertSeverity.Warning
+          );
+        },
+      });
     });
     finishOrContinue();
   }

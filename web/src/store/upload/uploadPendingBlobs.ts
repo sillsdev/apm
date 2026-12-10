@@ -21,6 +21,7 @@ import {
   type LocalMediaBlobRecord,
 } from '../../utils/localMediaBlobStore';
 import { isServerMediafileId, queueKeptRowDelete } from './keptCloudRows';
+import { isUploadPendingInFlight } from './uploadPendingClaims';
 import { logError, Severity } from '../../utils/logErrorService';
 import {
   pendingUploadIdentityKey,
@@ -30,6 +31,14 @@ import {
   type PendingUploadMediaRecord,
   type PendingUploadRestore,
 } from './pendingMediaUploads';
+
+export {
+  claimUploadPending,
+  isUploadPendingInFlight,
+  joinUploadPending,
+  releaseUploadPending,
+  whenUploadPendingIdle,
+} from './uploadPendingClaims';
 
 /**
  * Same-tab notify for the Team badge. IndexedDB has no `storage` event, and
@@ -61,6 +70,18 @@ export interface UploadPendingRequest {
    * drain PUTs to it; deleted if the user discards the take.
    */
   keptMediafileId?: string;
+  /**
+   * Server mediafile whose audio PUT finished for this take (TT-7904), as
+   * desktop's `PendingUploadRecord.audioSentTo`. A later attempt whose POST
+   * gets the same row back (same offline id) skips the PUT.
+   */
+  audioSentTo?: string;
+  /**
+   * HTTP status of the server's refusal that parked this take (TT-7904,
+   * see UploadPendingResult). Drains skip it; any new attempt (a user Retry
+   * re-saves the blob) clears it.
+   */
+  parkedStatus?: number;
   /**
    * Changes made to this take, or links made to it, while it was local-only
    * (splitLocalOnlyOps). Replayed once the take is on the server.
@@ -118,12 +139,15 @@ const toEntry = (row: LocalMediaBlobRecord): UploadPendingEntry | undefined => {
     );
     return undefined;
   }
-  const { record, keptMediafileId, ...rest } = row.uploadRequest;
+  const { record, keptMediafileId, audioSentTo, parkedStatus, ...rest } =
+    row.uploadRequest;
   // A kept id that isn't a server id can't be acted on; drop it, keep the take.
   const request: UploadPendingRequest = {
     record,
     ...rest,
     ...(isServerMediafileId(keptMediafileId) ? { keptMediafileId } : {}),
+    ...(isServerMediafileId(audioSentTo) ? { audioSentTo } : {}),
+    ...(Number.isInteger(parkedStatus) ? { parkedStatus } : {}),
   };
   return {
     key: row.key,
@@ -317,6 +341,9 @@ export const saveUploadPendingBlob = async (args: {
   // Changes held while the take was local-only (e.g. its segmentation) are
   // replayed after this upload succeeds; a re-save must not drop them.
   const held = await heldOpsOf(key);
+  // The audio an earlier attempt already PUT: this attempt's POST gets that
+  // row back and must not send the audio again (TT-7904).
+  const audioSentTo = await uploadPendingAudioSentTo(key);
   await putLocalMediaBlob({
     clientTempId: key,
     projectId,
@@ -327,6 +354,7 @@ export const saveUploadPendingBlob = async (args: {
       ...request,
       ...(keptMediafileId ? { keptMediafileId } : {}),
       ...(held.length > 0 ? { held } : {}),
+      ...(audioSentTo ? { audioSentTo } : {}),
     },
   });
   notifyUploadPendingChanged();
@@ -351,19 +379,51 @@ export const recordUploadPendingFailure = async (
 };
 
 /**
- * The PUT finished, so the kept cloud row now has audio and a discard must
- * not delete it (TT-7907).
+ * The PUT finished: note the row the audio reached, so a later attempt that
+ * gets the same row back skips the PUT (TT-7904). That row now has audio, so
+ * a discard must not delete it as a kept row (TT-7907).
  */
-export const clearUploadPendingKeptRow = async (key: string): Promise<void> => {
+export const markUploadPendingAudioSent = async (
+  key: string,
+  mediafileId: string | undefined
+): Promise<void> => {
   await updateLocalMediaBlobUploadRequest(key, (request) => {
     if (typeof request !== 'object' || request === null) return request;
     const { keptMediafileId: _cleared, ...rest } = request as Record<
       string,
       unknown
     >;
-    return rest;
+    return mediafileId ? { ...rest, audioSentTo: mediafileId } : rest;
   });
 };
+
+/** The server mediafile this still-pending take's audio already reached. */
+export const uploadPendingAudioSentTo = async (
+  key: string
+): Promise<string | undefined> => {
+  const row = await getLocalMediaBlob(key);
+  if (row?.status !== 'uploadPending') return undefined;
+  return toEntry(row)?.request.audioSentTo;
+};
+
+/**
+ * The server refused this take for good: park it so drains skip it until
+ * the user retries (TT-7904). `statusNum` is shown to the user.
+ */
+export const parkUploadPending = async (
+  key: string,
+  statusNum: number
+): Promise<void> => {
+  await updateLocalMediaBlobUploadRequest(key, (request) =>
+    typeof request === 'object' && request !== null
+      ? { ...request, parkedStatus: statusNum }
+      : request
+  );
+  notifyUploadPendingChanged();
+};
+
+export const isUploadPendingParked = (entry: UploadPendingEntry): boolean =>
+  entry.request.parkedStatus !== undefined;
 
 /**
  * Cloud confirmed the upload: mark the blob Cloud-backed under its mediafile
@@ -433,39 +493,3 @@ export const settleUploadPendingFromItf = async (
     });
   }
 };
-
-/**
- * Keys whose upload is running in this tab. The online-retry drain skips
- * them so a recording is never sent twice at once.
- */
-const inFlight = new Set<string>();
-
-/** Returns false when the key is already being uploaded. */
-export const claimUploadPending = (key: string): boolean => {
-  if (inFlight.has(key)) return false;
-  inFlight.add(key);
-  return true;
-};
-
-const idleWaiters = new Set<() => void>();
-
-export const releaseUploadPending = (key: string): void => {
-  inFlight.delete(key);
-  if (inFlight.size > 0) return;
-  idleWaiters.forEach((resolve) => resolve());
-  idleWaiters.clear();
-};
-
-/**
- * TT-7913: resolves once no upload is in flight in this tab. A web catch-up
- * waits for it before building its ITF, so a take the drain was sending
- * finishes as a per-item upload (and is then on the server, not local-only)
- * instead of also going in the ITF.
- */
-export const whenUploadPendingIdle = (): Promise<void> =>
-  inFlight.size === 0
-    ? Promise.resolve()
-    : new Promise((resolve) => idleWaiters.add(resolve));
-
-export const isUploadPendingInFlight = (key: string): boolean =>
-  inFlight.has(key);

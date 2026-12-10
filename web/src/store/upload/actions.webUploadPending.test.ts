@@ -36,8 +36,10 @@ const saveUploadPendingBlob = jest.fn();
 const findUploadPendingKeyForIdentity = jest.fn();
 const recordUploadPendingFailure = jest.fn();
 const settleUploadPending = jest.fn();
-const clearUploadPendingKeptRow = jest.fn();
+const markUploadPendingAudioSent = jest.fn();
+const uploadPendingAudioSentTo = jest.fn();
 const claimUploadPending = jest.fn();
+const joinUploadPending = jest.fn();
 const releaseUploadPending = jest.fn();
 jest.mock('./uploadPendingBlobs', () => ({
   saveUploadPendingBlob: (...a: unknown[]) => saveUploadPendingBlob(...a),
@@ -46,9 +48,11 @@ jest.mock('./uploadPendingBlobs', () => ({
   recordUploadPendingFailure: (...a: unknown[]) =>
     recordUploadPendingFailure(...a),
   settleUploadPending: (...a: unknown[]) => settleUploadPending(...a),
-  clearUploadPendingKeptRow: (...a: unknown[]) =>
-    clearUploadPendingKeptRow(...a),
+  markUploadPendingAudioSent: (...a: unknown[]) =>
+    markUploadPendingAudioSent(...a),
+  uploadPendingAudioSentTo: (...a: unknown[]) => uploadPendingAudioSentTo(...a),
   claimUploadPending: (...a: unknown[]) => claimUploadPending(...a),
+  joinUploadPending: (...a: unknown[]) => joinUploadPending(...a),
   releaseUploadPending: (...a: unknown[]) => releaseUploadPending(...a),
   newUploadPendingKey: () => 'new-key',
 }));
@@ -154,6 +158,7 @@ beforeEach(() => {
   events.length = 0;
   putStatus = 200;
   findUploadPendingKeyForIdentity.mockResolvedValue(undefined);
+  uploadPendingAudioSentTo.mockResolvedValue(undefined);
   claimUploadPending.mockReturnValue(true);
   saveUploadPendingBlob.mockImplementation(async () => {
     events.push('save');
@@ -227,7 +232,14 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
     const cb = run({ onTerminalFailure });
     await settle();
 
-    expect(cb).toHaveBeenCalledWith(0, false, undefined, expect.any(String));
+    // TT-7904: the status goes to cb as a field, for the drain to classify.
+    expect(cb).toHaveBeenCalledWith(
+      0,
+      false,
+      undefined,
+      expect.any(String),
+      500
+    );
     expect(recordUploadPendingFailure).toHaveBeenCalledWith('new-key', '42');
     expect(settleUploadPending).not.toHaveBeenCalled();
     expect(appendPendingMediaUpload).not.toHaveBeenCalled();
@@ -268,7 +280,8 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
           audioUrl: 'local-media:new-key',
           originalFile: 'test.mp3',
         }),
-        expect.any(String)
+        expect.any(String),
+        undefined
       );
     });
 
@@ -282,7 +295,26 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
       const cb = run();
       await settle();
 
-      expect(cb).toHaveBeenCalledWith(0, false, undefined, expect.any(String));
+      expect(cb).toHaveBeenCalledWith(
+        0,
+        false,
+        undefined,
+        expect.any(String),
+        400
+      );
+    });
+
+    it('reports a file it cannot send as the server would (TT-7904)', async () => {
+      const cb = run({ record: { ...record, originalFile: 'notes.exe' } });
+      await settle();
+
+      expect(cb).toHaveBeenCalledWith(
+        0,
+        false,
+        undefined,
+        expect.stringContaining('unsupported'),
+        415
+      );
     });
   });
 
@@ -352,11 +384,40 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
       expect(settleUploadPending).not.toHaveBeenCalled();
     });
 
-    it('clears the kept cloud row once the PUT finishes', async () => {
+    it('notes the row the audio reached once the PUT finishes', async () => {
+      // This also clears the kept cloud row: it now has audio.
       run({ pendingUploadIdToClearOnSuccess: 'queued-key' });
       await settle();
 
-      expect(clearUploadPendingKeptRow).toHaveBeenCalledWith('queued-key');
+      expect(markUploadPendingAudioSent).toHaveBeenCalledWith(
+        'queued-key',
+        '42'
+      );
+    });
+
+    it('skips the PUT when an earlier attempt already sent the audio to that row', async () => {
+      // TT-7904: the earlier attempt's follow-up failed after its PUT.
+      uploadPendingAudioSentTo.mockResolvedValue('42');
+      const cb = run({ pendingUploadIdToClearOnSuccess: 'queued-key' });
+      await settle();
+
+      expect(XMLHttpRequest.prototype.send).not.toHaveBeenCalled();
+      expect(cb).toHaveBeenCalledWith(
+        0,
+        true,
+        expect.objectContaining({ stringId: '42' })
+      );
+      expect(settleUploadPending).toHaveBeenCalledWith(
+        expect.objectContaining({ key: 'queued-key', mediafileId: '42' })
+      );
+    });
+
+    it('still PUTs when the audio went to a different row', async () => {
+      uploadPendingAudioSentTo.mockResolvedValue('41');
+      run({ pendingUploadIdToClearOnSuccess: 'queued-key' });
+      await settle();
+
+      expect(XMLHttpRequest.prototype.send).toHaveBeenCalled();
     });
 
     it('still deletes the cloud row when the device save failed', async () => {
@@ -400,14 +461,24 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
     });
   });
 
-  it('saves a separate copy when that blob is already uploading in this tab', async () => {
+  it('shares the key of a take already uploading in this tab, making no copy', async () => {
+    // TT-7904: a copy under a new key is a new offline id, so the server
+    // would make a second mediafile for the same take.
     claimUploadPending.mockImplementation((key: string) => key !== 'busy-key');
     run({ pendingUploadIdToClearOnSuccess: 'busy-key' });
     await settle();
 
-    expect(saveUploadPendingBlob).toHaveBeenCalledWith(
-      expect.objectContaining({ key: 'new-key' })
+    // The running upload's blob is left alone: it may be settling.
+    expect(saveUploadPendingBlob).not.toHaveBeenCalled();
+    const offlineIds = mockedAxios.post.mock.calls.map(
+      (c) =>
+        (c[1] as { data: { attributes: Record<string, unknown> } }).data
+          .attributes['offline-id']
     );
+    expect(offlineIds).toEqual(['busy-key']);
+    // Joined, then released: the running upload keeps its own claim.
+    expect(joinUploadPending).toHaveBeenCalledWith('busy-key');
+    expect(releaseUploadPending).toHaveBeenCalledWith('busy-key');
   });
 
   it('still uploads, and reports the problem, when the device save fails', async () => {
@@ -452,6 +523,12 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
     await settle();
 
     expect(settleUploadPending).not.toHaveBeenCalled();
+    // TT-7904: reported, not swallowed.
+    expect(logError).toHaveBeenCalledWith(
+      'error',
+      expect.anything(),
+      'restore failed'
+    );
   });
 
   it('does not save links on the device', async () => {
