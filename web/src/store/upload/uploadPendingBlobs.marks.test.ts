@@ -91,17 +91,34 @@ describe('audio sent (TT-7904)', () => {
     expect(await uploadPendingAudioSentTo('k1')).toBe('42');
   });
 
-  it('a later attempt saving the blob again keeps the note', async () => {
+  it('a Retry saving the blob again keeps the note', async () => {
     // Each attempt re-saves the blob before its POST; that POST gets the same
     // row back (same offline id), so its PUT must be skipped.
     await save('k1');
     await markUploadPendingAudioSent('k1', '42');
 
-    await save('k1');
+    await saveUploadPendingBlob({
+      key: 'k1',
+      projectId: 'proj1',
+      file: file(),
+      request: request(),
+      isRetry: true,
+    });
 
     expect(await uploadPendingAudioSentTo('k1')).toBe('42');
     const [entry] = await listUploadPendingEntries('proj1');
     expect(entry.request.audioSentTo).toBe('42');
+  });
+
+  it('a Save under the same key drops the note, so its own audio is sent', async () => {
+    // TT-7904: a Save may carry a new recording with the same name; the row
+    // only has the earlier attempt's audio.
+    await save('k1');
+    await markUploadPendingAudioSent('k1', '42');
+
+    await save('k1');
+
+    expect(await uploadPendingAudioSentTo('k1')).toBeUndefined();
   });
 
   it('noting the audio clears the kept cloud row, so discard deletes nothing', async () => {

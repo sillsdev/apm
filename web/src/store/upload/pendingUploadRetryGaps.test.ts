@@ -505,6 +505,22 @@ describe('pending upload retry gaps (TT-7363 reopen)', () => {
       expect(related(targets[0], 'organization')).toBe('org-1');
       expect(related(targets[0], 'mediafile')).toBe('keyterm-media-1');
     });
+
+    it('adds no second orgkeytermtarget when one links the media (TT-7904)', async () => {
+      const restore: PendingUploadRestore = {
+        kind: 'orgkeytermtarget',
+        term: 'grace',
+        termIndex: 0,
+        target: 'favor',
+        organizationId: 'org-1',
+      };
+      const args = { mediaId: 'keyterm-media-1', restore, memory, user };
+
+      await restoreAfterPendingUpload(args);
+      await restoreAfterPendingUpload(args);
+
+      expect(findRecords(memory, 'orgkeytermtarget')).toHaveLength(1);
+    });
   });
 
   /**
@@ -538,6 +554,47 @@ describe('pending upload retry gaps (TT-7363 reopen)', () => {
       );
       expect(related(sectionResources[0], 'passage')).toBeFalsy();
       expect(sectionResources[0].attributes?.sequenceNum).toBe(0);
+    });
+
+    /**
+     * TT-7904: a prompt recorded offline on web already has its section
+     * resource: afterUploadCb made it against the take, held as a change the
+     * drain replays (pointed at the server row) before this restore runs.
+     */
+    it('adds no second sectionresource when the replayed one links the media', async () => {
+      const restore: PendingUploadRestore = {
+        kind: 'sectionresource',
+        sectionId: 'sec-1',
+        description: null,
+        sequenceNum: 0,
+        orgWorkflowStepId: 'prompt-step',
+      };
+      await memory.update((t) => [
+        t.addRecord({
+          type: 'sectionresource',
+          id: 'replayed-sr',
+          attributes: { sequenceNum: 0 },
+          relationships: {
+            section: { data: { type: 'section', id: 'sec-1' } },
+            mediafile: { data: { type: 'mediafile', id: 'prompt-media-1' } },
+            orgWorkflowStep: {
+              data: { type: 'orgworkflowstep', id: 'prompt-step' },
+            },
+          },
+        }),
+      ]);
+
+      await restoreAfterPendingUpload({
+        mediaId: 'prompt-media-1',
+        restore,
+        memory,
+        user,
+      });
+
+      const linked = findRecords(memory, 'sectionresource').filter(
+        (r) => related(r, 'mediafile') === 'prompt-media-1'
+      );
+      expect(linked.map((r) => r.id)).toEqual(['replayed-sr']);
     });
   });
 });

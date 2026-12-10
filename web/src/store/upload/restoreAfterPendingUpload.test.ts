@@ -169,6 +169,37 @@ describe('restoreAfterPendingUpload (TT-7363)', () => {
     expect(related(comments[0], 'mediafile')).toBe('media-1');
   });
 
+  it.each([
+    [
+      'intellectualproperty',
+      {
+        kind: 'intellectualproperty',
+        rightsHolder: 'Speaker',
+        organizationId: 'org-1',
+      },
+    ],
+    [
+      'comment',
+      { kind: 'comment', discussionId: 'disc-1', text: 'audio comment' },
+    ],
+  ] as const)(
+    'adds no second %s when one already links the media (TT-7904)',
+    async (type, restore) => {
+      // The first is what the replayed held create made; the drain then
+      // runs the restore as a fallback.
+      const args = {
+        mediaId: 'media-1',
+        restore: restore as PendingUploadRestore,
+        memory,
+        user,
+      };
+      await restoreAfterPendingUpload(args);
+      await restoreAfterPendingUpload(args);
+
+      expect(findRecords(memory, type)).toHaveLength(1);
+    }
+  );
+
   it('updates an existing comment and links mediafile', async () => {
     await memory.update((t) =>
       t.addRecord({

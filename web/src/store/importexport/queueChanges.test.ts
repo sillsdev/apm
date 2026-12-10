@@ -545,6 +545,107 @@ describe('collectQueueChanges: tasks after one carried in part (TT-7904)', () =>
   });
 });
 
+describe('collectQueueChanges: records a task left in the queue names (TT-7904)', () => {
+  const addSection = (i: string) =>
+    task({
+      op: 'addRecord',
+      record: {
+        type: 'section',
+        id: i,
+        attributes: { name: i },
+        relationships: { plan: one('plan', 'pl1') },
+      },
+    });
+  // A sheet edit of a server section: UpdateRecord sends the cached
+  // passage set, so the ITF carries it only in part.
+  const editSection = (...members: string[]) =>
+    task({
+      op: 'updateRecord',
+      record: {
+        type: 'section',
+        id: 's1',
+        attributes: { name: 'Renamed' },
+        relationships: {
+          passages: { data: members.map((m) => id('passage', m)) },
+        },
+      },
+    });
+  const move = (passage: string, section: string) =>
+    task({
+      op: 'replaceRelatedRecord',
+      record: id('passage', passage),
+      relationship: 'section',
+      relatedRecord: id('section', section),
+    });
+
+  it('holds back the create of a new section a held-back move links to', () => {
+    const { changes, taskIds, heldNew } = collect(
+      addSection('new-s'),
+      editSection('ps1'),
+      move('ps1', 'new-s')
+    );
+    // All three replay per item, in order: the section gets its server id
+    // from its own create before the move names it.
+    expect(taskIds).toEqual([]);
+    expect(change(changes, 'section', 'new-s')).toBeUndefined();
+    expect(heldNew).toEqual([id('section', 'new-s')]);
+  });
+
+  it('holds back what links to that section in turn', () => {
+    const { changes, taskIds, heldNew } = collect(
+      addSection('new-s'),
+      task({
+        op: 'addRecord',
+        record: {
+          type: 'passage',
+          id: 'new-ps',
+          attributes: { reference: '2:1' },
+          relationships: { section: one('section', 'new-s') },
+        },
+      }),
+      editSection('ps1'),
+      move('ps1', 'new-s'),
+      task({
+        op: 'replaceAttribute',
+        record: id('plan', 'pl1'),
+        attribute: 'name',
+        value: 'Plan B',
+      })
+    );
+    expect(taskIds).toEqual(['t5']);
+    expect(change(changes, 'section', 'new-s')).toBeUndefined();
+    expect(change(changes, 'passage', 'new-ps')).toBeUndefined();
+    expect(heldNew).toEqual([id('section', 'new-s'), id('passage', 'new-ps')]);
+  });
+
+  it('holds back the create of a new member a partly carried task lists', () => {
+    const { changes, taskIds, heldNew } = collect(
+      task({
+        op: 'addRecord',
+        record: {
+          type: 'passage',
+          id: 'new-ps',
+          attributes: { reference: '1:3' },
+          relationships: { section: one('section', 's1') },
+        },
+      }),
+      editSection('ps1', 'new-ps')
+    );
+    expect(taskIds).toEqual([]);
+    expect(change(changes, 'passage', 'new-ps')).toBeUndefined();
+    expect(heldNew).toEqual([id('passage', 'new-ps')]);
+  });
+
+  it('still carries a new section nothing left in the queue names', () => {
+    const { changes, taskIds } = collect(
+      addSection('new-s'),
+      editSection('ps1')
+    );
+    expect(taskIds).toEqual(['t1']);
+    expect(change(changes, 'section', 'new-s')?.isNew).toBe(true);
+  });
+});
+
 describe('heldBackKeys', () => {
   const links: Record<string, RecordIdentity[]> = {
     'mediafile:take': [id('passage', 'held-ps')],

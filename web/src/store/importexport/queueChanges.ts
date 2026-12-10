@@ -32,6 +32,9 @@ export interface QueueChanges {
    * in part), and every later task that touches a record such a task wrote, or
    * links to a record it added, removed or replaced the members of (held back
    * whole, so a later edit never reaches the server before an earlier one).
+   * Also held back: the create of any record such a task names, so the
+   * replay never names a record the ITF made and the client has no server
+   * id for yet, and what depends on that create.
    */
   taskIds: string[];
   /**
@@ -181,6 +184,36 @@ export function collectQueueChanges(
   tasks: readonly Task[] | readonly unknown[],
   lookup: QueueLookup
 ): QueueChanges {
+  // TT-7904: a task left in the queue replays per item after the ITF, and
+  // per item a record is named by its server id. A record the ITF creates
+  // gets that id only when a later pull brings its row, which can be after
+  // the replay (startup, desktop reconnect). So the create of any record a
+  // left-behind task names stays in the queue too, ahead of it in queue
+  // order, and what depends on that create is held back in turn. Holding
+  // more can name more, so run again until nothing is added.
+  const forceHold = new Set<string>();
+  for (;;) {
+    const { result, named } = collectPass(tasks, lookup, forceHold);
+    const grown = [...named].filter(
+      (k) =>
+        !forceHold.has(k) &&
+        result.changes.some((c) => c.isNew && keyOf(c.record) === k)
+    );
+    if (grown.length === 0) return result;
+    grown.forEach((k) => forceHold.add(k));
+  }
+}
+
+/**
+ * One pass of collectQueueChanges. A task that adds a record in `forceHold`
+ * is held back whole. `named` lists the records the tasks left in the queue
+ * name, written or linked.
+ */
+function collectPass(
+  tasks: readonly Task[] | readonly unknown[],
+  lookup: QueueLookup,
+  forceHold: ReadonlySet<string>
+): { result: QueueChanges; named: Set<string> } {
   const byKey = new Map<string, QueueChange>();
   /** Added and removed in the queue: the server never sees them. */
   const dropped = new Set<string>();
@@ -355,15 +388,22 @@ export function collectQueueChanges(
   };
 
   const taskIds: string[] = [];
+  const named = new Set<string>();
+  const leftInQueue = (f: Footprint) => {
+    hold(f);
+    f.writes.forEach((k) => named.add(k));
+    f.links.forEach((k) => named.add(k));
+  };
   for (const task of tasks) {
     const read = readTask(task);
     if (!read || read.ops.length === 0) continue;
     const f = footprintOf(read.ops.filter(isQueuedOp));
     const heldBack =
+      f.added.some((r) => forceHold.has(keyOf(r))) ||
       f.writes.some((k) => heldWrites.has(k)) ||
       f.links.some((k) => heldPins.has(k));
     if (heldBack) {
-      hold(f);
+      leftInQueue(f);
       heldNew.push(...f.added);
       continue;
     }
@@ -372,9 +412,9 @@ export function collectQueueChanges(
       complete = isQueuedOp(op) && apply(op) && complete;
     }
     if (complete) taskIds.push(read.id);
-    else hold(f);
+    else leftInQueue(f);
   }
-  return { changes: [...byKey.values()], taskIds, heldNew };
+  return { result: { changes: [...byKey.values()], taskIds, heldNew }, named };
 }
 
 /**

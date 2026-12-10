@@ -16,7 +16,7 @@ jest.mock('./logErrorService', () => ({
 jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
 
 import type JSONAPISource from '@orbit/jsonapi';
-import type { Task } from '@orbit/core';
+import { TaskQueue, type Task } from '@orbit/core';
 import {
   cancelItfReconnect,
   dismissItfReconnect,
@@ -194,22 +194,49 @@ describe('web catch-up on reconnect (TT-7913)', () => {
     expect(ids()).toEqual(['t-2', 't-3']);
   });
 
-  it('settles the import while the queue is held and the run still counts as running', async () => {
+  it('settles the import after the release, while the run still counts as running', async () => {
     const calls: string[] = [];
-    let heldDuringSettle = false;
-    let statusDuringSettle: ItfReconnectStatus | undefined;
+    let heldDuringSettle = true;
+    let busyDuringSettle = false;
     makeRunner(calls, {
       settleImport: jest.fn(async () => {
         heldDuringSettle = isRemoteQueueHeld();
-        statusDuringSettle = getItfReconnectStatus();
+        busyDuringSettle = isItfReconnectBusy();
       }),
     });
     startItfOnReconnect({ offline: false });
     await whenItfReconnectSettled();
-    expect(heldDuringSettle).toBe(true);
-    // The Upload Pending drain waits while the run is exporting/uploading/applying.
-    expect(statusDuringSettle).not.toBe('sent');
+    // The pull goes through the request queue, so it can't run held.
+    expect(heldDuringSettle).toBe(false);
+    // The Upload Pending drain still waits, so no ITF take goes twice.
+    expect(busyDuringSettle).toBe(true);
     expect(isRemoteQueueHeld()).toBe(false);
+  });
+
+  it('finishes a settle whose pull queries through the request queue (TT-7904)', async () => {
+    // A real TaskQueue: Orbit queries are tasks in the same queue as updates.
+    const realQueue = new TaskQueue(
+      { perform: async () => undefined },
+      { autoProcess: false }
+    );
+    // Left behind by the ITF (carried in part): it replays per item.
+    void realQueue.push(update('t-left')).catch(() => undefined);
+    const realRemote = { requestQueue: realQueue } as unknown as JSONAPISource;
+    makeRunner([], {
+      getRemote: jest.fn(() => realRemote),
+      exportItf: jest.fn(async () => ({ ...itfFile(), taskIds: [] })),
+      settleImport: jest.fn(async () => {
+        await realQueue.push({ type: 'query', data: {} });
+      }),
+    });
+    startItfOnReconnect({ offline: false });
+    const outcome = await Promise.race([
+      whenItfReconnectSettled().then(() => 'settled'),
+      new Promise((r) => setTimeout(() => r('stuck'), 1000)),
+    ]);
+    expect(outcome).toBe('settled');
+    expect(getItfReconnectStatus()).toBe('sent');
+    expect(realQueue.empty).toBe(true);
   });
 
   it('cancel replays the queue and marks nothing Cloud-backed', async () => {

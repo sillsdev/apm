@@ -60,7 +60,8 @@ export const protectOnDevice = async ({
   let key: string | undefined;
   try {
     const existing =
-      retryKey ?? (await findUploadPendingKeyForIdentity(projectId, identity));
+      retryKey ??
+      (await findUploadPendingKeyForIdentity(projectId, identity, file.size));
     if (existing && !claimUploadPending(existing)) {
       // TT-7904: that take is already uploading in this tab. A copy under a
       // new key would be a new offline id, so the server would make a second
@@ -72,7 +73,13 @@ export const protectOnDevice = async ({
     }
     key = existing ?? newUploadPendingKey();
     if (key !== existing) claimUploadPending(key);
-    await saveUploadPendingBlob({ key, projectId, file, request });
+    await saveUploadPendingBlob({
+      key,
+      projectId,
+      file,
+      request,
+      isRetry: retryKey !== undefined,
+    });
     if (!navigator.onLine) {
       // Offline: the browser wakes an open tab to drain once connectivity
       // returns. Online, registering would fire at once and start a

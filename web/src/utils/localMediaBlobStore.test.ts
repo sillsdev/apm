@@ -16,6 +16,7 @@ import {
   LOCAL_MEDIA_DB_NAME,
   closeLocalMediaDb,
   deleteLocalMediaBlob,
+  deleteLocalMediaBlobIf,
   getLocalMediaBlob,
   incrementLocalMediaBlobRetry,
   isLocalMediaBlobRecord,
@@ -207,6 +208,33 @@ describe('localMediaBlobStore', () => {
     expect(await deleteLocalMediaBlob('tmp-1')).toBe(true);
     expect(await getLocalMediaBlob('mf-1')).toBeUndefined();
     expect(await deleteLocalMediaBlob('mf-1')).toBe(false);
+  });
+
+  it('deletes conditionally, testing the blob as it is at the delete (TT-7904)', async () => {
+    await putLocalMediaBlob({
+      clientTempId: 'tmp-1',
+      projectId: 'p1',
+      status: 'uploadPending',
+      blob: audio(),
+    });
+    const stillPending = (r: { status: string }) =>
+      r.status === 'uploadPending';
+    // Another tab finished the upload after this caller listed the blob.
+    await markLocalMediaBlobCloudBacked('tmp-1', 'mf-1');
+
+    expect(await deleteLocalMediaBlobIf('tmp-1', stillPending)).toBeUndefined();
+    expect(await getLocalMediaBlob('mf-1')).toBeDefined();
+
+    await putLocalMediaBlob({
+      clientTempId: 'tmp-2',
+      projectId: 'p1',
+      status: 'uploadPending',
+      blob: audio(),
+    });
+    expect(await deleteLocalMediaBlobIf('tmp-2', stillPending)).toMatchObject({
+      key: 'tmp-2',
+    });
+    expect(await getLocalMediaBlob('tmp-2')).toBeUndefined();
   });
 
   it('survives reopening the database', async () => {

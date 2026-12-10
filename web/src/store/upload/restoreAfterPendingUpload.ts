@@ -38,6 +38,12 @@ export interface RestoreAfterPendingUploadArgs {
 /**
  * Recreate Orbit secondary links that UI `afterUploadCb` normally creates
  * after a successful media upload. Used by pending-upload Retry (TT-7363).
+ *
+ * A fallback: each restore makes sure its link exists and creates it only
+ * when it is missing. TT-7904: on web, `afterUploadCb` also runs for a take
+ * saved on the device, and the record it creates waits on the take as a held
+ * change, which the drain replays before this runs; a second create would
+ * link the take twice.
  */
 export async function restoreAfterPendingUpload({
   mediaId,
@@ -104,6 +110,21 @@ export async function restoreAfterPendingUpload({
   }
 }
 
+/**
+ * True when a `type` record already has every link in `links` (relationship
+ * name to record id; an undefined id matches anything).
+ */
+const hasRecordLinking = (
+  memory: Memory,
+  type: string,
+  links: Record<string, string | undefined>
+): boolean =>
+  findRecords(memory, type).some((rec) =>
+    Object.entries(links).every(
+      ([rel, id]) => id === undefined || related(rec, rel as never) === id
+    )
+  );
+
 async function restoreIntellectualProperty({
   mediaId,
   restore,
@@ -115,6 +136,12 @@ async function restoreIntellectualProperty({
   memory: Memory;
   user: string;
 }): Promise<void> {
+  if (
+    hasRecordLinking(memory, 'intellectualproperty', {
+      releaseMediafile: mediaId,
+    })
+  )
+    return;
   if (restore.transcription) {
     const mediaRec = findRecord(memory, 'mediafile', mediaId) as
       MediaFileD | undefined;
@@ -183,6 +210,15 @@ async function restoreComment({
   const t = new RecordTransformBuilder();
   const ops: RecordOperation[] = [];
   let commentRec: CommentD;
+
+  if (
+    !restore.commentId &&
+    hasRecordLinking(memory, 'comment', {
+      mediafile: mediafile.id,
+      discussion: restore.discussionId,
+    })
+  )
+    return;
 
   const visible = restore.visible ?? '{}';
 
@@ -271,6 +307,15 @@ async function restoreSectionResource({
   memory: Memory;
   user: string;
 }): Promise<void> {
+  if (
+    hasRecordLinking(memory, 'sectionresource', {
+      mediafile: mediaId,
+      section: restore.sectionId,
+      orgWorkflowStep: restore.orgWorkflowStepId,
+      passage: restore.passageId,
+    })
+  )
+    return;
   const mediaRecId = recordRef('mediafile', mediaId);
   const mediaRec = findRecord(memory, 'mediafile', mediaId) as
     MediaFileD | undefined;
@@ -441,6 +486,8 @@ async function restoreOrgKeytermTarget({
   const mediafile = findRecord(memory, 'mediafile', mediaId) as
     MediaFileD | undefined;
   if (!mediafile?.id) return;
+  if (hasRecordLinking(memory, 'orgkeytermtarget', { mediafile: mediafile.id }))
+    return;
 
   const t = new RecordTransformBuilder();
   const termTargetRec = {

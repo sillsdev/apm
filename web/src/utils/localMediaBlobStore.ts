@@ -411,3 +411,22 @@ export const deleteLocalMediaBlob = async (id: string): Promise<boolean> =>
     await requestResult(store.delete(existing.key));
     return true;
   });
+
+/**
+ * Removes a blob only if `test` passes on it as it is now, and returns the
+ * record removed. The read, the test and the delete share one transaction,
+ * so another tab's write to the same blob (an upload settling it, say) comes
+ * wholly before or wholly after it: a caller that listed the blob earlier
+ * never deletes it in a state it did not check. Same rules as
+ * deleteLocalMediaBlob otherwise.
+ */
+export const deleteLocalMediaBlobIf = async (
+  id: string,
+  test: (record: LocalMediaBlobRecord) => boolean
+): Promise<LocalMediaBlobRecord | undefined> =>
+  inTransaction('readwrite', 'strict', async (store) => {
+    const existing = await findInStore(store, id);
+    if (!existing || !test(existing)) return undefined;
+    await requestResult(store.delete(existing.key));
+    return existing;
+  });

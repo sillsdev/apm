@@ -60,8 +60,9 @@ export interface ItfReconnectRunner {
    */
   checkDue?: (remote: JSONAPISource | undefined) => Promise<boolean>;
   /**
-   * After a confirmed import, while the queue is still held and the run still
-   * counts as running (so the Upload Pending drain keeps waiting).
+   * After a confirmed import, once the queue is released (its pull queries
+   * through the request queue) but while the run still counts as running
+   * (so the Upload Pending drain keeps waiting).
    */
   settleImport?: (
     file: ItfSyncFile,
@@ -233,10 +234,15 @@ const runOnce = async (current: ItfReconnectRunner) => {
     await markItfImported(remote, file);
     // TT-7904: a snapshot ITF's offline-mode deletes were sent.
     forgetOfflineDeletes(file.offlineDeletes);
+    // TT-7904: released before the settle, whose pull queries through this
+    // same request queue and would wait behind the hold for ever. Safe: no
+    // task left in the queue names a record the ITF created
+    // (collectQueueChanges), and the run still counts as busy, so the
+    // Upload Pending drain waits until the ITF's takes are settled.
+    release();
     const { settleImport } = current;
     if (settleImport)
       await settleAfter(current, () => settleImport(file, report || undefined));
-    release();
     setStatus('sent');
     await settleAfter(current, async () => {
       await current.replay(remote);

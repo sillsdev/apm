@@ -325,10 +325,12 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
 
     expect(findUploadPendingKeyForIdentity).toHaveBeenCalledWith(
       'project-1',
-      expect.objectContaining({ passageId: 'passage-1' })
+      expect.objectContaining({ passageId: 'passage-1' }),
+      expect.any(Number)
     );
+    // A Save may carry new audio: no earlier PUT may be taken as its own.
     expect(saveUploadPendingBlob).toHaveBeenCalledWith(
-      expect.objectContaining({ key: 'earlier-key' })
+      expect.objectContaining({ key: 'earlier-key', isRetry: false })
     );
   });
 
@@ -338,6 +340,9 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
 
     expect(findUploadPendingKeyForIdentity).not.toHaveBeenCalled();
     expect(findPendingUploadIdForIdentity).not.toHaveBeenCalled();
+    expect(saveUploadPendingBlob).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'queued-key', isRetry: true })
+    );
     expect(settleUploadPending).toHaveBeenCalledWith(
       expect.objectContaining({ key: 'queued-key' })
     );

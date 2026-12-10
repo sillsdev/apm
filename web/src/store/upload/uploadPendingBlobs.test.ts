@@ -187,12 +187,28 @@ describe('uploadPendingBlobs', () => {
     await save('k1');
     await save('k2', { passageId: '' });
 
-    expect(await findUploadPendingKeyForIdentity('proj1', record())).toBe('k1');
+    // save() stores the key as the audio, so k1's blob is 2 bytes.
+    expect(await findUploadPendingKeyForIdentity('proj1', record(), 2)).toBe(
+      'k1'
+    );
     expect(
-      await findUploadPendingKeyForIdentity('proj1', record({ passageId: '' }))
+      await findUploadPendingKeyForIdentity(
+        'proj1',
+        record({ passageId: '' }),
+        2
+      )
     ).toBeUndefined();
     expect(
-      await findUploadPendingKeyForIdentity('proj2', record())
+      await findUploadPendingKeyForIdentity('proj2', record(), 2)
+    ).toBeUndefined();
+  });
+
+  it('does not reuse the blob of another recording with the same name (TT-7904)', async () => {
+    // Every recording of a passage gets the same file name; another size is
+    // another recording, so it gets its own key (and offline id).
+    await save('k1');
+    expect(
+      await findUploadPendingKeyForIdentity('proj1', record(), 99)
     ).toBeUndefined();
   });
 
@@ -587,9 +603,14 @@ describe('kept cloud row (TT-7907)', () => {
       identity: record(),
     });
 
-    await discardUploadPendingBlob('k1');
+    // TT-7904: it reached the cloud (in another tab, say) since it was
+    // listed, so it is no longer Upload Pending and is not discarded.
+    expect(await discardUploadPendingBlob('k1')).toBe(false);
 
     expect(mockQueueKeptRowDelete).not.toHaveBeenCalled();
+    expect(await getLocalMediaBlob('42')).toMatchObject({
+      status: 'cloudBacked',
+    });
   });
 
   it('ignores a stored kept id that is not a server id', async () => {
