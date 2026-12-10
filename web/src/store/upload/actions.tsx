@@ -47,7 +47,6 @@ import { stageFileForOnlineUpload, writeFileLocal } from './writeFileLocal';
 import {
   clearKeptRowOnDevice,
   protectOnDevice,
-  recordFailureOnDevice,
   savedOnDeviceRecord,
   settleOnDevice,
   webTerminalFailure,
@@ -286,7 +285,10 @@ export const nextUpload =
         await waitForImportExportIdle(getImportExportBusy);
       }
 
-      if (!isElectron && !skipUpload && isDownloadable) {
+      // A project resource is never Upload Pending (queueForRetry): its
+      // section resources are made later, in the Configure step, so a drain
+      // that uploaded it again would leave a mediafile nothing points to.
+      if (!isElectron && queueForRetry && !skipUpload && isDownloadable) {
         uploadPendingKey = await protectOnDevice({
           retryKey: pendingUploadIdToClearOnSuccess,
           projectId,
@@ -403,12 +405,10 @@ export const nextUpload =
             cloudRowDeleted,
             failedRemoteMediaId,
           });
-        } else if (!isElectron && keptRow && uploadPendingKey) {
-          // Not offered for retry, but its blob stays Upload Pending: record
-          // the kept row so discarding the take deletes it.
-          await recordFailureOnDevice(uploadPendingKey, keptRow, report);
         }
         // Web: the take is safe on this device; hand it back (localOnlyMedia).
+        // A project resource has no Upload Pending key, so its wizard sees
+        // the failure instead.
         const savedOnDevice =
           !isElectron &&
           uploadPendingKey &&
