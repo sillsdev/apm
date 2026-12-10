@@ -61,6 +61,7 @@ import {
   RecordTransformBuilder,
 } from '@orbit/records';
 import { requestedSchema } from '../../schema';
+import { isRetryableHttpStatus } from '../../utils/httpError';
 import { MainAPI } from '@model/main-api';
 import { findRecords } from '../../crud/tryFindRecord';
 
@@ -200,7 +201,7 @@ export const exportProject =
       let start = 0;
       let laststart = 0;
       let laststartCount = 0;
-      let gatewayTimeoutRetries = 0;
+      const retry = transientRetries('export', errorReporter);
       do {
         if (isCancelled && isCancelled()) {
           dispatch({
@@ -243,7 +244,7 @@ export const exportProject =
             bodyFormData,
             token
           )) as { data: FileResponse };
-          gatewayTimeoutRetries = 0;
+          retry.reset();
           const fr = result.data as FileResponse;
           start = Number(fr.id);
           switch (start) {
@@ -285,17 +286,9 @@ export const exportProject =
           const status = axiosErrorStatus(err);
           if (
             isGatewayTimeout(status) &&
-            gatewayTimeoutRetries < GATEWAY_TIMEOUT_MAX_RETRIES
-          ) {
-            gatewayTimeoutRetries++;
-            logError(
-              Severity.retry,
-              errorReporter,
-              `export gateway timeout (504), retry ${gatewayTimeoutRetries}/${GATEWAY_TIMEOUT_MAX_RETRIES}`
-            );
-            await sleep(gatewayTimeoutDelayMs(gatewayTimeoutRetries - 1));
+            (await retry.wait(status, (err as Error).message))
+          )
             continue;
-          }
           logError(
             Severity.error,
             errorReporter,
@@ -519,30 +512,54 @@ const singlePutUpload = (
 };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// consecutive retries before giving up: with the delay capped at 30s plus up to 29s per timed out call,
-// 10 rides out about 7 minutes of a slow or overloaded database (5 was only about 3)
-const GATEWAY_TIMEOUT_MAX_RETRIES = 10;
+// shared by the export, import and copy-project loops
+const MAX_TRANSIENT_RETRIES = 5;
 
 const axiosErrorStatus = (err: unknown): number | undefined =>
   Axios.isAxiosError(err) ? err.response?.status : undefined;
 
+// export and copy-project retry only 504: the server sends 503 (work rolled back, safe to retry)
+// only from the import copyfromfile endpoint - export and copydata never do
 const isGatewayTimeout = (status: number | undefined | null) =>
   status === HttpStatusCode.GatewayTimeout;
 
 // import: the server returns 503 for a dropped/timed out database connection (the work in that
 // call was rolled back), and the gateway returns 502/504 - all safe to retry from the same start.
-// Anything else is a real error: report it and clean up the import's id map.
+// The shared list's 408 is left out: it is meant for GETs, and this PUT is only known to be safe
+// to repeat for the statuses above. Anything else is a real error: report it and clean up the
+// import's id map.
 const isRetryableImportStatus = (status: number | undefined | null) =>
-  status === HttpStatusCode.GatewayTimeout ||
-  status === HttpStatusCode.ServiceUnavailable ||
-  status === HttpStatusCode.BadGateway;
+  status !== HttpStatusCode.RequestTimeout &&
+  isRetryableHttpStatus(status ?? -1);
 
-const gatewayTimeoutDelayMs = (attemptIndexZeroBased: number): number => {
+const transientRetryDelayMs = (attemptIndexZeroBased: number): number => {
   const base = 1000;
   const cap = 30000;
   const exp = Math.min(cap, base * 2 ** attemptIndexZeroBased);
   const jitter = Math.floor(Math.random() * 500);
   return exp + jitter;
+};
+
+// counts consecutive transient failures for one loop; wait() backs off and returns true while a
+// retry is left, false once they are used up
+const transientRetries = (label: string, errorReporter: any) => {
+  let retries = 0;
+  return {
+    reset: () => {
+      retries = 0;
+    },
+    wait: async (status: number | undefined, message?: string) => {
+      if (retries >= MAX_TRANSIENT_RETRIES) return false;
+      retries++;
+      logError(
+        Severity.retry,
+        errorReporter,
+        `${label} retry (${status}: ${message}) ${retries}/${MAX_TRANSIENT_RETRIES}`
+      );
+      await sleep(transientRetryDelayMs(retries - 1));
+      return true;
+    },
+  };
 };
 
 const isRetryableStatus = (status: number) =>
@@ -775,7 +792,7 @@ const processImportFile = async ({
   let start = getInitialStart();
   let msg = '';
   let mapKey = '';
-  let gatewayTimeoutRetries = 0;
+  const retry = transientRetries('import', errorReporter);
   while (true) {
     try {
       const processUrl = getProcessUrl(uploadedFilename, mapKey);
@@ -785,7 +802,7 @@ const processImportFile = async ({
         },
       });
       if (putresponse.data.status === 200) {
-        gatewayTimeoutRetries = 0;
+        retry.reset();
         const fullMsg =
           msg.length > 0
             ? '[' + msg + partialMessage(msg, putresponse.data.message) + ']'
@@ -808,7 +825,7 @@ const processImportFile = async ({
         await cleanupCopyProject(mapKey, token);
         return { organizationRemoteId };
       } else if (putresponse.data.status === HttpStatusCode.PartialContent) {
-        gatewayTimeoutRetries = 0;
+        retry.reset();
         start = putresponse.data.startindex;
         mapKey = putresponse.data.fileURL;
         if (itf) msg += partialMessage(msg, putresponse.data.message);
@@ -819,15 +836,8 @@ const processImportFile = async ({
           });
       } else if (
         isRetryableImportStatus(putresponse.data.status) &&
-        gatewayTimeoutRetries < GATEWAY_TIMEOUT_MAX_RETRIES
+        (await retry.wait(putresponse.data.status, putresponse.data.message))
       ) {
-        gatewayTimeoutRetries++;
-        logError(
-          Severity.retry,
-          errorReporter,
-          `import retry (${putresponse.data.status}: ${putresponse.data.message}) ${gatewayTimeoutRetries}/${GATEWAY_TIMEOUT_MAX_RETRIES}`
-        );
-        await sleep(gatewayTimeoutDelayMs(gatewayTimeoutRetries - 1));
         continue;
       } else {
         logError(
@@ -849,15 +859,8 @@ const processImportFile = async ({
       const status = axiosErrorStatus(reason);
       if (
         isRetryableImportStatus(status) &&
-        gatewayTimeoutRetries < GATEWAY_TIMEOUT_MAX_RETRIES
+        (await retry.wait(status, reason?.message))
       ) {
-        gatewayTimeoutRetries++;
-        logError(
-          Severity.retry,
-          errorReporter,
-          `import retry (${status}) ${gatewayTimeoutRetries}/${GATEWAY_TIMEOUT_MAX_RETRIES}`
-        );
-        await sleep(gatewayTimeoutDelayMs(gatewayTimeoutRetries - 1));
         continue;
       } else {
         logError(Severity.error, errorReporter, 'import error' + reason);
@@ -1035,7 +1038,7 @@ export const copyProject =
 
     let returnstatus = 0;
     let status = '';
-    let gatewayTimeoutRetries = 0;
+    const retry = transientRetries('copy', errorReporter);
     while (true) {
       try {
         const response = await Axios.put(url, null, {
@@ -1051,18 +1054,10 @@ export const copyProject =
         };
         if (
           isGatewayTimeout(body.status) &&
-          gatewayTimeoutRetries < GATEWAY_TIMEOUT_MAX_RETRIES
-        ) {
-          gatewayTimeoutRetries++;
-          logError(
-            Severity.retry,
-            errorReporter,
-            `copy gateway timeout (504), retry ${gatewayTimeoutRetries}/${GATEWAY_TIMEOUT_MAX_RETRIES}`
-          );
-          await sleep(gatewayTimeoutDelayMs(gatewayTimeoutRetries - 1));
+          (await retry.wait(body.status, body.message))
+        )
           continue;
-        }
-        gatewayTimeoutRetries = 0;
+        retry.reset();
         start = body.id ?? start;
         returnstatus = body.status ?? returnstatus;
         status = body.message ?? '';
@@ -1081,17 +1076,9 @@ export const copyProject =
         const httpStatus = axiosErrorStatus(reason);
         if (
           isGatewayTimeout(httpStatus) &&
-          gatewayTimeoutRetries < GATEWAY_TIMEOUT_MAX_RETRIES
-        ) {
-          gatewayTimeoutRetries++;
-          logError(
-            Severity.retry,
-            errorReporter,
-            `copy gateway timeout (504), retry ${gatewayTimeoutRetries}/${GATEWAY_TIMEOUT_MAX_RETRIES}`
-          );
-          await sleep(gatewayTimeoutDelayMs(gatewayTimeoutRetries - 1));
+          (await retry.wait(httpStatus, (reason as Error).message))
+        )
           continue;
-        }
         const data = Axios.isAxiosError(reason)
           ? (reason.response?.data as
               | { status?: number; message?: string; fileURL?: string }
