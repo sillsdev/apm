@@ -9,6 +9,8 @@ import { clipAudio, normalizeAudio, replaceAudioSegment } from './audioUtils';
 import { AudioAiFunc, S3_POLL_MAX_WAIT_MS, useAudioAi } from './useAudioAi';
 import { useCheckOnline } from './useCheckOnline';
 import { AeroAudioTaskStatus } from './aeroAudioTaskPoll';
+import { aeroErrorCode } from './audioAiError';
+import { aiErrorText } from './aiErrorText';
 
 interface Run {
   current: boolean;
@@ -101,9 +103,12 @@ export const useAudioConversion = () => {
 
     try {
       return await Promise.race([convert(), cancelled]);
-    } catch {
+    } catch (err) {
       // useAudioAi logs the failure. A cancelled run has already settled.
-      showMessage(failMessage, AlertSeverity.Error);
+      showMessage(
+        aiErrorText(aeroErrorCode(err), t) ?? failMessage,
+        AlertSeverity.Error
+      );
       return undefined;
     } finally {
       if (runRef.current === run) setProgress(undefined);

@@ -94,7 +94,9 @@ import {
   AudioAiError,
   AudioAiErrorCode,
   AudioAiTimeoutError,
+  aeroErrorCode,
 } from '../utils/audioAiError';
+import { aiErrorText } from '../utils/aiErrorText';
 import AeroTaskErrorMessage from '../business/asr/AeroTaskErrorMessage';
 import {
   aeroTaskErrorParts,
@@ -1951,9 +1953,10 @@ function WSAudioPlayer(props: IProps) {
       t.aiFailed
         .replace('{0}', targetVoice ? ` for ${targetVoice}` : '')
         .replace('{1}', func);
+    // A known Aero error reads as its localized reason; the English detail stays behind Details.
     const { summary: displaySummary, details } = aeroTaskErrorParts(
       error ? axiosErrorMessage(error) : '',
-      summary
+      aiErrorText(aeroErrorCode(error), t) ?? summary
     );
     const logText = details ? `${displaySummary}: ${details}` : displaySummary;
     const display = (

@@ -105,11 +105,8 @@ jest.mock('react-redux', () => ({
     aiWillContinue: '{0} will continue',
     aiWillContinueDifferentLanguage:
       'Use settings on {0} for a different language.',
-    asrQueued: 'QUEUED',
-    asrPending: 'PENDING',
-    asrStarted: 'STARTED',
-    asrSuccess: 'SUCCESS',
-    asrFailure: 'FAILURE',
+    aiTaskPending: 'Waiting to start',
+    aiTaskStarted: 'Processing',
     recognizeSpeech: 'Recognize speech',
     close: 'Close',
   }),

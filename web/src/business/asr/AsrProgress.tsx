@@ -8,26 +8,29 @@ import {
   ICardsStrings,
   ISharedStrings,
   ITranscriberStrings,
+  IWsAudioPlayerStrings,
   MediaFileD,
 } from '../../model';
 import {
   cardsSelector,
   sharedSelector,
   transcriberSelector,
+  wsAudioPlayerSelector,
 } from '../../selector';
 import { useOrbitData } from '../../hoc/useOrbitData';
 import { useGetAsrSettings } from '../../crud/useGetAsrSettings';
 import { estimateAiSeconds } from '../../control/estimateAiTime';
 import AiTimeProgress from '../../components/AiTimeProgress';
+import { aiTaskStateLabel } from '../../components/AiTaskStatus';
 import { aeroErrorMessage } from './aeroTaskError';
 import {
   aeroProgressPercent,
+  isSettledClipState,
   transcriptionText,
 } from './aeroTranscriptionPoll';
 import { IAsrState } from './asrState';
 import { useNeedsSisterLanguage } from './useNeedsSisterLanguage';
 import { asrShowsLanguagePicker } from './asrShowsLanguagePicker';
-import { asrPollStateLabel } from './asrPollStateLabel';
 import { useAsrTaskLifecycle, type AsrResult } from './useAsrTaskLifecycle';
 
 interface AsrProgressProps {
@@ -62,6 +65,10 @@ export default function AsrProgress({
   const t: ITranscriberStrings = useSelector(transcriberSelector, shallowEqual);
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const tc: ICardsStrings = useSelector(cardsSelector, shallowEqual);
+  const tw: IWsAudioPlayerStrings = useSelector(
+    wsAudioPlayerSelector,
+    shallowEqual
+  );
 
   const asrPrimaryBcp47 =
     primaryBcp47 ?? getVernacularLanguage()?.bcp47 ?? 'und';
@@ -125,7 +132,10 @@ export default function AsrProgress({
         )}
         {(pollClip || taskId) && (
           <Box id="asr-clip-0">
-            <Typography>{asrPollStateLabel(pollClip?.state, t)}</Typography>
+            {/* Once settled, the error or the transcription says it all. */}
+            {!isSettledClipState(pollClip?.state) && (
+              <Typography>{aiTaskStateLabel(pollClip?.state, tw)}</Typography>
+            )}
             {pollClip?.state === 'FAILURE' && (
               <Typography color="error">
                 {aeroErrorMessage(pollClip.error) ?? t.aiAsrFailed}

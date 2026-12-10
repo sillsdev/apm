@@ -8746,12 +8746,6 @@
             <target/>
          </segment>
       </unit>
-      <unit id="transcriber.asrFailure">
-         <segment>
-            <source>FAILURE</source>
-            <target/>
-         </segment>
-      </unit>
       <unit id="transcriber.asrInsert">
          <segment>
             <source>Insert</source>
@@ -8773,18 +8767,6 @@
       <unit id="transcriber.asrMethodHint">
          <segment>
             <source>Choose a specific method only if the default method is not working well.</source>
-            <target/>
-         </segment>
-      </unit>
-      <unit id="transcriber.asrPending">
-         <segment>
-            <source>PENDING</source>
-            <target/>
-         </segment>
-      </unit>
-      <unit id="transcriber.asrQueued">
-         <segment>
-            <source>QUEUED</source>
             <target/>
          </segment>
       </unit>
@@ -8815,18 +8797,6 @@
       <unit id="transcriber.asrSaveTeamDefault">
          <segment>
             <source>Save as team default</source>
-            <target/>
-         </segment>
-      </unit>
-      <unit id="transcriber.asrStarted">
-         <segment>
-            <source>STARTED</source>
-            <target/>
-         </segment>
-      </unit>
-      <unit id="transcriber.asrSuccess">
-         <segment>
-            <source>SUCCESS</source>
             <target/>
          </segment>
       </unit>
@@ -10936,6 +10906,48 @@
             <target/>
          </segment>
       </unit>
+      <unit id="wsAudioPlayer.aiErrorNoAudio">
+         <segment>
+            <source>The AI service finished but did not return any audio.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.aiErrorNotFound">
+         <segment>
+            <source>The AI service no longer has this request. Please try again.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.aiErrorServer">
+         <segment>
+            <source>The AI service had an unexpected error. Please try again later.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.aiErrorTaskFailed">
+         <segment>
+            <source>The AI service could not process this audio.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.aiErrorTimeout">
+         <segment>
+            <source>The AI service took too long to respond. Please try again later.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.aiErrorUnavailable">
+         <segment>
+            <source>The AI service is temporarily unavailable. Please try again later.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.aiErrorValidation">
+         <segment>
+            <source>The AI service could not accept this request.</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="wsAudioPlayer.aiFailed">
          <segment>
             <source>AI function {1} failed {0}</source>
@@ -10951,6 +10963,30 @@
       <unit id="wsAudioPlayer.aiTakingLonger">
          <segment>
             <source>Taking longer than usual: {0} elapsed</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.aiTaskBusy">
+         <segment>
+            <source>The AI service is busy. Still checking...</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.aiTaskPending">
+         <segment>
+            <source>Waiting to start</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.aiTaskStarted">
+         <segment>
+            <source>Processing</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.aiTaskSuccess">
+         <segment>
+            <source>Getting the result</source>
             <target/>
          </segment>
       </unit>

@@ -1720,20 +1720,15 @@ export interface ITranscriberStrings extends Localize.LocalizedStringsMethods {
     "aiWillContinue": string;
     "aiWillContinueDifferentLanguage": string;
     "asrChooseLanguage": string;
-    "asrFailure": string;
     "asrInsert": string;
     "asrMethod": string;
     "asrMethodDefault": string;
     "asrMethodHint": string;
-    "asrPending": string;
-    "asrQueued": string;
     "asrReplace": string;
     "asrReplaceExisting": string;
     "asrRequestFailed": string;
     "asrSaveFailed": string;
     "asrSaveTeamDefault": string;
-    "asrStarted": string;
-    "asrSuccess": string;
     "asrTeamDefaultSaved": string;
     "comment": string;
     "congratulation": string;
@@ -2130,9 +2125,20 @@ export interface IWorkflowStepsStrings extends Localize.LocalizedStringsMethods 
 };
 
 export interface IWsAudioPlayerStrings extends Localize.LocalizedStringsMethods {
+    "aiErrorNoAudio": string;
+    "aiErrorNotFound": string;
+    "aiErrorServer": string;
+    "aiErrorTaskFailed": string;
+    "aiErrorTimeout": string;
+    "aiErrorUnavailable": string;
+    "aiErrorValidation": string;
     "aiFailed": string;
     "aiInProgress": string;
     "aiTakingLonger": string;
+    "aiTaskBusy": string;
+    "aiTaskPending": string;
+    "aiTaskStarted": string;
+    "aiTaskSuccess": string;
     "aiTimeRemaining": string;
     "beginVoiceConvert": string;
     "changeFailed": string;

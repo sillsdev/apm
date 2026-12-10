@@ -7,7 +7,7 @@ import {
   axiosPostFile,
   axiosSendSignedUrl,
 } from './axios';
-import { AxiosResponse, HttpStatusCode } from 'axios';
+import { AxiosResponse, HttpStatusCode, isAxiosError } from 'axios';
 import { uploadFile } from '../store/upload/actions';
 import { useContext, useRef } from 'react';
 import { TokenContext } from '../context/TokenProvider';
@@ -18,9 +18,12 @@ import {
   AudioAiError,
   AudioAiErrorCode,
   AudioAiTimeoutError,
+  AudioAiTaskError,
+  AeroErrorCode,
 } from './audioAiError';
 import {
   AeroAudioTaskStatus,
+  AI_TASK_BUSY,
   parseAeroAudioTaskPoll,
 } from './aeroAudioTaskPoll';
 
@@ -110,13 +113,26 @@ export const useAudioAi = (): AudioAIResult => {
     let result: unknown;
     try {
       result = await axiosGet(`aero/${func}/s3/${task.taskId}`);
+    } catch (err) {
+      // Aero couldn't read the status for now; keep polling until the time limit.
+      if (
+        isAxiosError(err) &&
+        err.response?.status === HttpStatusCode.ServiceUnavailable
+      ) {
+        task.onStatus?.({ state: AI_TASK_BUSY });
+        return undefined;
+      }
+      throw err;
     } finally {
       task.polling = false;
     }
     const status = parseAeroAudioTaskPoll(result);
     task.onStatus?.(status);
     if (status.state === 'FAILURE')
-      throw new Error(status.error ?? 'AI task failed ' + task.taskId);
+      throw new AudioAiTaskError(
+        AeroErrorCode.taskFailed,
+        status.error ?? 'AI task failed ' + task.taskId
+      );
     if (status.url) {
       const url = status.url;
       task.validating = true;

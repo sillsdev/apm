@@ -4,12 +4,15 @@ import {
   parseAeroProgress,
 } from '../business/asr/aeroTranscriptionPoll';
 
+/** Client-only state: the API was briefly unavailable and polling goes on. */
+export const AI_TASK_BUSY = 'BUSY';
+
 /**
  * Poll result for an Aero audio task (noise removal, voice conversion,
  * infilling) from `aero/{func}/s3/{taskId}`.
  */
 export interface AeroAudioTaskStatus {
-  /** Aero task state, upper case: PENDING, STARTED, SUCCESS... */
+  /** Aero task state, upper case: PENDING, STARTED, SUCCESS..., or AI_TASK_BUSY. */
   state: string;
   progress?: AeroProgress;
   error?: string;

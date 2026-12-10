@@ -39,7 +39,12 @@ jest.mock('./loadBlob', () => ({
 }));
 
 import { AudioAiFunc, useAudioAi } from './useAudioAi';
-import { AudioAiError, AudioAiErrorCode } from './audioAiError';
+import {
+  AudioAiError,
+  AudioAiErrorCode,
+  AudioAiTaskError,
+} from './audioAiError';
+import { AxiosError } from 'axios';
 import { axiosGet, axiosSendSignedUrl } from './axios';
 import { uploadFile } from '../store/upload/actions';
 import { TokenContext } from '../context/TokenProvider';
@@ -161,6 +166,33 @@ describe('useAudioAi', () => {
       }
     });
 
+    it('keeps polling and reports busy when the status check is unavailable', async () => {
+      jest.useFakeTimers();
+      try {
+        const onStatus = jest.fn<(s: AeroAudioTaskStatus) => void>();
+        const cb = jest.fn<(f: File | Error) => void>();
+        const get = await start(onStatus, cb);
+        get.mockRejectedValueOnce(
+          new AxiosError(
+            'unavailable',
+            'ERR_BAD_RESPONSE',
+            undefined,
+            undefined,
+            {
+              status: 503,
+              data: { code: 'SERVICE_UNAVAILABLE', message: 'retry' },
+            } as never
+          )
+        );
+        await tick();
+
+        expect(onStatus).toHaveBeenCalledWith({ state: 'BUSY' });
+        expect(cb).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('fails the request when the task failed', async () => {
       jest.useFakeTimers();
       try {
@@ -171,7 +203,10 @@ describe('useAudioAi', () => {
         await tick();
 
         expect(cb).toHaveBeenCalledTimes(1);
-        expect((cb.mock.calls[0][0] as Error).message).toBe('bad audio');
+        const error = cb.mock.calls[0][0] as AudioAiTaskError;
+        expect(error).toBeInstanceOf(AudioAiTaskError);
+        expect(error.code).toBe('TASK_FAILED');
+        expect(error.message).toBe('bad audio');
       } finally {
         jest.useRealTimers();
       }

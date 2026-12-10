@@ -10206,13 +10206,6 @@
                <context context-type="sourcefile">AsrSettings.tsx</context>
             </context-group>
          </trans-unit>
-         <trans-unit id="transcriber.asrFailure">
-            <source>FAILURE</source>
-            <target/>
-            <context-group>
-               <context context-type="sourcefile">AsrProgress.tsx</context>
-            </context-group>
-         </trans-unit>
          <trans-unit id="transcriber.asrInsert">
             <source>Insert</source>
             <target/>
@@ -10239,20 +10232,6 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">AsrSettings.tsx</context>
-            </context-group>
-         </trans-unit>
-         <trans-unit id="transcriber.asrPending">
-            <source>PENDING</source>
-            <target/>
-            <context-group>
-               <context context-type="sourcefile">AsrProgress.tsx</context>
-            </context-group>
-         </trans-unit>
-         <trans-unit id="transcriber.asrQueued">
-            <source>QUEUED</source>
-            <target/>
-            <context-group>
-               <context context-type="sourcefile">AsrProgress.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="transcriber.asrReplace">
@@ -10288,20 +10267,6 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">SelectAsrLanguage.tsx</context>
-            </context-group>
-         </trans-unit>
-         <trans-unit id="transcriber.asrStarted">
-            <source>STARTED</source>
-            <target/>
-            <context-group>
-               <context context-type="sourcefile">AsrProgress.tsx</context>
-            </context-group>
-         </trans-unit>
-         <trans-unit id="transcriber.asrSuccess">
-            <source>SUCCESS</source>
-            <target/>
-            <context-group>
-               <context context-type="sourcefile">AsrProgress.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="transcriber.asrTeamDefaultSaved">
@@ -12763,6 +12728,55 @@
                <context context-type="sourcefile">passageDetail.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiErrorNoAudio">
+            <source>The AI service finished but did not return any audio.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">aiErrorText.ts</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiErrorNotFound">
+            <source>The AI service no longer has this request. Please try again.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">aiErrorText.ts</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiErrorServer">
+            <source>The AI service had an unexpected error. Please try again later.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">aiErrorText.ts</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiErrorTaskFailed">
+            <source>The AI service could not process this audio.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">aiErrorText.ts</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiErrorTimeout">
+            <source>The AI service took too long to respond. Please try again later.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">aiErrorText.ts</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiErrorUnavailable">
+            <source>The AI service is temporarily unavailable. Please try again later.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">aiErrorText.ts</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiErrorValidation">
+            <source>The AI service could not accept this request.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">aiErrorText.ts</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="wsAudioPlayer.aiFailed">
             <source>AI function {1} failed {0}</source>
             <target/>
@@ -12782,6 +12796,34 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">AiTimeProgress.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiTaskBusy">
+            <source>The AI service is busy. Still checking...</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AiTaskStatus.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiTaskPending">
+            <source>Waiting to start</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AiTaskStatus.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiTaskStarted">
+            <source>Processing</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AiTaskStatus.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.aiTaskSuccess">
+            <source>Getting the result</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AiTaskStatus.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="wsAudioPlayer.aiTimeRemaining">
