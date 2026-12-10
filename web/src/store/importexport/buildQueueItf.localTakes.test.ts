@@ -201,6 +201,48 @@ describe('buildQueueItf: local-only takes', () => {
     await expect(build([])).resolves.toBeUndefined();
   });
 
+  it('leaves out a take on a record a held-back task adds (TT-7904)', async () => {
+    // t1 replaces the section's passage set: carried in part, it replays
+    // after the ITF. t2 adds a passage in that section, so it is held back
+    // to replay after t1, and a take on that passage must wait for it.
+    const onNew = localTake('take-key', 'take.webm');
+    onNew.relationships = { passage: one('passage', 'new-ps') };
+    await setup([
+      onNew,
+      rec('passage', 'new-ps', undefined, { reference: '1:2' }),
+    ]);
+    await putTake('take-key', 'uploadPending');
+    const itf = await build([
+      task({
+        op: 'replaceRelatedRecords',
+        record: id('section', 's1'),
+        relationship: 'passages',
+        relatedRecords: [id('passage', 'ps1')],
+      }),
+      task({
+        op: 'addRecord',
+        record: rec(
+          'passage',
+          'new-ps',
+          undefined,
+          { reference: '1:2' },
+          { section: one('section', 's1') }
+        ),
+      }),
+      task({
+        op: 'replaceAttribute',
+        record: id('plan', 'pl1'),
+        attribute: 'name',
+        value: 'Plan B',
+      }),
+    ]);
+    if (!itf) throw new Error('expected an ITF');
+    const { names } = await open(itf);
+    expect(names).not.toContain('data/H_mediafiles.json');
+    expect(itf.uploadPendingKeys).toEqual([]);
+    expect(itf.taskIds).toEqual(['t3']);
+  });
+
   it('writes only ids and tables the server import accepts', async () => {
     await setup([
       localTake('take-key', 'take.webm'),
