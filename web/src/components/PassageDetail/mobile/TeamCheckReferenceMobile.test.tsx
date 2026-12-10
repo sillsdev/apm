@@ -183,6 +183,7 @@ function renderWithContext(stateOverrides?: Record<string, unknown>) {
 
 type BottomPlayerProps = {
   allowZoomAndSpeed?: boolean;
+  allowSpeed?: boolean;
   showTranscriptionButton?: boolean;
   playerState: {
     playing: boolean;
@@ -272,6 +273,7 @@ describe('TeamCheckReferenceMobile', () => {
 
     const bottom = lastBottomPassageDetailPlayerProps();
     expect(bottom.allowZoomAndSpeed).toBe(false);
+    expect(bottom.allowSpeed).toBe(true);
     expect(bottom.showTranscriptionButton).toBe(false);
   });
 

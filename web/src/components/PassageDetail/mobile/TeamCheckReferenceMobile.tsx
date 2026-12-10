@@ -158,6 +158,7 @@ export function TeamCheckReferenceMobile() {
           {tool !== ToolSlug.KeyTerm && mediaId && (
             <PassageDetailPlayer
               allowZoomAndSpeed={false}
+              allowSpeed
               showTranscriptionButton={false}
               playerState={{
                 loading,

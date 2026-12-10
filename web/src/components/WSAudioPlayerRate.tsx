@@ -9,6 +9,7 @@ import { useSelector } from 'react-redux';
 import { wsAudioPlayerSelector } from '../selector';
 import { shallowEqual } from 'react-redux';
 import { HotKeyContext } from '../context/HotKeyContext';
+import { PLAYBACK_SPEEDS as SPEEDS } from '../utils/playbackSpeeds';
 
 const AngleDoubleUp = FaAngleDoubleUp as unknown as React.FC<IconBaseProps>;
 const AngleDoubleDown = FaAngleDoubleDown as unknown as React.FC<IconBaseProps>;
@@ -20,8 +21,6 @@ const toolbarProp = {
   display: 'flex',
 } as SxProps;
 
-// TT-7986: steps between 1x and 2x, because 2x was too fast to be the next step.
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3];
 const MIN_SPEED = SPEEDS[0];
 const MAX_SPEED = SPEEDS[SPEEDS.length - 1];
 const SPEED_MARKS = SPEEDS.map((value) => ({ value }));

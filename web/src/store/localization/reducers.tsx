@@ -989,6 +989,8 @@ const initialState = {
 			"edit": "Edit",
 			"pause": "Pause",
 			"play": "Play",
+			"playbackSpeed": "Playback speed",
+			"playbackSpeedValue": "{0}x",
 			"stop": "Stop",
 			"view": "View",
 		}

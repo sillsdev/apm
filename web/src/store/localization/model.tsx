@@ -937,6 +937,8 @@ export interface IMediaActionsStrings extends Localize.LocalizedStringsMethods {
     "edit": string;
     "pause": string;
     "play": string;
+    "playbackSpeed": string;
+    "playbackSpeedValue": string;
     "stop": string;
     "view": string;
 };
