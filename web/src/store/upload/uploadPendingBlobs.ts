@@ -200,8 +200,9 @@ export const hasUploadPendingForPassage = async (
  * Drops Upload Pending blobs for this passage (replace-pending / clear
  * recording). Skips keys uploading in this tab. Optional `filter` matches
  * desktop `clearPendingUploads` (e.g. autosave-only). `keep` names blobs to
- * spare: a file just imported offline is saved as one, and is the only copy
- * of its audio.
+ * spare: a file just imported or recorded offline is saved as one, and is the
+ * only copy of its audio. Queues the delete of the cloud row a failed PUT
+ * kept for each dropped take, as a discard does (TT-7907).
  */
 export const clearUploadPendingForPassage = async (
   projectId: string,
@@ -218,7 +219,12 @@ export const clearUploadPendingForPassage = async (
       !keep.includes(e.key) &&
       (!filter || filter(e.request.record))
   );
-  for (const e of toClear) await deleteLocalMediaBlob(e.key);
+  for (const e of toClear) {
+    // toEntry kept only a server id; in-flight takes were filtered out above.
+    const keptRow = e.request.keptMediafileId;
+    if ((await deleteLocalMediaBlob(e.key)) && keptRow)
+      queueKeptRowDelete(keptRow);
+  }
   if (toClear.length > 0) notifyUploadPendingChanged();
 };
 
