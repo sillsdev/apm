@@ -159,6 +159,8 @@ export function TeamCheckReferenceMobile() {
             <PassageDetailPlayer
               allowZoomAndSpeed={false}
               allowSpeed
+              // The top player owns the shared hotkeys; two owners fight over them (TT-7986).
+              hotkeys={false}
               showTranscriptionButton={false}
               playerState={{
                 loading,
