@@ -13,6 +13,7 @@ jest.mock('axios');
 jest.mock('../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', snagId: '' },
   OrbitNetworkErrorRetries: 5,
+  isElectron: true,
 }));
 
 jest.mock('@bugsnag/js', () => ({
@@ -23,6 +24,12 @@ jest.mock('@bugsnag/js', () => ({
 const mockOrbitReset = jest.fn(async () => undefined);
 jest.mock('../crud/orbitReset', () => ({
   orbitReset: (...args: unknown[]) => mockOrbitReset(...(args as [])),
+}));
+
+const mockStartItfOnReconnect = jest.fn((_args: { offline: boolean }) => false);
+jest.mock('./itfReconnectRun', () => ({
+  startItfOnReconnect: (args: { offline: boolean }) =>
+    mockStartItfOnReconnect(args),
 }));
 
 jest.mock('../store', () => ({
@@ -65,6 +72,11 @@ jest.mock('../context/useGlobal', () => ({
   useGetGlobal: () => (key: string) => globals[key],
 }));
 
+import {
+  isRemoteQueueHeld,
+  releaseRemoteQueueOnReconnect,
+} from './remoteQueueHold';
+
 const mockedAxios = Axios as jest.Mocked<typeof Axios>;
 
 describe('useCheckOnline (TT-7720)', () => {
@@ -75,6 +87,7 @@ describe('useCheckOnline (TT-7720)', () => {
     globals.offline = false;
     globals.orbitRetries = 5;
     mockedAxios.get.mockResolvedValue({ data: {} } as never);
+    mockStartItfOnReconnect.mockReturnValue(false);
   });
 
   it('clears orbit error status when already connected without queue.retry', async () => {
@@ -142,5 +155,137 @@ describe('useCheckOnline (TT-7720)', () => {
     ).toBeGreaterThanOrEqual(2);
     expect(mockOrbitReset).toHaveBeenCalled();
     expect(setConnected).toHaveBeenCalledWith(true);
+  });
+
+  it('marks ITF sync when the network drops with queued edits (TT-7905)', async () => {
+    const savedCoordinator = globals.coordinator;
+    globals.coordinator = {
+      getSource: () => ({ requestQueue: { empty: false, length: 2 } }),
+    };
+    mockedAxios.get.mockRejectedValue({ response: undefined } as never);
+    const { useCheckOnline } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('./useCheckOnline') as typeof import('./useCheckOnline');
+
+    const { result } = renderHook(() => useCheckOnline('TT-7905'));
+
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        result.current(() => resolve(), true);
+      });
+    });
+
+    expect(setConnected).toHaveBeenCalledWith(false);
+    expect(localStorage.getItem('needItfSync')).toBe('true');
+    // TT-7911: held until the reconnect edge so no retry races the ITF.
+    expect(isRemoteQueueHeld()).toBe(true);
+    releaseRemoteQueueOnReconnect();
+    globals.coordinator = savedCoordinator;
+  });
+
+  it('sends an ITF instead of replaying the queue when one is due (TT-7911)', async () => {
+    globals.connected = false;
+    mockStartItfOnReconnect.mockReturnValue(true);
+    const { useCheckOnline } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('./useCheckOnline') as typeof import('./useCheckOnline');
+
+    const { result } = renderHook(() => useCheckOnline('TT-7911'));
+
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        result.current(() => resolve(), true);
+      });
+    });
+
+    expect(mockStartItfOnReconnect).toHaveBeenCalledWith({ offline: false });
+    expect(mockOrbitReset).not.toHaveBeenCalled();
+    expect(mockDispatch).toHaveBeenCalledWith({ type: RESET_ORBIT_ERROR });
+    expect(setConnected).toHaveBeenCalledWith(true);
+  });
+
+  it('only asks for an ITF on the reconnect edge (TT-7911)', async () => {
+    const { useCheckOnline } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('./useCheckOnline') as typeof import('./useCheckOnline');
+
+    const { result } = renderHook(() => useCheckOnline('TT-7911'));
+
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        result.current(() => resolve(), true);
+      });
+    });
+
+    expect(mockStartItfOnReconnect).not.toHaveBeenCalled();
+  });
+});
+
+describe('Online (TT-7904)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedAxios.get.mockResolvedValue({ data: {} } as never);
+  });
+
+  const { Online } =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require('./useCheckOnline') as typeof import('./useCheckOnline');
+
+  it('answers false once, without asking the server, when not checking', async () => {
+    const cb = jest.fn();
+    Online(false, cb);
+    // let a request, had one been made, resolve
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledWith(false);
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+  });
+
+  it('answers once with the server result when checking', async () => {
+    const cb = jest.fn();
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        Online(true, (r) => {
+          cb(r);
+          resolve();
+        });
+      });
+    });
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('useCheckOnline in offline mode (TT-7904)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    localStorage.clear();
+    globals.connected = false;
+    globals.offline = true;
+    mockedAxios.get.mockResolvedValue({ data: {} } as never);
+  });
+
+  afterAll(() => {
+    globals.offline = false;
+    globals.connected = true;
+  });
+
+  it('calls back once with false and does not reconnect', async () => {
+    const { useCheckOnline } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('./useCheckOnline') as typeof import('./useCheckOnline');
+    const { result } = renderHook(() => useCheckOnline('TT-7904'));
+    const cb = jest.fn();
+    await act(async () => {
+      result.current(cb);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(cb).toHaveBeenCalledWith(false);
+    expect(mockStartItfOnReconnect).not.toHaveBeenCalled();
+    expect(setConnected).not.toHaveBeenCalledWith(true);
   });
 });

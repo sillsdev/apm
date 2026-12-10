@@ -6,6 +6,7 @@ import { waitForImportExportIdle } from './uploadRetry';
 
 jest.mock('../../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', sizeLimit: '500' },
+  isElectron: true,
 }));
 jest.mock('../../utils/typeLimit', () => ({
   typeLimit: () => 500,
@@ -18,6 +19,8 @@ jest.mock('./pendingMediaUploads', () => ({
   removeMatchingPendingUploads: jest.fn(),
   updatePendingMediaUpload: jest.fn(),
   findPendingUploadIdForIdentity: jest.fn(),
+  pendingUploadOfflineFields: jest.fn(() => ({})),
+  markPendingUploadAudioSent: jest.fn(),
 }));
 jest.mock('../../utils', () => ({
   dataPath: jest.fn(),

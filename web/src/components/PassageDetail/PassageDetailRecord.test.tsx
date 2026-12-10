@@ -21,6 +21,10 @@ let capturedPlayerProps: {
   onAudioChange?: (audio: Blob | null) => void;
 } | null = null;
 
+let capturedSaveProps: {
+  onStored: (blob: Blob, mediaId: string) => void;
+} | null = null;
+
 let capturedUploaderProps: {
   finish?: (mediaRemoteIds?: string[]) => Promise<void>;
 } | null = null;
@@ -78,10 +82,15 @@ jest.mock('../AudioPlayer', () => {
 });
 
 jest.mock('./usePassageAudioSave', () => ({
-  usePassageAudioSave: () => ({
-    save: jest.fn().mockResolvedValue(undefined),
-    saving: false,
-  }),
+  usePassageAudioSave: (props: {
+    onStored: (blob: Blob, mediaId: string) => void;
+  }) => {
+    capturedSaveProps = props;
+    return {
+      save: jest.fn().mockResolvedValue(undefined),
+      saving: false,
+    };
+  },
 }));
 
 jest.mock(
@@ -146,6 +155,37 @@ jest.mock('../../control', () => ({
     ) : null,
 }));
 
+// Desktop reads its pending queue from localStorage; web reads Upload Pending
+// from the Local Media Blob store (ADR 0016), stubbed here.
+const mockPlatform = { isElectron: true };
+jest.mock('../../../api-variable', () => {
+  const actual = jest.requireActual(
+    '../../../api-variable'
+  ) as typeof import('../../../api-variable');
+  return {
+    ...actual,
+    get isElectron() {
+      return mockPlatform.isElectron;
+    },
+  };
+});
+const mockHasUploadPendingForPassage = jest.fn();
+const mockClearUploadPendingForPassage = jest.fn().mockResolvedValue(undefined);
+const mockLogError = jest.fn();
+jest.mock('../../utils/logErrorService', () => ({
+  logError: (...args: unknown[]) => mockLogError(...args),
+  Severity: { info: 0, error: 1, retry: 2 },
+}));
+jest.mock('../../utils/infoMsg', () => ({
+  infoMsg: (e: Error, msg: string) => msg,
+}));
+jest.mock('../../store/upload/uploadPendingBlobs', () => ({
+  hasUploadPendingForPassage: (...args: unknown[]) =>
+    mockHasUploadPendingForPassage(...args),
+  clearUploadPendingForPassage: (...args: unknown[]) =>
+    mockClearUploadPendingForPassage(...args),
+}));
+
 jest.mock('../../context/useGlobal', () => ({
   useGlobal: (key: string) => {
     if (key === 'memory') {
@@ -155,6 +195,7 @@ jest.mock('../../context/useGlobal', () => ({
       return [{ keyMap, update: mockMemoryUpdate }, jest.fn()];
     }
     if (key === 'plan') return ['plan1', jest.fn()];
+    if (key === 'project') return ['proj1', jest.fn()];
     if (key === 'errorReporter') return [jest.fn(), jest.fn()];
     if (key === 'importexportBusy') return [false, jest.fn()];
     return [undefined, jest.fn()];
@@ -274,6 +315,12 @@ import { PassageDetailRecord } from './PassageDetailRecord';
 
 const renderRecord = () => render(<PassageDetailRecord />);
 
+/** The new take is stored (saved, or kept on this device) as `mediaId`. */
+const storeTake = (mediaId: string) =>
+  act(() => {
+    capturedSaveProps!.onStored(new Blob(['take']), mediaId);
+  });
+
 const recordButton = () =>
   document.querySelector<HTMLElement>('[aria-label="record"]');
 
@@ -300,7 +347,11 @@ const seedPendingForCurrentPassage = () => {
 const resetState = () => {
   jest.clearAllMocks();
   localStorage.clear();
+  mockPlatform.isElectron = true;
+  mockHasUploadPendingForPassage.mockResolvedValue(false);
+  mockClearUploadPendingForPassage.mockResolvedValue(undefined);
   capturedPlayerProps = null;
+  capturedSaveProps = null;
   capturedUploaderProps = null;
   mockStepComplete.mockReturnValue(false);
   passageDetailCtx.isBoldWorkflow = true;
@@ -353,7 +404,11 @@ describe('PassageDetailRecord BOLD step completion', () => {
     });
 
     expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', true);
-    expect(mockClearPendingUploads).toHaveBeenCalledWith(...CLEAR_ARGS);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['new-media-id'] }
+    );
   });
 
   it('does not complete the step when Load File uploads nothing', async () => {
@@ -496,7 +551,7 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
     ).toBeNull();
   });
 
-  it('warns before record start when pending exists; No blocks; Yes records and clears pending', async () => {
+  it('warns before record start when pending exists; No blocks; Yes records and keeps pending', async () => {
     seedPendingForCurrentPassage();
     renderRecord();
 
@@ -525,8 +580,202 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
       document.getElementById('alertYes')?.click();
     });
 
-    expect(mockClearPendingUploads).toHaveBeenCalledWith(...CLEAR_ARGS);
+    // TT-7904: the earlier take stays until the new one is stored, so a
+    // cancelled recording or a failed save loses nothing.
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
     expect(mockStartRecording).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-testid="uploader-open"]')).toBeNull();
+  });
+
+  it('drops the earlier pending take once the new recording is stored', async () => {
+    seedPendingForCurrentPassage();
+    renderRecord();
+    await act(async () => {
+      recordButton()?.click();
+    });
+    await waitFor(() => {
+      expect(document.getElementById('alertYes')).not.toBeNull();
+    });
+    await act(async () => {
+      document.getElementById('alertYes')?.click();
+    });
+
+    storeTake('555');
+
+    expect(mockClearPendingUploads).toHaveBeenCalledTimes(1);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['555'] }
+    );
+  });
+
+  it('drops earlier takes only for the first store after a recording starts', async () => {
+    renderRecord();
+    // A save with no new recording (e.g. an edit) keeps earlier takes.
+    storeTake('500');
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
+
+    await act(async () => {
+      recordButton()?.click();
+    });
+    storeTake('501');
+    storeTake('502');
+
+    expect(mockClearPendingUploads).toHaveBeenCalledTimes(1);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['501'] }
+    );
+  });
+
+  it('a Load File import, not a later save, replaces the earlier takes', async () => {
+    renderRecord();
+    await act(async () => {
+      recordButton()?.click();
+    });
+    await act(async () => {
+      await capturedUploaderProps!.finish!(['600']);
+    });
+    storeTake('601');
+
+    expect(mockClearPendingUploads).toHaveBeenCalledTimes(1);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['600'] }
+    );
+  });
+});
+
+describe('PassageDetailRecord pending upload warn on web', () => {
+  beforeEach(() => {
+    resetState();
+    mockPlatform.isElectron = false;
+  });
+
+  afterAll(() => {
+    mockPlatform.isElectron = true;
+  });
+
+  it('asks the Local Media Blob store, scoped to the project', async () => {
+    mockHasUploadPendingForPassage.mockResolvedValue(false);
+    renderRecord();
+
+    await act(async () => {
+      recordButton()?.click();
+    });
+
+    expect(mockStartRecording).toHaveBeenCalledTimes(1);
+    expect(mockHasUploadPendingForPassage).toHaveBeenCalledWith('proj1', {
+      planId: '101',
+      passageId: '201',
+      artifactTypeId: null,
+    });
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
+  });
+
+  it('ignores a localStorage pending row', async () => {
+    mockHasUploadPendingForPassage.mockResolvedValue(false);
+    seedPendingForCurrentPassage();
+    renderRecord();
+
+    await act(async () => {
+      recordButton()?.click();
+    });
+
+    expect(mockStartRecording).toHaveBeenCalledTimes(1);
+    expect(
+      document.querySelector('[data-testid="pending-warn-confirm"]')
+    ).toBeNull();
+  });
+
+  it('warns before record start when the passage has an Upload Pending blob', async () => {
+    mockHasUploadPendingForPassage.mockResolvedValue(true);
+    renderRecord();
+
+    await act(async () => {
+      recordButton()?.click();
+    });
+    await waitFor(() => {
+      expect(document.getElementById('alertNo')).not.toBeNull();
+    });
+    expect(document.body.textContent).toContain(PENDING_WARN_TEXT);
+    await act(async () => {
+      document.getElementById('alertNo')?.click();
+    });
+    expect(mockStartRecording).not.toHaveBeenCalled();
+  });
+
+  it('keeps Upload Pending blobs until the new recording is stored', async () => {
+    mockHasUploadPendingForPassage.mockResolvedValue(true);
+    mockClearUploadPendingForPassage.mockResolvedValue(undefined);
+    renderRecord();
+
+    await act(async () => {
+      recordButton()?.click();
+    });
+    await waitFor(() => {
+      expect(document.getElementById('alertYes')).not.toBeNull();
+    });
+    await act(async () => {
+      document.getElementById('alertYes')?.click();
+    });
+
+    expect(mockStartRecording).toHaveBeenCalledTimes(1);
+    expect(mockClearUploadPendingForPassage).not.toHaveBeenCalled();
+
+    // Offline, the new take is an Upload Pending blob too: its key is the
+    // id of its local-only mediafile, and it must survive the clear.
+    storeTake('new-key');
+
+    expect(mockClearUploadPendingForPassage).toHaveBeenCalledWith(
+      'proj1',
+      {
+        planId: '101',
+        passageId: '201',
+        artifactTypeId: null,
+      },
+      undefined,
+      { keep: ['new-key'] }
+    );
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
+  });
+
+  it('allows recording when the store cannot be read', async () => {
+    mockHasUploadPendingForPassage.mockRejectedValue(new Error('blocked'));
+    renderRecord();
+
+    await act(async () => {
+      recordButton()?.click();
+    });
+
+    expect(mockStartRecording).toHaveBeenCalledTimes(1);
+    expect(mockLogError).toHaveBeenCalled();
+  });
+
+  it('keeps the audio of a file imported offline and drops the take it replaces', async () => {
+    // The passage's Upload Pending blobs. Offline, Load File saves the file
+    // as `imported-key`, and its local-only mediafile id is that key.
+    const pendingBlobs = new Set(['older-take', 'imported-key']);
+    mockClearUploadPendingForPassage.mockImplementation(
+      async (...args: unknown[]) => {
+        const options = args[3] as { keep?: readonly string[] } | undefined;
+        for (const key of [...pendingBlobs])
+          if (!options?.keep?.includes(key)) pendingBlobs.delete(key);
+      }
+    );
+    renderRecord();
+
+    await act(async () => {
+      await capturedUploaderProps!.finish!(['imported-key']);
+    });
+
+    await waitFor(() =>
+      expect(mockClearUploadPendingForPassage).toHaveBeenCalled()
+    );
+    // Its only copy of the audio, for playback now and the upload later.
+    expect([...pendingBlobs]).toEqual(['imported-key']);
   });
 });
