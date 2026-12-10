@@ -62,6 +62,12 @@ export interface UploadPendingRequest {
    */
   keptMediafileId?: string;
   /**
+   * Server mediafile whose audio PUT finished for this take (TT-7904), as
+   * desktop's `PendingUploadRecord.audioSentTo`. A later attempt whose POST
+   * gets the same row back (same offline id) skips the PUT.
+   */
+  audioSentTo?: string;
+  /**
    * Changes made to this take, or links made to it, while it was local-only
    * (splitLocalOnlyOps). Replayed once the take is on the server.
    */
@@ -118,12 +124,13 @@ const toEntry = (row: LocalMediaBlobRecord): UploadPendingEntry | undefined => {
     );
     return undefined;
   }
-  const { record, keptMediafileId, ...rest } = row.uploadRequest;
+  const { record, keptMediafileId, audioSentTo, ...rest } = row.uploadRequest;
   // A kept id that isn't a server id can't be acted on; drop it, keep the take.
   const request: UploadPendingRequest = {
     record,
     ...rest,
     ...(isServerMediafileId(keptMediafileId) ? { keptMediafileId } : {}),
+    ...(isServerMediafileId(audioSentTo) ? { audioSentTo } : {}),
   };
   return {
     key: row.key,
@@ -301,6 +308,9 @@ export const saveUploadPendingBlob = async (args: {
   // Changes held while the take was local-only (e.g. its segmentation) are
   // replayed after this upload succeeds; a re-save must not drop them.
   const held = await heldOpsOf(key);
+  // The audio an earlier attempt already PUT: this attempt's POST gets that
+  // row back and must not send the audio again (TT-7904).
+  const audioSentTo = await uploadPendingAudioSentTo(key);
   await putLocalMediaBlob({
     clientTempId: key,
     projectId,
@@ -311,6 +321,7 @@ export const saveUploadPendingBlob = async (args: {
       ...request,
       ...(keptMediafileId ? { keptMediafileId } : {}),
       ...(held.length > 0 ? { held } : {}),
+      ...(audioSentTo ? { audioSentTo } : {}),
     },
   });
   notifyUploadPendingChanged();
@@ -335,18 +346,31 @@ export const recordUploadPendingFailure = async (
 };
 
 /**
- * The PUT finished, so the kept cloud row now has audio and a discard must
- * not delete it (TT-7907).
+ * The PUT finished: note the row the audio reached, so a later attempt that
+ * gets the same row back skips the PUT (TT-7904). That row now has audio, so
+ * a discard must not delete it as a kept row (TT-7907).
  */
-export const clearUploadPendingKeptRow = async (key: string): Promise<void> => {
+export const markUploadPendingAudioSent = async (
+  key: string,
+  mediafileId: string | undefined
+): Promise<void> => {
   await updateLocalMediaBlobUploadRequest(key, (request) => {
     if (typeof request !== 'object' || request === null) return request;
     const { keptMediafileId: _cleared, ...rest } = request as Record<
       string,
       unknown
     >;
-    return rest;
+    return mediafileId ? { ...rest, audioSentTo: mediafileId } : rest;
   });
+};
+
+/** The server mediafile this still-pending take's audio already reached. */
+export const uploadPendingAudioSentTo = async (
+  key: string
+): Promise<string | undefined> => {
+  const row = await getLocalMediaBlob(key);
+  if (row?.status !== 'uploadPending') return undefined;
+  return toEntry(row)?.request.audioSentTo;
 };
 
 /**

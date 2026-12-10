@@ -10,11 +10,12 @@ import {
   claimUploadPending,
   findUploadPendingKeyForIdentity,
   newUploadPendingKey,
-  clearUploadPendingKeptRow,
+  markUploadPendingAudioSent,
   recordUploadPendingFailure,
   releaseUploadPending,
   saveUploadPendingBlob,
   settleUploadPending,
+  uploadPendingAudioSentTo,
 } from './uploadPendingBlobs';
 import type {
   PendingUploadIdentity,
@@ -143,20 +144,45 @@ export const webTerminalFailure = async (
   return { ...patch, id: key ?? '', failedAt: new Date().toISOString() };
 };
 
-/** The kept row now has audio; a discard must not delete it (TT-7907). */
-export const clearKeptRowOnDevice = async (
+/**
+ * The PUT finished: remember the row the audio reached (TT-7904), and that
+ * the kept row now has audio, so a discard must not delete it (TT-7907).
+ */
+export const markAudioSentOnDevice = async (
   key: string,
+  mediafileId: string | undefined,
   { name, errorReporter }: UploadPendingReport
 ): Promise<void> => {
   try {
-    await clearUploadPendingKeptRow(key);
+    await markUploadPendingAudioSent(key, mediafileId);
   } catch (err: unknown) {
-    // A later discard of this take would then delete its uploaded row.
+    // A later attempt then sends the audio again, and a discard of this take
+    // would delete its uploaded row.
     logError(
       Severity.error,
       errorReporter,
-      infoMsg(err as Error, `clear kept cloud row failed: ${name}`)
+      infoMsg(err as Error, `note audio sent failed: ${name}`)
     );
+  }
+};
+
+/**
+ * The server mediafile an earlier attempt already sent this take's audio to,
+ * if any (TT-7904). Undefined when it can't be read: the PUT then repeats.
+ */
+export const audioSentToOnDevice = async (
+  key: string,
+  { name, errorReporter }: UploadPendingReport
+): Promise<string | undefined> => {
+  try {
+    return await uploadPendingAudioSentTo(key);
+  } catch (err: unknown) {
+    logError(
+      Severity.error,
+      errorReporter,
+      infoMsg(err as Error, `read audio sent failed: ${name}`)
+    );
+    return undefined;
   }
 };
 

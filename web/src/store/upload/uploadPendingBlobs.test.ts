@@ -36,7 +36,7 @@ import type { PendingUploadMediaRecord } from './pendingMediaUploads';
 import {
   claimUploadPending,
   whenUploadPendingIdle,
-  clearUploadPendingKeptRow,
+  markUploadPendingAudioSent,
   clearUploadPendingForPassage,
   discardUploadPendingBlob,
   discardUploadPendingForProject,
@@ -514,7 +514,7 @@ describe('kept cloud row (TT-7907)', () => {
     await save('k1');
     await recordUploadPendingFailure('k1', '42');
 
-    await clearUploadPendingKeptRow('k1');
+    await markUploadPendingAudioSent('k1', '42');
     await discardUploadPendingBlob('k1');
 
     expect(mockQueueKeptRowDelete).not.toHaveBeenCalled();

@@ -10,9 +10,9 @@ import {
 } from './types';
 import { infoMsg, logError, Severity } from '../../utils';
 import { DateTime } from 'luxon';
+import type { NextUploadProps } from './nextUploadProps';
 import { typeLimit } from '../../utils/typeLimit';
 import { UploadType } from '../../components/UploadType';
-import bugsnagClient from '../../auth/bugsnagClient';
 import { Dispatch } from 'redux';
 import { MediaFileAttributes } from '../../model';
 import {
@@ -29,7 +29,6 @@ import {
   PendingUploadIdentity,
   PendingUploadRecord,
   PendingUploadMediaRecord,
-  PendingUploadRestore,
   removeMatchingPendingUploads,
   removePendingMediaUpload,
   updatePendingMediaUpload,
@@ -45,7 +44,8 @@ import {
 } from './uploadFile';
 import { stageFileForOnlineUpload, writeFileLocal } from './writeFileLocal';
 import {
-  clearKeptRowOnDevice,
+  audioSentToOnDevice,
+  markAudioSentOnDevice,
   protectOnDevice,
   recordFailureOnDevice,
   savedOnDeviceRecord,
@@ -69,54 +69,11 @@ export const uploadFiles = (files: File[]) => (dispatch: Dispatch) => {
 };
 const isNotDownloadable = (content: string): boolean => /^text/.test(content); //Links also start with text/
 
-export interface UploadTerminalFailureInfo {
-  localAbsolutePath: string;
-  originalFileName: string;
-  pendingRecord: PendingUploadRecord;
-  cloudRowDeleted: boolean;
-  /** Set when POST succeeded but DELETE of the cloud row failed after PUT exhaustion. */
-  failedRemoteMediaId?: number;
-}
+export type {
+  NextUploadProps,
+  UploadTerminalFailureInfo,
+} from './nextUploadProps';
 
-export interface NextUploadProps {
-  record: MediaFileAttributes;
-  files: File[];
-  n: number;
-  token: string;
-  offline: boolean;
-  errorReporter: typeof bugsnagClient;
-  uploadType: UploadType;
-  /**
-   * Called once per file. On failure, errorMessage carries the raw error code
-   * (unsupported type, too big, local write, or network) for the caller to
-   * surface.
-   */
-  cb?: (
-    n: number,
-    success: boolean,
-    data?: MediaFileAttributes,
-    errorMessage?: string
-  ) => void;
-  onTerminalFailure?: (info: UploadTerminalFailureInfo) => void;
-  /** When retrying from the pending queue, pass the entry id to remove after a successful upload. */
-  pendingUploadIdToClearOnSuccess?: string;
-  /**
-   * Domain restore metadata persisted on the pending row so Retry can recreate
-   * secondary Orbit links after re-upload (TT-7363).
-   */
-  pendingRestore?: PendingUploadRestore;
-  /**
-   * When set, online uploads wait until this is false before staging/POST so first-login
-   * ImportTab sync (`importexportBusy`) can finish first.
-   */
-  getImportExportBusy?: () => boolean;
-  /**
-   * Project the media belongs to. On web it scopes the Upload Pending Local
-   * Media Blob saved before the cloud attempt (ADR 0017 eviction / switch).
-   */
-  projectId?: string;
-  // TODO cleanup: see if we can consolidate the props above, especially the error handling and end behavior ones
-}
 export const nextUpload =
   ({
     record,
@@ -227,7 +184,14 @@ export const nextUpload =
         // row so a restore failure leaves Retry available (TT-7363 / PR #565).
         try {
           if (cb) await Promise.resolve(cb(n, true, data));
-        } catch {
+        } catch (err: unknown) {
+          // The take stays Upload Pending for the next sync, which gets the
+          // same row back and, its audio already sent, skips the PUT.
+          logError(
+            Severity.error,
+            errorReporter,
+            infoMsg(err as Error, `after upload failed: ${name}`)
+          );
           return;
         }
         if (isElectron) {
@@ -440,13 +404,16 @@ export const nextUpload =
         await completeCB(true, mediaA, 0, '');
         return;
       }
-      // TT-7909: this take's audio already reached this row on an earlier
-      // attempt whose follow-up failed; the server can't tell us, so the row
-      // remembers. Don't send the audio again.
-      if (
-        desktopRow?.audioSentTo !== undefined &&
-        desktopRow.audioSentTo === String(mediaId)
-      ) {
+      // TT-7909 / TT-7904: this take's audio already reached this row on an
+      // earlier attempt whose follow-up failed; the server can't tell us, so
+      // the take remembers (desktop: its Pending Uploads row; web: its Upload
+      // Pending blob). Don't send the audio again.
+      const audioSentTo =
+        desktopRow?.audioSentTo ??
+        (uploadPendingKey
+          ? await audioSentToOnDevice(uploadPendingKey, report)
+          : undefined);
+      if (audioSentTo !== undefined && audioSentTo === String(mediaId)) {
         await completeCB(true, mediaA, 0, '');
         return;
       }
@@ -460,7 +427,11 @@ export const nextUpload =
             if (desktopRow && mediaId !== undefined)
               markPendingUploadAudioSent(desktopRow.id, String(mediaId));
             if (uploadPendingKey)
-              await clearKeptRowOnDevice(uploadPendingKey, report);
+              await markAudioSentOnDevice(
+                uploadPendingKey,
+                mediaId === undefined ? undefined : String(mediaId),
+                report
+              );
             await completeCB(true, mediaA, 0, '');
             return;
           }
