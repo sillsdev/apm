@@ -48,7 +48,12 @@ import {
   desktopExportBackend,
   type ExportBackend,
 } from './exportBackend';
-import { syncResource } from './syncResource';
+import {
+  archivedResource,
+  syncResource,
+  type SyncResource,
+} from './syncResource';
+import type { OfflineDelete } from '../../utils/offlineDeletes';
 
 /** Exports the server's sync import reads (TT-7928: they carry local ids). */
 const SYNC_EXPORTS = [ExportType.ITF, ExportType.ITFBACKUP, ExportType.ITFSYNC];
@@ -147,6 +152,9 @@ export async function electronExport(
     /** TT-7911: the records this zip writes, so a sync can tell which queued
      *  offline edits it already carries. */
     const written: RecordIdentity[] = [];
+    /** TT-7904: the offline-mode deletes this zip carries as archived rows. */
+    const deleted: OfflineDelete[] = [];
+    const projectDeletes = backend.offlineDeletes?.(projRec.id) ?? [];
     const AddCheckEntry = async (): Promise<string> => {
       const dt = currentDateTime();
       await zipApi.zipAddFile(
@@ -172,7 +180,8 @@ export async function electronExport(
     const AddJsonEntry = async (
       table: string,
       recs: InitializedRecord[],
-      sort: string
+      sort: string,
+      archived: SyncResource[] = []
     ) => {
       //put in the remoteIds for everything, then stringify
       // const ser = projRec?.keys?.remoteId ? onlineSerlzr : offlineSrlzr;
@@ -192,9 +201,10 @@ export async function electronExport(
             ri.relationships = r.relationships;
             return ri;
           });
+      const rows = [...resources, ...archived];
       const json = ![ExportType.AUDIO, ExportType.ELAN].includes(expType)
-        ? '{"data":' + JSON.stringify(resources) + '}'
-        : JSON.stringify(resources, null, 2);
+        ? '{"data":' + JSON.stringify(rows) + '}'
+        : JSON.stringify(rows, null, 2);
       await zipApi.zipAddJson(
         zip,
         'data/' + sort + '_' + table + '.json',
@@ -309,17 +319,24 @@ export async function electronExport(
       project: ProjectD | undefined,
       needsRemoteIds: boolean
     ) => {
-      const recs = GetTableRecs(info, project, needsRemoteIds);
-      let changed = recs;
-      if (recs && Array.isArray(recs) && recs.length > 0) {
-        changed = recs.filter(
+      const found = GetTableRecs(info, project, needsRemoteIds);
+      const recs = Array.isArray(found) ? found : [];
+      const gone = projectDeletes.filter((d) => d.type === info.table);
+      if (recs.length > 0 || gone.length > 0) {
+        const changed = recs.filter(
           (u) =>
             u.attributes &&
             DateTime.fromISO(u.attributes.dateUpdated) > imported
         );
         const entries = info.table === 'project' ? recs : changed;
-        await AddJsonEntry(info.table + 's', entries, info.sort);
+        await AddJsonEntry(
+          info.table + 's',
+          entries,
+          info.sort,
+          gone.map((d) => archivedResource(ser, d))
+        );
         for (const r of entries) written.push({ type: r.type, id: r.id });
+        deleted.push(...gone);
 
         switch (info.table) {
           case 'user':
@@ -333,7 +350,7 @@ export async function electronExport(
             );
             await AddMediaFiles(newOnly, false);
         }
-        return changed.length;
+        return changed.length + gone.length;
       }
       return 0;
     };
@@ -464,7 +481,7 @@ export async function electronExport(
         break;
       }
     }
-    return { numRecs, numFiltered, written };
+    return { numRecs, numFiltered, written, deleted };
   };
 
   let projects: ProjectD[];
@@ -514,10 +531,11 @@ export async function electronExport(
   try {
     let changedRecs = 0;
     const exportedRecords: RecordIdentity[] = [];
+    const exportedDeletes: OfflineDelete[] = [];
     for (let ix: number = 0; ix < projects.length; ix++) {
       const zip = await zipApi.zipOpen();
       try {
-        const { numRecs, numFiltered, written } = await createZip(
+        const { numRecs, numFiltered, written, deleted } = await createZip(
           zip,
           projects[ix],
           exportType
@@ -550,6 +568,7 @@ export async function electronExport(
               projects[ix].attributes.name
             );
             exportedRecords.push(...written);
+            exportedDeletes.push(...deleted);
           }
           if (numFiltered) {
             const itfZip = await zipApi.zipOpen();
@@ -609,6 +628,7 @@ export async function electronExport(
         0
       ),
       records: exportedRecords,
+      ...(exportedDeletes.length > 0 && { deletes: exportedDeletes }),
     };
   } finally {
     if (backupZip) await zipApi.zipClose(backupZip);

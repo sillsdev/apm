@@ -6,6 +6,9 @@ const mockElectronExport = jest.fn();
 jest.mock('./electronExport', () => ({
   electronExport: (...args: unknown[]) => mockElectronExport(...args),
 }));
+jest.mock('./exportBackend', () => ({
+  desktopExportBackend: () => ({ syncAllProjects: false }),
+}));
 const mockLogError = jest.fn();
 jest.mock('../../utils/logErrorService', () => ({
   __esModule: true,
@@ -25,6 +28,11 @@ import type Memory from '@orbit/memory';
 import { exportItfSync } from './itfSyncExport';
 import { ExportType } from './types';
 import { markNeedItfSync, needItfSync } from '../../utils/needItfSync';
+import {
+  offlineDeletesFor,
+  recordOfflineDelete,
+} from '../../utils/offlineDeletes';
+import type { ExportBackend } from './exportBackend';
 
 const args = {
   memory: {} as Memory,
@@ -82,5 +90,24 @@ describe('exportItfSync (TT-7911)', () => {
     await expect(exportItfSync(args)).rejects.toThrow('zip failed');
     expect(mockLogError).toHaveBeenCalled();
     expect(needItfSync()).toBe(true);
+  });
+
+  // TT-7904: only the snapshot ITF carries offline-mode deletes.
+  it('hands electronExport the offline-mode deletes and returns those it sent', async () => {
+    const sec = { project: 'p1', type: 'section', remoteId: '31' };
+    recordOfflineDelete(sec);
+    mockElectronExport.mockResolvedValue({
+      buffer: Buffer.from('itf'),
+      message: 'sync.itf',
+      changes: 1,
+      records: [],
+      deletes: [sec],
+    });
+    const file = await exportItfSync(args);
+    const backend = mockElectronExport.mock.calls[0][14] as ExportBackend;
+    expect(backend.offlineDeletes).toBe(offlineDeletesFor);
+    expect(file?.offlineDeletes).toEqual([sec]);
+    // Kept until the import is confirmed.
+    expect(offlineDeletesFor('p1')).toEqual([sec]);
   });
 });

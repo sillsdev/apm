@@ -22,7 +22,10 @@ export function Online(doCheck: boolean, cb: (result: boolean) => void): void {
   //if we're electron, don't be using the internet even if it's available
   //until the user logs in or the override is true
   if (!doCheck) {
+    // TT-7904: answer once. Going on to ask the server called back a second
+    // time, so an offline-mode sheet save ran twice (local, then online).
     cb(false);
+    return;
   }
 
   Axios.get(API_CONFIG.host + '/api/AmIOnline/', opts)

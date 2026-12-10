@@ -46,6 +46,7 @@ import {
 } from './remoteQueueHold';
 import { orbitReset } from '../crud/orbitReset';
 import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
+import { listOfflineDeletes, recordOfflineDelete } from './offlineDeletes';
 
 const editPassage: Task = {
   type: 'update',
@@ -219,6 +220,50 @@ describe('ITF on reconnect (TT-7911)', () => {
     expect(queue.sent).toEqual([editPassage]);
     expect(needSnapshotItf()).toBe(false);
     expect(needItfSync()).toBe(false);
+  });
+
+  // TT-7904
+  it('forgets the offline-mode deletes a confirmed snapshot ITF carried', async () => {
+    markOfflineModeItf();
+    const sent = { project: 'p1', type: 'section', remoteId: '31' };
+    const later = { project: 'p1', type: 'passage', remoteId: '41' };
+    recordOfflineDelete(sent);
+    recordOfflineDelete(later);
+    makeRunner(new FakeQueue([]), {
+      exportItf: jest.fn(async () => ({
+        buffer: Buffer.from('itf'),
+        fileName: 'snapshot.itf',
+        records: [],
+        offlineDeletes: [sent],
+      })),
+    });
+
+    startItfOnReconnect({ offline: false });
+    await whenItfReconnectSettled();
+
+    expect(listOfflineDeletes()).toEqual([later]);
+  });
+
+  it('keeps the offline-mode deletes when the snapshot ITF fails', async () => {
+    markOfflineModeItf();
+    const sent = { project: 'p1', type: 'section', remoteId: '31' };
+    recordOfflineDelete(sent);
+    makeRunner(new FakeQueue([]), {
+      exportItf: jest.fn(async () => ({
+        buffer: Buffer.from('itf'),
+        fileName: 'snapshot.itf',
+        records: [],
+        offlineDeletes: [sent],
+      })),
+      uploadItf: jest.fn(async () => {
+        throw new Error('Network Error');
+      }),
+    });
+
+    startItfOnReconnect({ offline: false });
+    await whenItfReconnectSettled();
+
+    expect(listOfflineDeletes()).toEqual([sent]);
   });
 
   it('replays an edit queued during the upload, which the ITF does not hold', async () => {

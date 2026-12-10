@@ -1,6 +1,7 @@
 import type JSONAPISource from '@orbit/jsonapi';
 import { isElectron } from '../../api-variable';
 import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
+import { forgetOfflineDeletes } from './offlineDeletes';
 import {
   markItfImported,
   needItfSync,
@@ -230,6 +231,8 @@ const runOnce = async (current: ItfReconnectRunner) => {
     // TT-7913 (R3): confirmed, so the queued tasks it carried were sent; the
     // ones it could not carry and edits queued since replay below.
     await markItfImported(remote, file);
+    // TT-7904: a snapshot ITF's offline-mode deletes were sent.
+    forgetOfflineDeletes(file.offlineDeletes);
     const { settleImport } = current;
     if (settleImport)
       await settleAfter(current, () => settleImport(file, report || undefined));

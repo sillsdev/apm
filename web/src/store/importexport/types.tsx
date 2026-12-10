@@ -1,5 +1,6 @@
 import type { RecordIdentity } from '@orbit/records';
 import { IAxiosStatus } from '../AxiosStatus';
+import type { OfflineDelete } from '../../utils/offlineDeletes';
 
 export enum ExportType {
   PTF = 'ptf', //one full project
@@ -22,6 +23,9 @@ export interface FileResponse {
   id: string;
   /** ITFSYNC/FULLBACKUP: the records the zip carries (TT-7911). */
   records?: RecordIdentity[];
+  /** Desktop snapshot ITF: the deleted rows the zip carries as archived
+   *  (TT-7904); forgotten once the import is confirmed. */
+  deletes?: OfflineDelete[];
 }
 // Describing the shape of the paratext integration slice of state
 export interface IImportExportState {

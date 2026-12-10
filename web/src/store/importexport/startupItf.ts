@@ -14,6 +14,7 @@ import {
 } from '../../utils/itfReconnectRun';
 import logError, { Severity } from '../../utils/logErrorService';
 import { markItfImported } from '../../utils/needItfSync';
+import { forgetOfflineDeletes } from '../../utils/offlineDeletes';
 import type { ItfSyncFile } from './itfSyncExport';
 import { queueItf, snapshotItf } from './exportReconnectItf';
 import { uploadItfSync } from './uploadItfSync';
@@ -164,6 +165,8 @@ export async function sendStartupItfs({
             signal
           );
           await markItfImported(remote, file);
+          // TT-7904: a snapshot ITF's offline-mode deletes were sent.
+          forgetOfflineDeletes(file.offlineDeletes);
           sent = true;
           rows.push(...reportRows(report));
           takes.push(...(file.uploadPendingKeys ?? []));
