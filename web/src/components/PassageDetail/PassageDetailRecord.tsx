@@ -1,5 +1,12 @@
 import { shallowEqual, useSelector } from 'react-redux';
-import { Box, Stack } from '@mui/material';
+import {
+  Box,
+  ListItemIcon,
+  ListItemText,
+  MenuItem,
+  Stack,
+} from '@mui/material';
+import DownloadIcon from '@mui/icons-material/GetAppOutlined';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import PauseIcon from '@mui/icons-material/Pause';
 import StopIcon from '@mui/icons-material/Stop';
@@ -22,6 +29,7 @@ import {
   parseRecordSaveAsWav,
 } from '../../crud/useWavRecorder';
 import { AudioPlayer, AudioPlayerHandle } from '../AudioPlayer';
+import { downloadMediaFileName } from '../downloadMediaFileName';
 import { UnsavedContext } from '../../context/UnsavedContext';
 import { HotKeyContext } from '../../context/HotKeyContext';
 import Uploader from '../Uploader';
@@ -31,6 +39,7 @@ import VersionDlg from '../AudioTab/VersionDlg';
 import { usePassageVernacularVersionCount } from '../AudioTab/usePassageVersionAudioRows';
 import SpeakerName from '../SpeakerName';
 import {
+  audioDownloadSelector,
   mediaTabSelector,
   sharedSelector,
   wsAudioPlayerSelector,
@@ -46,6 +55,7 @@ import {
   pendingUploadIds,
 } from '../../store/upload/pendingMediaUploads';
 import {
+  IAudioDownloadStrings,
   IMediaTabStrings,
   ISharedStrings,
   IWsAudioPlayerStrings,
@@ -61,6 +71,10 @@ export function PassageDetailRecord() {
   const mt: IMediaTabStrings = useSelector(mediaTabSelector, shallowEqual);
   const wt: IWsAudioPlayerStrings = useSelector(
     wsAudioPlayerSelector,
+    shallowEqual
+  );
+  const ta: IAudioDownloadStrings = useSelector(
+    audioDownloadSelector,
     shallowEqual
   );
   const {
@@ -303,6 +317,17 @@ export function PassageDetailRecord() {
     });
   };
 
+  const handleDownload = () => {
+    const mediaRec = getVernacularMediaRec(passageId, memory);
+    if (!currentBlob || !mediaRec) return;
+    const url = URL.createObjectURL(currentBlob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = downloadMediaFileName(mediaRec);
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleAudioChange = (audio: Blob | null) => {
     setCurrentBlob(audio);
     if (audio) markCompleteForBold();
@@ -362,6 +387,14 @@ export function PassageDetailRecord() {
         onReady={() => setBigBusy(false)}
         onAudioChange={handleAudioChange}
         onSelectionChange={(sel) => setSelection(sel)}
+        menuItems={
+          <MenuItem disabled={!currentBlob} onClick={handleDownload}>
+            <ListItemIcon>
+              <DownloadIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>{ta.downloadMedia}</ListItemText>
+          </MenuItem>
+        }
       />
       <Box
         sx={{
