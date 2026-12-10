@@ -6114,7 +6114,7 @@
       </unit>
       <unit id="passageRecord.toobig">
          <segment>
-            <source>File is too large ({0}MB). File Limit is {1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
          </segment>
       </unit>
@@ -6126,7 +6126,7 @@
       </unit>
       <unit id="passageRecord.toobigwarn">
          <segment>
-            <source>File is near size limit {0}/{1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
          </segment>
       </unit>

@@ -119,6 +119,7 @@ const mockState = {
     uploadComplete: '{0} of {1} files uploaded successfully.',
     uploadFailed: 'Upload Failed!',
     pendingUploadQueuedHint: 'See {0}.',
+    fileTooBig: '{0} is {1}MB, over the {2}MB limit.',
   },
   shared: {
     mediaAttached: 'Media attached',
@@ -665,5 +666,61 @@ describe('useMediaUpload', () => {
       mockReporter,
       infoMsg.mock.results.at(-1)?.value
     );
+  });
+
+  describe('upload errors', () => {
+    type UploadCb = (
+      n: number,
+      success: boolean,
+      data?: unknown,
+      errorMessage?: string
+    ) => void;
+
+    /** The cb nextUpload was given for the file at index n. */
+    async function uploadCbFor(n: number): Promise<UploadCb> {
+      const { nextUpload } = require('../store');
+      const calls = (nextUpload as jest.Mock).mock.calls;
+      for (let i = 0; i < 50 && calls.length <= n; i++) await Promise.resolve();
+      expect(calls.length).toBeGreaterThan(n);
+      return calls[n][0].cb as UploadCb;
+    }
+
+    it('a single file that fails reports its own error instead of the summary', async () => {
+      const { result } = renderUploadHook({
+        artifactId: null,
+        passageId: 'psg-1',
+        afterUploadCb: jest.fn().mockResolvedValue(undefined),
+      });
+      const tooBig = 'rec.webm is 31.29MB, over the 20MB limit.';
+
+      const uploadPromise = result.current([makeFile()]);
+      (await uploadCbFor(0))(0, false, undefined, 'rec.webm:toobig:31.29');
+
+      await expect(uploadPromise).rejects.toThrow(tooBig);
+      expect(mockShowMessage).toHaveBeenCalledWith(tooBig, 'error');
+      expect(mockShowMessage).not.toHaveBeenCalledWith(
+        '0 of 1 files uploaded successfully.'
+      );
+    });
+
+    it('several files that fail still show the summary and the general failure', async () => {
+      const { result } = renderUploadHook({
+        artifactId: null,
+        passageId: 'psg-1',
+        afterUploadCb: jest.fn().mockResolvedValue(undefined),
+      });
+
+      const uploadPromise = result.current([
+        makeFile('a.webm'),
+        makeFile('b.webm'),
+      ]);
+      (await uploadCbFor(0))(0, false, undefined, 'a.webm:toobig:31.29');
+      (await uploadCbFor(1))(1, false, undefined, 'b.webm:toobig:32.50');
+
+      await expect(uploadPromise).rejects.toThrow('Upload Failed!');
+      expect(mockShowMessage).toHaveBeenLastCalledWith(
+        '0 of 2 files uploaded successfully.'
+      );
+    });
   });
 });

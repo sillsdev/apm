@@ -13,7 +13,10 @@ const mockFire = (evt: string) =>
 const mockWs = {
   on: jest.fn((evt: string, cb: Handler) => {
     (mockListeners[evt] ||= []).push(cb);
-    return () => {};
+    // The decode listener re-subscribes when its inputs change.
+    return () => {
+      mockListeners[evt] = (mockListeners[evt] ?? []).filter((h) => h !== cb);
+    };
   }),
   once: jest.fn(),
   play: jest.fn(() => mockFire('play')),
@@ -28,6 +31,7 @@ const mockWs = {
   registerPlugin: jest.fn(),
   isPlaying: jest.fn(() => false),
   getDuration: jest.fn(() => 10),
+  getDecodedData: jest.fn(() => ({ numberOfChannels: 1 })),
   getCurrentTime: jest.fn(() => 0),
   getMediaElement: jest.fn(() => ({ load: jest.fn() })),
   getWrapper: jest.fn(() => ({
@@ -84,15 +88,25 @@ jest.mock('../utils/useRecorder', () => ({
 jest.mock('../crud/useUserMedia', () => ({
   useUserMedia: () => mockGetMic,
 }));
-const mockPassage = { isBoldWorkflow: false };
+const mockPassage = { isBoldWorkflow: false, recording: false };
 jest.mock('../context/usePassageDetailContext', () => ({
   __esModule: true,
   default: () => ({
-    recording: false,
+    recording: mockPassage.recording,
     setRecording: jest.fn(),
     isBoldWorkflow: mockPassage.isBoldWorkflow,
+    currentstep: 'step1',
   }),
 }));
+// The Record step's "save as uncompressed WAV" setting.
+const mockStep = { saveAsWav: false };
+jest.mock('../crud/useStepTool', () => ({
+  useStepTool: () => ({ tool: 'record', settings: '' }),
+}));
+jest.mock('../crud/useWavRecorder', () => ({
+  parseRecordSaveAsWav: () => mockStep.saveAsWav,
+}));
+jest.mock('../utils/typeLimit', () => ({ typeLimit: () => 2 }));
 const mockGlobals = { offline: true };
 jest.mock('../context/useGlobal', () => ({
   useGlobal: (key: keyof typeof mockGlobals) => [mockGlobals[key], jest.fn()],
@@ -150,9 +164,15 @@ import {
   type AudioPlayerHandle,
   type AudioPlayerProps,
 } from './AudioPlayer';
+import {
+  estimatedLiveWavBytes,
+  estimatedOpusBytes,
+} from '../utils/mediaRecordSize';
 
 const AUDIO = new Blob(['audio']);
 const DURATION = 10;
+/** Matches the typeLimit mock. */
+const LIMIT_MB = 2;
 
 const emit = (evt: string, ...args: unknown[]) =>
   act(() => (mockListeners[evt] ?? []).forEach((cb) => cb(...args)));
@@ -185,6 +205,8 @@ describe('AudioPlayer', () => {
 
   beforeEach(() => {
     mockListeners = {};
+    mockPassage.recording = false;
+    mockStep.saveAsWav = false;
   });
 
   describe('loading', () => {
@@ -283,6 +305,58 @@ describe('AudioPlayer', () => {
       onDecode(DURATION + 2);
 
       expect(mockWs.setTime).toHaveBeenLastCalledWith(5);
+    });
+  });
+
+  describe('upload size', () => {
+    it('reports the compressed size when the audio decodes', () => {
+      const onSizeChange = jest.fn();
+      renderPlayer({ audioSource: AUDIO, onSizeChange });
+
+      emit('decode', DURATION);
+
+      expect(onSizeChange).toHaveBeenLastCalledWith({
+        status: 'ok',
+        bytes: estimatedOpusBytes(DURATION, 1),
+        limitMb: LIMIT_MB,
+      });
+    });
+
+    it('estimates a WAV save from the length while recording, and leaves the regions alone', () => {
+      mockStep.saveAsWav = true;
+      mockPassage.recording = true;
+      const onReady = jest.fn();
+      const onSizeChange = jest.fn();
+      renderPlayer({ audioSource: AUDIO, onReady, onSizeChange });
+      mockRegions.getRegions.mockClear();
+      mockRegions.addRegion.mockClear();
+
+      emit('decode', 5);
+
+      expect(onReady).toHaveBeenCalledWith(5);
+      expect(onSizeChange).toHaveBeenLastCalledWith({
+        status: 'ok',
+        bytes: estimatedLiveWavBytes(5, 1),
+        limitMb: LIMIT_MB,
+      });
+      expect(mockRegions.getRegions).not.toHaveBeenCalled();
+      expect(mockRegions.addRegion).not.toHaveBeenCalled();
+    });
+
+    it('reports nothing to upload when the audio is cleared', async () => {
+      const onSizeChange = jest.fn();
+      renderLoaded({ showTrash: true, onSizeChange });
+
+      await userEvent.click(button('passage audio menu'));
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: 'passage reset audio' })
+      );
+
+      expect(onSizeChange).toHaveBeenLastCalledWith({
+        status: 'ok',
+        bytes: 0,
+        limitMb: LIMIT_MB,
+      });
     });
   });
 
