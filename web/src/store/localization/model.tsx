@@ -877,6 +877,7 @@ export interface IMainStrings extends Localize.LocalizedStringsMethods {
     "genHierarchicalSample": string;
     "goOffline": string;
     "goOnline": string;
+    "goOnlineReplaces": string;
     "googleSamples": string;
     "helpCenter": string;
     "helpSpreadsheet": string;
