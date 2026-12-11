@@ -25,6 +25,15 @@ describe('extractPtf', () => {
           s3file: 'team/6893_Exodus/EXO015_6893_Exodus.mp3',
         },
       },
+      // listed, but its file is not in the zip
+      {
+        type: 'mediafiles',
+        id: '96025',
+        attributes: {
+          'audio-url': 'media/reading.mp3',
+          s3file: 'team/42_Luke/reading.mp3',
+        },
+      },
       // signed url, not a media/ path
       {
         type: 'mediafiles',
@@ -52,6 +61,7 @@ describe('extractPtf', () => {
     };
   }
 
+  // the zip has Bitter_water but not reading.mp3, which stays as it is locally
   it('renames media entries missing their plan slug and returns them by record', async () => {
     const { api, mod } = load({
       'data/Z_attachedmediafiles.json': {},

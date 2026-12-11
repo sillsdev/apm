@@ -312,7 +312,7 @@ export const useElectronImport = () => {
         if (err.errno !== -4058)
           reportError(orbitInfo(err, `Delete failed for ${where}`));
       }
-      await extractPtf(zipRef.current, where);
+      const mediaRenames = await extractPtf(zipRef.current, where);
       //get the exported date from SILTranscriber file
       const dataDate = await getFileText(where, 'SILTranscriber');
       let versionstr = '3';
@@ -335,6 +335,7 @@ export const useElectronImport = () => {
         user,
         errorReporter,
         offlineSetup,
+        mediaRenames,
       });
       const userLastTimeKey = localUserKey(LocalKey.time);
       const lastTime = localStorage.getItem(userLastTimeKey) || '';

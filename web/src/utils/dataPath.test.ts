@@ -141,6 +141,24 @@ describe('dataPath', () => {
     );
   });
 
+  it('a bare s3file with its plan slug names the file a signed url downloads', async () => {
+    // download (signed url) and the missing-files scan (bare s3file) must agree
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    const fromUrl = { localname: '' };
+    await mod.dataPath(
+      'https://bucket.s3.amazonaws.com/team/42_Luke/intro.mp3?X=y',
+      mod.PathType.MEDIA,
+      fromUrl
+    );
+    const fromBare = { localname: '' };
+    await mod.dataPath(
+      mod.addPlanSlug('intro.mp3', '42_Luke'),
+      mod.PathType.MEDIA,
+      fromBare
+    );
+    expect(fromBare.localname).toBe(fromUrl.localname);
+  });
+
   it('addPlanSlug leaves names alone without a slug', () => {
     const { mod } = load({ isElectron: true, offlineData: 'offline' });
     expect(mod.addPlanSlug('a.mp3', undefined)).toBe('a.mp3');
