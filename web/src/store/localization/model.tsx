@@ -1901,6 +1901,7 @@ export interface IVerseStrings extends Localize.LocalizedStringsMethods {
     "noReferences": string;
     "noSegments": string;
     "outsideReferences": string;
+    "outsideVersification": string;
     "pasteFormat": string;
     "reference": string;
     "reset": string;

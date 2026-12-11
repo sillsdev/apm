@@ -11285,6 +11285,13 @@
                <context context-type="sourcefile">PassageDetailMarkVerse.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="verse.outsideVersification">
+            <source>WARNING: This reference is outside our versification system.</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">PassageDetailMarkVerses.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="verse.pasteFormat">
             <source>Invalid number of columns on clipboard.</source>
             <target/>
