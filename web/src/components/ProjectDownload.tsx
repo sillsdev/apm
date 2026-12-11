@@ -32,6 +32,8 @@ import { useSelector } from 'react-redux';
 import { sharedSelector, transcriptionTabSelector } from '../selector';
 import { useDispatch } from 'react-redux';
 import { MainAPI } from '@model/main-api';
+import { extractPtf } from '../utils/extractPtf';
+import { mediaRenameOps } from '../crud/mediaRenameOps';
 const ipc = window?.api as MainAPI;
 
 enum Steps {
@@ -224,7 +226,10 @@ export const ProjectDownload = (props: IProps) => {
       (async () => {
         const localPath = await dataPath(exportName, PathType.ZIP);
         const dest = await dataPath();
-        await ipc?.zipStreamExtract(localPath, dest);
+        const renames = await extractPtf(localPath, dest);
+        // records already using media/ paths must follow their renamed files,
+        // queued before the downloaded mark so both are saved together
+        offlineUpdates.push(...mediaRenameOps(memory, renames));
         offlineProjectUpdateFilesDownloaded(
           projectIds[currentStep] ?? '',
           offlineUpdates,
