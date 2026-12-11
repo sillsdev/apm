@@ -15,6 +15,7 @@ import {
 import { isAutosaveMedia, isAutosavePending } from '../../crud/autosaveMedia';
 import { usePassageAudioSave } from './usePassageAudioSave';
 import { useGlobal } from '../../context/useGlobal';
+import { sourceDependentStepIds } from './sourceDependentStepIds';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useStepTool } from '../../crud/useStepTool';
 import {
@@ -99,6 +100,7 @@ export function PassageDetailRecord() {
     isBoldWorkflow,
     setStepComplete,
     stepComplete,
+    orgWorkflowSteps,
   } = usePassageDetailContext();
   const toolId = 'RecordTool';
 
@@ -327,6 +329,9 @@ export function PassageDetailRecord() {
       clearPendingUploads(keyMap, plan, passageId, isAutosavePending);
       if (isBoldWorkflow) {
         setStepComplete(currentstep, false);
+        sourceDependentStepIds(orgWorkflowSteps, currentstep)
+          .filter((stepId) => stepComplete(stepId))
+          .forEach((stepId) => void setStepComplete(stepId, false));
         memory.update((tr: RecordTransformBuilder) =>
           tr.removeRecord({ type: 'mediafile', id: mediafileId }).toOperation()
         );

@@ -5,7 +5,7 @@ import { RecordTransformBuilder } from '@orbit/records';
 import type { SizePackage } from '../useSizeLimit';
 
 const mockSetStepComplete = jest.fn().mockResolvedValue(undefined);
-const mockStepComplete = jest.fn(() => false);
+const mockStepComplete = jest.fn((_stepId: string) => false);
 const mockMemoryUpdate = jest.fn().mockResolvedValue(undefined);
 const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
@@ -55,6 +55,14 @@ const passageDetailCtx = {
   isBoldWorkflow: true,
   setStepComplete: mockSetStepComplete,
   stepComplete: mockStepComplete,
+  orgWorkflowSteps: [
+    ['step-record', 1, 'record'],
+    ['step-careful', 2, 'carefulSpeech'],
+    ['step-done', 3, 'done'],
+  ].map(([id, sequencenum, tool]) => ({
+    id,
+    attributes: { sequencenum, tool: JSON.stringify({ tool }) },
+  })),
 };
 
 jest.mock(
@@ -231,6 +239,7 @@ jest.mock('../../store/upload/pendingMediaUploads', () => ({
 }));
 
 jest.mock('../../crud/useStepTool', () => ({
+  ...jest.requireActual('../../crud/useStepTool'),
   useStepTool: () => ({ settings: {} }),
 }));
 
@@ -412,6 +421,32 @@ describe('PassageDetailRecord BOLD step completion', () => {
       type: 'mediafile',
       id: 'mf1',
     });
+  });
+
+  it('marks a complete Careful speech step incomplete when the source recording is cleared (TT-7461)', () => {
+    mockStepComplete.mockImplementation(
+      (stepId: string) => stepId !== 'step-done'
+    );
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).toHaveBeenCalledWith('step-careful', false);
+    expect(mockSetStepComplete).not.toHaveBeenCalledWith('step-done', false);
+  });
+
+  it('leaves dependent steps alone when the source recording is cleared outside BOLD', () => {
+    passageDetailCtx.isBoldWorkflow = false;
+    mockStepComplete.mockReturnValue(true);
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).not.toHaveBeenCalled();
   });
 });
 
