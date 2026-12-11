@@ -47,12 +47,38 @@ describe('extractPtf', () => {
       'data/Z_attachedmediafiles.json': {},
       'media/02.15_Bitter_water.mp3': {},
     });
-    await mod.extractPtf('C:/x.ptf', 'C:/data');
-    expect(api.zipStreamExtract).toHaveBeenCalledWith('C:/x.ptf', 'C:/data', {
+    const rename = await mod.extractPtf('C:/x.ptf', 'C:/data');
+    const expected = {
+      'media/02.15_Bitter_water.mp3':
+        'media/02.15_Bitter_water_6893_Exodus.mp3',
+    };
+    expect(api.zipStreamExtract).toHaveBeenCalledWith(
+      'C:/x.ptf',
+      'C:/data',
+      expected
+    );
+    expect(rename).toEqual(expected);
+    expect(api.zipStreamClose).toHaveBeenCalledWith('zip1');
+  });
+
+  it('mediaDocRenames accepts one resource object as data', () => {
+    const { mod } = load({});
+    expect(mod.mediaDocRenames({ data: mediaDoc.data[0] })).toEqual({
       'media/02.15_Bitter_water.mp3':
         'media/02.15_Bitter_water_6893_Exodus.mp3',
     });
-    expect(api.zipStreamClose).toHaveBeenCalledWith('zip1');
+  });
+
+  it('mediaDocRenames skips shapes it does not expect', () => {
+    const { mod } = load({});
+    expect(mod.mediaDocRenames(null)).toEqual({});
+    expect(mod.mediaDocRenames({})).toEqual({});
+    expect(mod.mediaDocRenames({ data: [] })).toEqual({});
+    expect(
+      mod.mediaDocRenames({
+        data: [null, { attributes: { 'audio-url': 5, s3file: 'a/b/c' } }],
+      })
+    ).toEqual({});
   });
 
   it('extracts unchanged when the zip has no mediafile data', async () => {
