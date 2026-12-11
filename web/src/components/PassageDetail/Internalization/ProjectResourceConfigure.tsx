@@ -17,6 +17,8 @@ import {
   SectionResource,
   BookName,
   IState,
+  Passage,
+  Plan,
 } from '../../../model';
 import {
   Box,
@@ -39,7 +41,8 @@ import { NamedRegions, updateSegments } from '../../../utils/namedSegments';
 import { findRecord } from '../../../crud/tryFindRecord';
 import { related } from '../../../crud/related';
 import { useOrganizedBy } from '../../../crud/useOrganizedBy';
-import { sectionLabel, passageLabel } from './internalizeLabels';
+import { flatSectionLabel, passageLabel } from './internalizeLabels';
+import { passageCompare } from '../../../crud/passage';
 import {
   resourceSelector,
   sharedSelector,
@@ -179,6 +182,8 @@ interface ICell {
    * string used to build the saved resource topic.
    */
   info?: IInfo;
+  /** Flat-plan section row: the passage holding the section's reference. */
+  refPassage?: Passage;
   readOnly?: boolean;
   width?: number;
   className?: string;
@@ -286,6 +291,29 @@ export const ProjectResourceConfigure = (props: IProps) => {
     setDatax(newData);
     dataRef.current = newData;
   };
+
+  // A row takes its own audio segment when it is a passage, or a section with
+  // none of its passages selected (always the case in a flat plan, whose
+  // selection lists sections only). A section followed by its passages is a
+  // header whose limits span its passages' segments.
+  // In a flat plan a section's book/reference live on its single passage;
+  // return it so the row can be labelled by reference. Undefined otherwise.
+  const flatRefPassage = (info: IInfo) => {
+    const plan = findRecord(memory, 'plan', related(info.section, 'plan')) as
+      Plan | undefined;
+    if (!plan?.attributes?.flat) return undefined;
+    const ids = (related(info.section, 'passages') ?? []) as RecordIdentity[];
+    return ids
+      .map((p) => findRecord(memory, 'passage', p.id) as Passage | undefined)
+      .filter((p): p is Passage => Boolean(p))
+      .sort(passageCompare)[0];
+  };
+
+  const isSegmentRow = (info: IInfo[], ix: number) =>
+    info[ix]?.passage !== undefined ||
+    !info.some(
+      (o) => o.passage !== undefined && o.section?.id === info[ix]?.section?.id
+    );
   // TODO cleanup in next PR: this only mounts on the wizard's Configure step,
   // after `items` is set, so the table could be built once as lazy initial state
   // instead of in an effect (mind the handleSegment call).
@@ -316,6 +344,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
         // screen, recomputed per render so it tracks language changes.
         const cells = rowCells(['', fullReference(v), '']);
         cells[ColName.Ref].info = v;
+        if (!v.passage) cells[ColName.Ref].refPassage = flatRefPassage(v);
         newData.push(cells);
       });
       infoRef.current = newInfo;
@@ -427,9 +456,8 @@ export const ProjectResourceConfigure = (props: IProps) => {
 
   const loadPastedSegments = (newData: ICell[][]) => {
     const duration = media?.attributes.duration || 0;
-    const psgIndexes = items.map((r) => r?.type === 'passage');
     const segBoundaries = newData
-      .filter((r, i) => i > 0 && psgIndexes[i - 1])
+      .filter((r, i) => i > 0 && isSegmentRow(infoRef.current, i - 1))
       .map((s) => s[ColName.Limits].value); //should be like "0.0-34.9"
     let regs = segBoundaries
       .map((b: string) => {
@@ -549,12 +577,12 @@ export const ProjectResourceConfigure = (props: IProps) => {
     const secI = new Map<number, number>();
     regions.forEach((r) => {
       const v = prettySegment(r);
-      while (ix < ilen && infoRef.current[ix].passage === undefined) {
+      while (ix < ilen && !isSegmentRow(infoRef.current, ix)) {
         secI.set(infoRef.current[ix].secNum, ix + 1);
         ix += 1;
         newData.push(dataRef.current[ix]);
       }
-      if (ix < ilen) {
+      if (ix < ilen && infoRef.current[ix].passage !== undefined) {
         const [vStart, vEnd] = v.split('-').map((n) => Number.parseFloat(n));
         const secNum = infoRef.current[ix].secNum;
         if (regs.has(secNum)) {
@@ -631,7 +659,12 @@ export const ProjectResourceConfigure = (props: IProps) => {
     if (!cell.info) return cell.value;
     const label = cell.info.passage
       ? passageLabel(cell.info.passage, labelBookData)
-      : sectionLabel(cell.info.section, organizedBy);
+      : flatSectionLabel(
+          cell.info.section,
+          cell.refPassage,
+          labelBookData,
+          organizedBy
+        );
     return label || cell.value;
   };
 

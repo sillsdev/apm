@@ -20,6 +20,22 @@ export function sectionLabel(section: Section, organizedBy: string): string {
   );
 }
 
+/**
+ * Flat-plan section label. A flat section's book and reference live on its
+ * single passage, so show that reference (e.g. "Luke 4:1-13"); fall back to
+ * [[sectionLabel]] when the passage or its reference is missing.
+ */
+export function flatSectionLabel(
+  section: Section,
+  refPassage: Passage | undefined,
+  bookData: BookName[] = [],
+  organizedBy: string
+): string {
+  return refPassage?.attributes?.reference
+    ? passageLabel(refPassage, bookData)
+    : sectionLabel(section, organizedBy);
+}
+
 /** Passage label: book + reference (e.g. "Genesis 1:1-3"). */
 export function passageLabel(
   passage: Passage,
