@@ -460,7 +460,8 @@ export default function MediaTitle(props: IProps) {
   };
 
   const handleNoClose = () => {
-    if (canSaveRecording) showMessage(t.unsavedChanges);
+    if (saveRequested(recToolId)) showMessage(t.saving);
+    else if (canSaveRecording) showMessage(t.unsavedChanges);
     else setShowRecorder(false);
   };
 
@@ -499,6 +500,7 @@ export default function MediaTitle(props: IProps) {
           title={t.provideAudio.replace('{0}', curText)}
           isOpen={showRecorder}
           onOpen={handleNoClose}
+          showTopCloseButton={!saveRequested(recToolId)}
         >
           <TitleTabs
             onRecording={onMyRecording}
