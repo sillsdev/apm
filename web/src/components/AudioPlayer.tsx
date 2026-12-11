@@ -71,6 +71,8 @@ import { toError } from '../utils/toError';
 import { isUserFixableMicError } from '../utils/isUserFixableMicError';
 import { UploadType } from './UploadType';
 import { useStepTool } from '../crud/useStepTool';
+import { orgDefaultFeatures, useOrgDefaults } from '../crud/useOrgDefaults';
+import type { IFeatures } from './Team/TeamSettings';
 import { parseRecordSaveAsWav } from '../crud/useWavRecorder';
 import { estimateSize, type SizePackage } from './useSizeLimit';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -380,6 +382,9 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     const limitMb = typeLimit(UploadType.Media);
     const [offline] = useGlobal('offline');
     const [reporter] = useGlobal('errorReporter');
+    const { getOrgDefault } = useOrgDefaults();
+    // Read each render: Team Settings changes org defaults in place.
+    const features = getOrgDefault(orgDefaultFeatures) as IFeatures | undefined;
     const {
       progress: conversionProcessing,
       suppressNoise,
@@ -1131,7 +1136,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                   <ListItemText>{t.selectMicrophoneMenu}</ListItemText>
                 </MenuItem>
               )}
-              {allowRecord && !isBoldWorkflow && (
+              {allowRecord && !isBoldWorkflow && features?.noNoise && (
                 <MenuItem
                   aria-label={`${label} reduce noise`}
                   disabled={!hasLoadedAudio}
@@ -1146,7 +1151,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                   <ListItemText>{t.reduceNoiseAi}</ListItemText>
                 </MenuItem>
               )}
-              {allowRecord && !isBoldWorkflow && (
+              {allowRecord && !isBoldWorkflow && features?.deltaVoice && (
                 <MenuItem
                   aria-label={`${label} convert voice`}
                   disabled={!hasLoadedAudio}
@@ -1164,7 +1169,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                   <ListItemText>{t.convertVoiceAi}</ListItemText>
                 </MenuItem>
               )}
-              {allowRecord && !isBoldWorkflow && (
+              {allowRecord && !isBoldWorkflow && features?.normalize && (
                 <MenuItem
                   aria-label={`${label} normalize`}
                   disabled={!hasLoadedAudio}

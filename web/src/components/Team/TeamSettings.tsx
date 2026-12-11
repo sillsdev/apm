@@ -47,7 +47,6 @@ import {
   useTeamWorkflowProcess,
   WorkflowProgression,
 } from '../../crud';
-import { isElectron } from '../../../api-variable';
 
 import { FeatureSlug } from './FeatureSlug';
 import ReferenceTextVoicesDialog, {
@@ -303,21 +302,19 @@ export function TeamSettings(props: IProps) {
                     />
                   </Stack>
                 )}
-                {isElectron && (
-                  <Stack direction="row" spacing={1}>
-                    <FormControlLabel
-                      control={
-                        <Checkbox
-                          checked={
-                            values?.features?.[FeatureSlug.Normalize] ?? false
-                          }
-                          onChange={handleFeatures(FeatureSlug.Normalize)}
-                        />
-                      }
-                      label={t.normalize}
-                    />
-                  </Stack>
-                )}
+                <Stack direction="row" spacing={1}>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={
+                          values?.features?.[FeatureSlug.Normalize] ?? false
+                        }
+                        onChange={handleFeatures(FeatureSlug.Normalize)}
+                      />
+                    }
+                    label={t.normalize}
+                  />
+                </Stack>
               </FormControl>
             </Stack>
           </FormControl>
