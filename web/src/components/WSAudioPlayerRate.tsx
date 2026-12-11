@@ -9,6 +9,7 @@ import { useSelector } from 'react-redux';
 import { wsAudioPlayerSelector } from '../selector';
 import { shallowEqual } from 'react-redux';
 import { HotKeyContext } from '../context/HotKeyContext';
+import { PLAYBACK_SPEEDS as SPEEDS } from '../utils/playbackSpeeds';
 
 const AngleDoubleUp = FaAngleDoubleUp as unknown as React.FC<IconBaseProps>;
 const AngleDoubleDown = FaAngleDoubleDown as unknown as React.FC<IconBaseProps>;
@@ -20,8 +21,9 @@ const toolbarProp = {
   display: 'flex',
 } as SxProps;
 
-const MIN_SPEED = 0.25;
-const MAX_SPEED = 4;
+const MIN_SPEED = SPEEDS[0];
+const MAX_SPEED = SPEEDS[SPEEDS.length - 1];
+const SPEED_MARKS = SPEEDS.map((value) => ({ value }));
 const SLOWER_KEY = 'F4,CTRL+4';
 const FASTER_KEY = 'F5,CTRL+5';
 
@@ -54,13 +56,17 @@ function WSAudioPlayerRate(props: IProps) {
 
   const handleFaster = () => {
     if (playbackRateRef.current === MAX_SPEED || recording) return false;
-    setPlaybackRate(Math.min(MAX_SPEED, playbackRateRef.current * 2));
+    setPlaybackRate(
+      SPEEDS.find((s) => s > playbackRateRef.current) ?? MAX_SPEED
+    );
     return true;
   };
 
   const handleSlower = () => {
     if (playbackRateRef.current === MIN_SPEED || recording) return false;
-    setPlaybackRate(Math.max(MIN_SPEED, playbackRateRef.current / 2));
+    setPlaybackRate(
+      SPEEDS.filter((s) => s < playbackRateRef.current).pop() ?? MIN_SPEED
+    );
     return true;
   };
   useEffect(() => {
@@ -100,13 +106,7 @@ function WSAudioPlayerRate(props: IProps) {
               aria-label="ios slider"
               value={playbackRate}
               step={null}
-              marks={[
-                { value: 0.25 }, //, label: '0.25x' },
-                { value: 0.5 },
-                { value: 1 },
-                { value: 2 },
-                { value: 4 },
-              ]}
+              marks={SPEED_MARKS}
               min={MIN_SPEED}
               max={MAX_SPEED}
               valueLabelDisplay="on"

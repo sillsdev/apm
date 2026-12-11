@@ -4780,6 +4780,18 @@
             <target/>
          </segment>
       </unit>
+      <unit id="mediaActions.playbackSpeed">
+         <segment>
+            <source>Playback speed</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="mediaActions.playbackSpeedValue">
+         <segment>
+            <source>{0}x</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="mediaActions.stop">
          <segment>
             <source>Stop</source>

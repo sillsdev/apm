@@ -5575,6 +5575,20 @@
                <context context-type="sourcefile">MediaActions.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="mediaActions.playbackSpeed">
+            <source>Playback speed</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">MinimalAudioPlayer.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="mediaActions.playbackSpeedValue">
+            <source>{0}x</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">MinimalAudioPlayer.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="mediaActions.stop">
             <source>Stop</source>
             <target/>

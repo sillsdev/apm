@@ -90,7 +90,7 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-type Props = { mediaId: string; clip?: TimeRange };
+type Props = { mediaId: string; clip?: TimeRange; playbackRate?: number };
 const renderPlayer = (props: Props, onFinish = jest.fn()) =>
   renderHook((p: Props) => useLazyAudio({ ...p, onFinish }), {
     initialProps: props,
@@ -228,6 +228,17 @@ describe('useLazyAudio', () => {
   // be dragged before the first play. The seek lands on the empty element
   // (browsers keep it as the default playback start position) and must not be
   // rewound when playback starts.
+  it('plays at the requested speed, including after the media loads', () => {
+    const props = { mediaId: 'm1', playbackRate: 1.5 };
+    const { rerender } = renderPlaying(props);
+    expect(audios[0].playbackRate).toBe(1.5);
+
+    rerender({ ...props, playbackRate: 0.75 });
+
+    expect(audios[0].playbackRate).toBe(0.75);
+    expect(audios[0].defaultPlaybackRate).toBe(0.75);
+  });
+
   it('a seek before the first play is where playback starts', () => {
     const props = { mediaId: 'm1', clip: { start: 10, end: 20 } };
     const { result, rerender } = renderPlayer(props);
