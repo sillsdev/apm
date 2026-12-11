@@ -5,6 +5,7 @@ interface Props {
   playKey: number;
   onPlaybackComplete: () => void;
   onPlayStatus?: (playing: boolean) => void;
+  highlightPlay?: boolean;
 }
 
 export default function LwcTranslationReferencePlayer({
