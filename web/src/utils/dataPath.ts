@@ -17,9 +17,9 @@ export enum PathType {
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** Whether a name ends with _<slug> (_l<slug> offline), before any .verNN, __<id> or extension. */
+/** Whether a name ends with _<slug> (_l<slug> offline), followed only by .verNN or __<id>. */
 const hasPlanSlug = (fileName: string, slug: string) =>
-  new RegExp(`_l?${escapeRegExp(slug)}(?=$|[._])`).test(
+  new RegExp(`_l?${escapeRegExp(slug)}(\\.ver\\d+|__[^_.]+)*$`).test(
     path.basename(fileName, path.extname(fileName))
   );
 

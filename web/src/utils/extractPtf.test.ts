@@ -75,6 +75,32 @@ describe('extractPtf', () => {
     expect(api.zipStreamClose).toHaveBeenCalledWith('zip1');
   });
 
+  it('keeps the name of a file that records would rename differently', async () => {
+    const { api, mod } = load({
+      'data/Z_attachedmediafiles.json': {},
+      'media/02.15_Bitter_water.mp3': {},
+    });
+    // a supporting plan's record shares the file but has another plan folder
+    mediaDoc.data.push({
+      type: 'mediafiles',
+      id: '96099',
+      attributes: {
+        'audio-url': from,
+        s3file: 'team/42_Luke/02.15_Bitter_water.mp3',
+      },
+    });
+    try {
+      expect(await mod.extractPtf('C:/x.ptf', 'C:/data')).toEqual([]);
+      expect(api.zipStreamExtract).toHaveBeenCalledWith(
+        'C:/x.ptf',
+        'C:/data',
+        {}
+      );
+    } finally {
+      mediaDoc.data.pop();
+    }
+  });
+
   it('mediaDocRenames accepts one resource object as data', () => {
     const { mod } = load({});
     expect(mod.mediaDocRenames({ data: mediaDoc.data[0] })).toEqual([

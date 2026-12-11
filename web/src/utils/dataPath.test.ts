@@ -174,6 +174,10 @@ describe('dataPath', () => {
     expect(mod.addPlanSlug('intro_42_Luke__a1b2.mp3', '42_Luke')).toBe(
       'intro_42_Luke__a1b2.mp3'
     );
+    // a slug followed by another plan's slug is not the end of the name
+    expect(mod.addPlanSlug('intro_42_Luke_43_Acts.mp3', '42_Luke')).toBe(
+      'intro_42_Luke_43_Acts_42_Luke.mp3'
+    );
   });
 
   it('inMediaFolder refuses names that decode past the media folder', async () => {

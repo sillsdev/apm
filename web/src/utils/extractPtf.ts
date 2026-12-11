@@ -59,8 +59,15 @@ export const ptfMediaRenames = async (zipPath: string) => {
   } finally {
     await ipc.zipStreamClose(zip);
   }
-  // a record may be listed without its file: only rename files in the zip
-  return renames.filter((r) => names.includes(r.from));
+  // a record may be listed without its file: only rename files in the zip.
+  // Records sharing a file but naming it differently keep its name.
+  const to = new Map<string, Set<string>>();
+  renames.forEach((r) =>
+    to.set(r.from, (to.get(r.from) ?? new Set()).add(r.to))
+  );
+  return renames.filter(
+    (r) => names.includes(r.from) && to.get(r.from)?.size === 1
+  );
 };
 
 /** Extract a PTF, giving its media files their plan slug; returns the renames. */

@@ -9,7 +9,7 @@ import {
   Project,
   ISharedStrings,
 } from '../model';
-import { IAxiosStatus } from '../store/AxiosStatus';
+import { errorStatus, IAxiosStatus } from '../store/AxiosStatus';
 import { useSnackBar } from '../hoc/SnackBar';
 import Progress from '../control/UploadProgress';
 import Confirm from './AlertDialog';
@@ -226,7 +226,19 @@ export const ProjectDownload = (props: IProps) => {
       (async () => {
         const localPath = await dataPath(exportName, PathType.ZIP);
         const dest = await dataPath();
-        const renames = await extractPtf(localPath, dest);
+        let renames;
+        try {
+          renames = await extractPtf(localPath, dest);
+        } catch (err) {
+          // not marked downloaded: go on to the next project
+          logError(Severity.error, errorReporter, err as Error);
+          showTitledMessage(
+            t.error,
+            translateError(errorStatus(-1, (err as Error).message))
+          );
+          setProgress(Steps.Error);
+          return;
+        }
         // records already using media/ paths must follow their renamed files,
         // queued before the downloaded mark so both are saved together
         offlineUpdates.push(...mediaRenameOps(memory, renames));

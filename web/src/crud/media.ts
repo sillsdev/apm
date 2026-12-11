@@ -156,7 +156,12 @@ export const getMediaName = (rec: MediaFile | null, memory: Memory) => {
   return cleanFileName(val);
 };
 
-export const getMediaEaf = (mediaRec: MediaFile, memory: Memory): string => {
+/** fileName: the audio's name beside the EAF, when it differs from the record's */
+export const getMediaEaf = (
+  mediaRec: MediaFile,
+  memory: Memory,
+  fileName?: string
+): string => {
   const mediaAttr = mediaRec && mediaRec.attributes;
   const transcription = mediaAttr?.transcription || '';
   const encTranscript = transcription
@@ -182,12 +187,14 @@ export const getMediaEaf = (mediaRec: MediaFile, memory: Memory): string => {
   const audioUrl = mediaAttr && mediaAttr.audioUrl;
   const audioBase = audioUrl && audioUrl.split('?')[0];
   const audioName = audioBase && audioBase.split('/').pop();
-  const filename = audioName
-    ? audioName
-    : path.basename(
-        mediaAttr.originalFile,
-        path.extname(mediaAttr.originalFile)
-      ) + ext;
+  const filename = fileName
+    ? fileName
+    : audioName
+      ? audioName
+      : path.basename(
+          mediaAttr.originalFile,
+          path.extname(mediaAttr.originalFile)
+        ) + ext;
   const parser = new DOMParser();
   const xmlDoc = parser.parseFromString(eaf(), 'text/xml');
   updateXml('@DATE', xmlDoc, DateTime.now().setLocale('en').toISO());
