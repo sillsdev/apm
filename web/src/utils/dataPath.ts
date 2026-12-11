@@ -15,9 +15,17 @@ export enum PathType {
   REFERENCE_TEXT = 'referencetext',
 }
 
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Whether a name ends with _<slug> (_l<slug> offline), before any .verNN, __<id> or extension. */
+const hasPlanSlug = (fileName: string, slug: string) =>
+  new RegExp(`_l?${escapeRegExp(slug)}(?=$|[._])`).test(
+    path.basename(fileName, path.extname(fileName))
+  );
+
 /** Add _<slug> before the extension unless the name already has the slug. */
 export const addPlanSlug = (fileName: string, slug?: string) => {
-  if (!slug || path.basename(fileName).includes(slug)) return fileName;
+  if (!slug || hasPlanSlug(fileName, slug)) return fileName;
   const ext = path.extname(fileName);
   return `${fileName.slice(0, fileName.length - ext.length)}_${slug}${ext}`;
 };
@@ -46,6 +54,21 @@ const s3PlanSlug = (url: string) => {
 // media folder, so add the slug to keep one plan's file from being used for another's.
 const localMediaName = (url: string, fileName: string) =>
   addPlanSlug(decodeURIComponent(fileName), s3PlanSlug(url));
+
+/**
+ * Whether a local name is inside the media folder (or a subfolder from a
+ * decoded %2F). An encoded .. or \ can decode past it, so check before writing
+ * or deleting. "\" is made "/" first because Windows will treat it as one.
+ */
+export const inMediaFolder = (localName: string) => {
+  const homeDir = localStorage.getItem('home') ?? '';
+  // without a home dir the folder would be relative: never match
+  if (!homeDir || !localName) return false;
+  const canon = (p: string) => path.normalize(p.replace(/\\/g, '/'));
+  const mediaRoot =
+    canon(path.join(homeDir, offlineData, PathType.MEDIA)) + '/';
+  return canon(localName).startsWith(mediaRoot);
+};
 
 export const dataPath = async (
   relPath: string = '',
