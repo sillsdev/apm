@@ -60,6 +60,7 @@ describe('<MinimalAudioPlayer />', () => {
 
     expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
     expect(screen.getByRole('slider')).toBeDisabled();
+    expect(screen.queryByText(/\d:\d\d/)).not.toBeInTheDocument();
     expect(document.querySelectorAll('time')).toHaveLength(0);
   });
 
@@ -86,7 +87,8 @@ describe('<MinimalAudioPlayer />', () => {
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
     expect(screen.getByRole('slider')).not.toBeDisabled();
     expect(screen.getByRole('slider')).toHaveValue('65');
-    expect(document.querySelectorAll('time')).toHaveLength(2);
+    expect(screen.getByText('1:05')).toBeInTheDocument();
+    expect(screen.getByText('2:05')).toBeInTheDocument();
   });
 
   it('moving the slider seeks within the clip', () => {
