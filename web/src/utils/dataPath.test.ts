@@ -115,6 +115,98 @@ describe('dataPath', () => {
     ).resolves.toBe('');
   });
 
+  it('adds the plan slug from the S3 folder when the file name lacks it', async () => {
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    const out = { localname: '' };
+    await mod.dataPath(
+      'https://bucket.s3.amazonaws.com/team/6893_Exodus/02.15_Bitter_water.mp3?X=y',
+      mod.PathType.MEDIA,
+      out
+    );
+    expect(out.localname).toBe(
+      'C:\\\\home/offline/media/02.15_Bitter_water_6893_Exodus.mp3'
+    );
+  });
+
+  it('keeps an S3 file name that already ends with the plan slug', async () => {
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    const out = { localname: '' };
+    await mod.dataPath(
+      'https://bucket.s3.amazonaws.com/team/6893_Exodus/EXO015_022_l6893_Exodus.mp3',
+      mod.PathType.MEDIA,
+      out
+    );
+    expect(out.localname).toBe(
+      'C:\\\\home/offline/media/EXO015_022_l6893_Exodus.mp3'
+    );
+  });
+
+  it('a bare s3file with its plan slug names the file a signed url downloads', async () => {
+    // download (signed url) and the missing-files scan (bare s3file) must agree
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    const fromUrl = { localname: '' };
+    await mod.dataPath(
+      'https://bucket.s3.amazonaws.com/team/42_Luke/intro.mp3?X=y',
+      mod.PathType.MEDIA,
+      fromUrl
+    );
+    const fromBare = { localname: '' };
+    await mod.dataPath(
+      mod.addPlanSlug('intro.mp3', '42_Luke'),
+      mod.PathType.MEDIA,
+      fromBare
+    );
+    expect(fromBare.localname).toBe(fromUrl.localname);
+  });
+
+  it('addPlanSlug leaves names alone without a slug', () => {
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    expect(mod.addPlanSlug('a.mp3', undefined)).toBe('a.mp3');
+    expect(mod.addPlanSlug('a.mp3', 'p1')).toBe('a_p1.mp3');
+    // offline recordings: the slug is there, before a .verNN
+    expect(mod.addPlanSlug('media/a_lp1.ver02.mp3', 'p1')).toBe(
+      'media/a_lp1.ver02.mp3'
+    );
+    // another plan's slug that contains this one is not this slug
+    expect(mod.addPlanSlug('intro_142_Luke.mp3', '42_Luke')).toBe(
+      'intro_142_Luke_42_Luke.mp3'
+    );
+    expect(mod.addPlanSlug('intro_42_Luke__a1b2.mp3', '42_Luke')).toBe(
+      'intro_42_Luke__a1b2.mp3'
+    );
+    // a slug followed by another plan's slug is not the end of the name
+    expect(mod.addPlanSlug('intro_42_Luke_43_Acts.mp3', '42_Luke')).toBe(
+      'intro_42_Luke_43_Acts_42_Luke.mp3'
+    );
+  });
+
+  it('inMediaFolder refuses names that decode past the media folder', async () => {
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    const local = async (name: string) => {
+      const out = { localname: '' };
+      await mod.dataPath(name, mod.PathType.MEDIA, out);
+      return out.localname;
+    };
+    expect(mod.inMediaFolder(await local('media/sub%2Fa.mp3'))).toBe(true);
+    expect(mod.inMediaFolder(await local('media/..%2F..%2Fx.exe'))).toBe(false);
+    expect(mod.inMediaFolder(await local('media/..%5C..%5Cx.exe'))).toBe(false);
+  });
+
+  it('ptfMediaPath adds the plan slug from the s3file folder to media/ paths', () => {
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    expect(
+      mod.ptfMediaPath(
+        'media/02.15_Bitter_water.mp3',
+        'team/6893_Exodus/02.15_Bitter_water.mp3'
+      )
+    ).toBe('media/02.15_Bitter_water_6893_Exodus.mp3');
+    // no folder in s3file, or not a media/ path: unchanged
+    expect(mod.ptfMediaPath('media/a.mp3', 'a.mp3')).toBe('media/a.mp3');
+    expect(mod.ptfMediaPath('https://x/a.mp3', 'team/p/a.mp3')).toBe(
+      'https://x/a.mp3'
+    );
+  });
+
   it('s3.amazonaws fallback re-tries filename extraction when first exists fails', async () => {
     const seen: string[] = [];
     const { mod, api } = load({

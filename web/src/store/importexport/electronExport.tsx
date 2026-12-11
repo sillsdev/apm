@@ -248,7 +248,7 @@ export async function electronExport(
           if (sendProgress && mx % 50 === 0)
             sendProgress(Math.round((mx * 100) / recs.length));
           if (expType === ExportType.ELAN) {
-            const eafCode = getMediaEaf(mf, memory);
+            const eafCode = getMediaEaf(mf, memory, path.basename(newname));
             const name = path.basename(newname, path.extname(newname)) + '.eaf';
             await ipc?.zipAddFile(zip, mediapath + name, eafCode, 'EAF');
           }
