@@ -184,7 +184,7 @@ const renderAsr = async (
       phonetic={phonetic}
       asrState={asrState}
       force={force}
-      setTranscription={jest.fn()}
+      onAsrResult={jest.fn()}
       onClose={jest.fn()}
     />
   );
@@ -255,6 +255,63 @@ describe('AsrProgress estimated time', () => {
     expect(document.getElementById('asr-time-estimate')).toHaveTextContent(
       'About 1:10 remaining'
     );
+  });
+
+  it('keeps the time remaining when the poll reports clip progress', async () => {
+    jest.useFakeTimers();
+    try {
+      orbitMedia = [mediaWith(60)];
+      mockAxiosPost.mockResolvedValue({
+        data: {
+          data: {
+            id: 'm1',
+            type: 'mediafile',
+            attributes: {
+              duration: 60,
+              transcription: '',
+              segments: trTaskSegments('task-pending'),
+            },
+          },
+        },
+      });
+      mockAxiosGet.mockResolvedValue({
+        state: 'PENDING',
+        result: {
+          items: [
+            {
+              clip: 'a.wav',
+              state: 'PENDING',
+              progress: { completed: 0, total: 1 },
+              segments: [],
+            },
+          ],
+        },
+      });
+      render(
+        <AsrProgress
+          mediaId="m1"
+          phonetic={false}
+          onAsrResult={jest.fn()}
+          onClose={jest.fn()}
+        />
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+        await Promise.resolve();
+      });
+
+      expect(document.getElementById('asr-progress-count')).toHaveTextContent(
+        '0/1'
+      );
+      expect(document.getElementById('asr-time-estimate')).toHaveTextContent(
+        /remaining/
+      );
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('times phonetic runs apart from script runs', async () => {
@@ -359,7 +416,7 @@ describe('AsrProgress in-flight task', () => {
       <AsrProgress
         mediaId="m1"
         phonetic={false}
-        setTranscription={jest.fn()}
+        onAsrResult={jest.fn()}
         forceRefresh={forceRefresh}
         onClose={jest.fn()}
       />
@@ -434,7 +491,7 @@ describe('AsrProgress in-flight task', () => {
       <AsrProgress
         mediaId="m1"
         phonetic={false}
-        setTranscription={jest.fn()}
+        onAsrResult={jest.fn()}
         onClose={onClose}
       />
     );
@@ -459,7 +516,7 @@ describe('AsrProgress in-flight task', () => {
         { name: NamedRegions.Verse, regionInfo: verseInfo },
       ]);
       orbitMedia = [mediaWith(60, localSegments)];
-      const setTranscription = jest.fn();
+      const onAsrResult = jest.fn();
       mockAxiosPost.mockResolvedValue({
         data: {
           data: {
@@ -502,7 +559,7 @@ describe('AsrProgress in-flight task', () => {
         <AsrProgress
           mediaId="m1"
           phonetic={false}
-          setTranscription={setTranscription}
+          onAsrResult={onAsrResult}
           onClose={jest.fn()}
         />
       );
@@ -514,7 +571,10 @@ describe('AsrProgress in-flight task', () => {
         await Promise.resolve();
       });
 
-      expect(setTranscription).toHaveBeenCalledWith('\\v 1-5 one \\v 6-7 two');
+      expect(onAsrResult).toHaveBeenCalledWith({
+        full: '\\v 1-5 one \\v 6-7 two',
+        changed: false,
+      });
     } finally {
       jest.useRealTimers();
     }
@@ -574,14 +634,14 @@ describe('AsrProgress in-flight task', () => {
   const runClipToTranscription = async (
     props: Partial<React.ComponentProps<typeof AsrProgress>>
   ) => {
-    const setTranscription = jest.fn();
+    const onAsrResult = jest.fn();
     jest.useFakeTimers();
     try {
       render(
         <AsrProgress
           mediaId="m1"
           phonetic={false}
-          setTranscription={setTranscription}
+          onAsrResult={onAsrResult}
           onClose={jest.fn()}
           {...props}
         />
@@ -596,49 +656,161 @@ describe('AsrProgress in-flight task', () => {
     } finally {
       jest.useRealTimers();
     }
-    return setTranscription;
+    return onAsrResult;
   };
 
-  it('excludes completed verses when appending (not forced)', async () => {
+  // The whole result goes to the caller; Replace or Insert decides what to
+  // keep against the pane when it is applied (TT-7856).
+  it.each([false, true])('sends the whole result (force %s)', async (force) => {
     orbitMedia = [mediaWith(60, twoVerseLocalSegments())];
     mockForceClipSuccess();
 
-    const setTranscription = await runClipToTranscription({
-      force: false,
-      contentVerses: ['1'],
-    });
+    const onAsrResult = await runClipToTranscription({ force });
 
-    expect(setTranscription).toHaveBeenCalledWith('\\v 2 two-new');
-    expect(setTranscription).not.toHaveBeenCalledWith(
-      expect.stringContaining('\\v 1 ')
-    );
+    expect(onAsrResult).toHaveBeenCalledWith({
+      full: '\\v 1 one-new \\v 2 two-new',
+      changed: force,
+    });
   });
 
-  it('keeps completed verses on forced replace of a partial transcription', async () => {
-    orbitMedia = [mediaWith(60, twoVerseLocalSegments())];
-    mockForceClipSuccess();
+  // TT-7856 stories 4 and 5: run again only to fill empty verses or when the
+  // settings (e.g. the model) differ from the run that made the transcription.
+  describe('on a recording that already has a transcription', () => {
+    const french = (asrMethod?: string) => ({
+      target: 'Alphabet',
+      language: {
+        bcp47: 'fr',
+        languageName: 'French',
+        font: '',
+        rtl: false,
+        spellCheck: false,
+      },
+      asrIso: 'fra',
+      asrMethod,
+      dialect: undefined,
+      selectRoman: false,
+    });
+    const asrRunRegion = (method?: string) => ({
+      name: NamedRegions.AsrRun,
+      regionInfo: JSON.stringify({
+        iso: 'fra',
+        method,
+        phonetic: false,
+        romanize: false,
+      }),
+    });
+    const verseRegion = () =>
+      (JSON.parse(twoVerseLocalSegments()) as object[])[0];
+    const mediaOf = (transcription: string, regions: object[]) =>
+      ({
+        id: 'm1',
+        type: 'mediafile',
+        attributes: {
+          duration: 60,
+          transcription,
+          segments: JSON.stringify(regions),
+        },
+      }) as unknown as MediaFileD;
 
-    const setTranscription = await runClipToTranscription({
-      force: true,
-      contentVerses: ['1'],
+    beforeEach(() => {
+      mockAxiosPost.mockImplementation(() => new Promise(() => undefined));
     });
 
-    expect(setTranscription).toHaveBeenCalledWith(
-      '\\v 1 one-new \\v 2 two-new'
-    );
-  });
+    it('runs to fill verses that have no words', async () => {
+      orbitMedia = [mediaOf('\\v 1 words \\v 2 ', [verseRegion()])];
 
-  it('delivers a full result on forced replace when every verse was already transcribed', async () => {
-    orbitMedia = [mediaWith(60, twoVerseLocalSegments())];
-    mockForceClipSuccess();
+      await renderAsr(false, french());
 
-    const setTranscription = await runClipToTranscription({
-      force: true,
-      contentVerses: ['1', '2'],
+      expect(mockAxiosPost).toHaveBeenCalled();
     });
 
-    expect(setTranscription).toHaveBeenCalledWith(
-      '\\v 1 one-new \\v 2 two-new'
-    );
+    it('judges by the editor text when a verse was cleared but not saved', async () => {
+      orbitMedia = [mediaOf('\\v 1 words \\v 2 more', [verseRegion()])];
+
+      render(
+        <AsrProgress
+          mediaId="m1"
+          phonetic={false}
+          asrState={french()}
+          onAsrResult={jest.fn()}
+          getCurrentText={() => '\\v 1 words \\v 2 '}
+          onClose={jest.fn()}
+        />
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(mockAxiosPost).toHaveBeenCalled();
+    });
+
+    it('stops when every timed verse has words', async () => {
+      orbitMedia = [mediaOf('\\v 1 words \\v 2 more', [verseRegion()])];
+
+      await renderAsr(false, french());
+
+      expect(mockAxiosPost).not.toHaveBeenCalled();
+    });
+
+    it('runs when the transcription came from another model', async () => {
+      orbitMedia = [mediaOf('done', [asrRunRegion(undefined)])];
+
+      await renderAsr(false, french('mms'));
+
+      expect(mockAxiosPost).toHaveBeenCalled();
+    });
+
+    it('stops when the transcription came from the same settings', async () => {
+      orbitMedia = [mediaOf('done', [asrRunRegion('mms')])];
+
+      await renderAsr(false, french('mms'));
+
+      expect(mockAxiosPost).not.toHaveBeenCalled();
+    });
+
+    it('takes a transcription with no record to be from the default model', async () => {
+      orbitMedia = [mediaOf('done', [])];
+
+      await renderAsr(false, french('mms'));
+
+      expect(mockAxiosPost).toHaveBeenCalled();
+    });
+
+    it('marks the result changed when the model differs', async () => {
+      orbitMedia = [
+        mediaOf('\\v 1 old \\v 2 old', [verseRegion(), asrRunRegion()]),
+      ];
+      mockForceClipSuccess();
+
+      const onAsrResult = await runClipToTranscription({
+        asrState: french('mms'),
+      });
+
+      expect(onAsrResult).toHaveBeenCalledWith({
+        full: '\\v 1 one-new \\v 2 two-new',
+        changed: true,
+      });
+    });
+
+    it('saves the settings of a finished run on the recording', async () => {
+      orbitMedia = [mediaOf('', [verseRegion()])];
+      mockForceClipSuccess();
+
+      await runClipToTranscription({ asrState: french('mms') });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const saved = mockProjectSegmentSave.mock.calls.at(-1)?.[0].segments;
+      const region = (
+        JSON.parse(saved ?? '[]') as { name: string; regionInfo: string }[]
+      ).find((r) => r.name === NamedRegions.AsrRun);
+      expect(JSON.parse(region?.regionInfo ?? '{}')).toEqual({
+        iso: 'fra',
+        method: 'mms',
+        phonetic: false,
+        romanize: false,
+      });
+    });
   });
 });

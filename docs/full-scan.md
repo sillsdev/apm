@@ -21,6 +21,7 @@ docker run -d --name sonarqube -p 9000:9000 sonarqube:community
 3. Choose Create project → Local project, use the key `apm-vite`, and generate a token.
 
 4. Setup a admin token on Administration, Security, User.
+   SH: I couldn't find such a place, but I did find something under My Account (under my avatar) -> Security -> Generate Tokens. The token should start with squ (not sqp which is a project token)
 
 Put the token in your environment SONAR_TOKEN
 

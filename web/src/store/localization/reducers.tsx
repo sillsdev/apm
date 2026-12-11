@@ -1246,9 +1246,9 @@ const initialState = {
 			"save": "Save",
 			"saving": "Saving...",
 			"title": "Record/Edit Audio",
-			"toobig": "File is too large ({0}MB). File Limit is {1}MB",
+			"toobig": "Estimated size: {0}/{1}MB.",
 			"tooBigAfterCompression": "Our estimate was incorrect. The file is too large after compression ({0}MB). File Limit is {1}MB",
-			"toobigwarn": "File is near size limit {0}/{1}MB",
+			"toobigwarn": "Estimated size: {0}/{1}MB.",
 			"uncompressed": "Uncompressed",
 		}
 	}),
@@ -1477,7 +1477,7 @@ const initialState = {
 	"publishLevel": new LocalizedStrings({
 		"en": {
 			"none": "Not Published - not visible outside this project",
-			"bibleRequired": "You must have set up a Bible Id and Name in the Team Settings to publish to {0} or {1}.",
+			"bibleRequired": "A Bible Id and Bible Name are required to publish to {0} or {1}.",
 			"beta": "Beta - visible on the {0} website when using the beta parameter (not available in the app)",
 			"public": "Public - visible to everyone using {0} website or app",
 		}
@@ -1814,11 +1814,14 @@ const initialState = {
 			"aiWillContinueDifferentLanguage": "Use the settings gear on {0} button to see the transcription using a different language.",
 			"asrChooseLanguage": "Choose the language of this recording for automatic transcription.",
 			"asrFailure": "FAILURE",
+			"asrInsert": "Insert",
 			"asrMethod": "Method",
 			"asrMethodDefault": "{0} (Default)",
 			"asrMethodHint": "Choose a specific method only if the default method is not working well.",
 			"asrPending": "PENDING",
 			"asrQueued": "QUEUED",
+			"asrReplace": "Replace",
+			"asrReplaceExisting": "Replace the existing transcription with the new auto transcription, or insert it so both are available?",
 			"asrRequestFailed": "Speech recognition settings could not be loaded.",
 			"asrSaveFailed": "Speech recognition settings could not be saved.",
 			"asrSaveTeamDefault": "Save as team default",

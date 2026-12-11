@@ -31,7 +31,15 @@ import {
 import { useBibleMedia } from '../crud/useBibleMedia';
 import { useSnackBar } from '../hoc/SnackBar';
 import { useOrbitData } from '../hoc/useOrbitData';
-import MediaTitle from '../control/MediaTitle';
+import MediaTitle, { mediaTitleToolIds } from '../control/MediaTitle';
+
+const isoKey = 'iso-';
+const bibleNameKey = 'bibleName-';
+/** The unsaved-changes tools for this section's language and Bible name. */
+export const publishToolIds = [
+  ...mediaTitleToolIds(isoKey),
+  ...mediaTitleToolIds(bibleNameKey),
+];
 
 const GridContainerRow = styled(Grid)<GridProps>(() => ({
   display: 'flex',
@@ -57,12 +65,15 @@ interface IProps {
   team?: Organization;
   bible?: Bible;
   readonly?: boolean;
+  /** Locks every field, including Bible Id, e.g. while saving. */
+  disabled?: boolean;
   /** True when `bible` is owned by another team, regardless of whether that
    * team's organization record (and thus `ownerName`) has loaded. */
   foreignOwner?: boolean;
   ownerName?: string;
+  defaultExpanded?: boolean;
   setValue: (what: string, value: string, init?: boolean) => void;
-  onChanged: (changed: boolean) => void;
+  onChanged?: (changed: boolean) => void;
   onRecording: (recording: boolean) => void;
   // setCanSave: (canSave: boolean) => void;
   bibles: Array<Bible>;
@@ -74,8 +85,10 @@ export function PublishExpansion(props: IProps) {
     team,
     bible,
     readonly,
+    disabled,
     foreignOwner,
     ownerName,
+    defaultExpanded,
     setValue,
     onChanged,
     onRecording,
@@ -199,14 +212,14 @@ export function PublishExpansion(props: IProps) {
 
   const onMyRecording = (recording: boolean) => {
     if (recording) {
-      onChanged(true);
+      onChanged?.(true);
     }
     onRecording && onRecording(recording);
   };
   const handleLanguageChange = useCallback(
     (lang: ILanguage) => {
       setLanguage(lang);
-      onChanged(true);
+      onChanged?.(true);
       if (bibleId) setBibleIdError(bibleIdIsValid(bibleId));
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -261,7 +274,7 @@ export function PublishExpansion(props: IProps) {
 
   return (
     <Box sx={{ width: '100%', my: 1 }}>
-      <Accordion>
+      <Accordion defaultExpanded={defaultExpanded}>
         <AccordionSummary
           expandIcon={<ExpandMoreIcon />}
           aria-controls="panel1a-content"
@@ -297,6 +310,7 @@ export function PublishExpansion(props: IProps) {
                   error={bibleIdError !== ''}
                   sx={{ width: '100%' }}
                   required
+                  disabled={disabled}
                 />
                 <LightTooltip title={t.bibleIdExplain}>
                   <Link
@@ -313,7 +327,7 @@ export function PublishExpansion(props: IProps) {
             </Box>
             <div>
               <MediaTitle
-                titlekey={'iso-'}
+                titlekey={isoKey}
                 language={language}
                 label={t.language.replace(': {0}', '')}
                 mediaId={isoMediafile}
@@ -324,10 +338,10 @@ export function PublishExpansion(props: IProps) {
                 onRecording={onMyRecording}
                 useplan={mediaplan}
                 onMediaIdChange={(mediaId: string) => setIsoMediafile(mediaId)}
-                disabled={readonly ?? false}
+                disabled={readonly || disabled}
               />
               <MediaTitle
-                titlekey={'bibleName-'}
+                titlekey={bibleNameKey}
                 label={t.biblename}
                 mediaId={bibleMediafile}
                 title={bibleName}
@@ -339,7 +353,7 @@ export function PublishExpansion(props: IProps) {
                 onMediaIdChange={(mediaId: string) =>
                   setBibleMediafile(mediaId)
                 }
-                disabled={readonly ?? false}
+                disabled={readonly || disabled}
               />
             </div>
             <TextField
@@ -349,7 +363,7 @@ export function PublishExpansion(props: IProps) {
               onChange={handleChangeDescription}
               variant="outlined"
               sx={{ width: '100%', marginTop: '5px' }}
-              disabled={readonly ?? false}
+              disabled={readonly || disabled}
             />
             <TextField
               id="copyright"
@@ -358,7 +372,7 @@ export function PublishExpansion(props: IProps) {
               onChange={handleChangeCopyright}
               variant="outlined"
               sx={{ width: '100%', marginTop: '8px' }}
-              disabled={readonly ?? false}
+              disabled={readonly || disabled}
             />
           </FormGroup>
         </AccordionDetails>

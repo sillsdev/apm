@@ -7132,7 +7132,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="passageRecord.toobig">
-            <source>File is too large ({0}MB). File Limit is {1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaRecord.tsx</context>
@@ -7146,7 +7146,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="passageRecord.toobigwarn">
-            <source>File is near size limit {0}/{1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaRecord.tsx</context>
@@ -8414,7 +8414,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="publishLevel.bibleRequired">
-            <source>You must have set up a Bible Id and Name in the Team Settings to publish to {0} or {1}.</source>
+            <source>A Bible Id and Bible Name are required to publish to {0} or {1}.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">ConfirmPublishDialog.tsx</context>
@@ -10213,6 +10213,13 @@
                <context context-type="sourcefile">AsrProgress.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="transcriber.asrInsert">
+            <source>Insert</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">TranscribeAsrDialogs.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="transcriber.asrMethod">
             <source>Method</source>
             <target/>
@@ -10246,6 +10253,20 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">AsrProgress.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.asrReplace">
+            <source>Replace</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">TranscribeAsrDialogs.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.asrReplaceExisting">
+            <source>Replace the existing transcription with the new auto transcription, or insert it so both are available?</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">TranscribeAsrDialogs.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="transcriber.asrRequestFailed">

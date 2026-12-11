@@ -1,7 +1,8 @@
 /// <reference types="jest" />
 import React from 'react';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { RecordTransformBuilder } from '@orbit/records';
+import type { SizePackage } from '../useSizeLimit';
 
 const mockSetStepComplete = jest.fn().mockResolvedValue(undefined);
 const mockStepComplete = jest.fn(() => false);
@@ -9,6 +10,7 @@ const mockMemoryUpdate = jest.fn().mockResolvedValue(undefined);
 const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
+const mockSetSaveOnLeave = jest.fn();
 
 const PENDING_WARN_TEXT =
   'A recording for this passage is already pending upload. Recording it again will replace the existing pending recording. Do you want to continue?';
@@ -19,7 +21,10 @@ const REMOTE_IDS: Record<string, string> = { plan1: '101', p1: '201' };
 
 let capturedPlayerProps: {
   onAudioChange?: (audio: Blob | null) => void;
+  onSizeChange?: (size: SizePackage) => void;
 } | null = null;
+
+let capturedSaveProps: { enabled?: boolean } | null = null;
 
 let capturedUploaderProps: {
   finish?: (mediaRemoteIds?: string[]) => Promise<void>;
@@ -61,7 +66,13 @@ jest.mock(
 jest.mock('../AudioPlayer', () => {
   const ReactActual = jest.requireActual<typeof import('react')>('react');
   const MockAudioPlayer = ReactActual.forwardRef(
-    (props: { onAudioChange?: (audio: Blob | null) => void }, ref) => {
+    (
+      props: {
+        onAudioChange?: (audio: Blob | null) => void;
+        onSizeChange?: (size: SizePackage) => void;
+      },
+      ref
+    ) => {
       capturedPlayerProps = props;
       ReactActual.useImperativeHandle(ref, () => ({
         startRecording: mockStartRecording,
@@ -78,10 +89,13 @@ jest.mock('../AudioPlayer', () => {
 });
 
 jest.mock('./usePassageAudioSave', () => ({
-  usePassageAudioSave: () => ({
-    save: jest.fn().mockResolvedValue(undefined),
-    saving: false,
-  }),
+  usePassageAudioSave: (props: { enabled?: boolean }) => {
+    capturedSaveProps = props;
+    return {
+      save: jest.fn().mockResolvedValue(undefined),
+      saving: false,
+    };
+  },
 }));
 
 jest.mock(
@@ -174,6 +188,7 @@ jest.mock('../../context/UnsavedContext', () => {
         clearRequested: jest.fn(() => false),
         clearCompleted: jest.fn(),
         waitForSave: jest.fn(),
+        setSaveOnLeave: mockSetSaveOnLeave,
       },
     }),
   };
@@ -252,6 +267,10 @@ jest.mock('../../selector', () => ({
     stopTip: 'Stop [{0}]',
     pauseTip: 'Pause [{0}]',
   })),
+  passageRecordSelector: jest.fn(() => ({
+    toobig: 'Too big {0}MB/{1}MB',
+    toobigwarn: 'Near {0}/{1}MB',
+  })),
 }));
 
 jest.mock('react-redux', () => ({
@@ -302,6 +321,7 @@ const resetState = () => {
   localStorage.clear();
   capturedPlayerProps = null;
   capturedUploaderProps = null;
+  capturedSaveProps = null;
   mockStepComplete.mockReturnValue(false);
   passageDetailCtx.isBoldWorkflow = true;
   passageDetailCtx.mediafileId = 'mf1';
@@ -392,6 +412,37 @@ describe('PassageDetailRecord BOLD step completion', () => {
       type: 'mediafile',
       id: 'mf1',
     });
+  });
+});
+
+describe('PassageDetailRecord save on leave', () => {
+  beforeEach(resetState);
+
+  it('is not saved on leave while it has no audio to save', () => {
+    renderRecord();
+
+    expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', false);
+  });
+
+  it('is saved on leave once the audio changes', () => {
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(new Blob(['audio']));
+    });
+
+    expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', true);
+  });
+
+  it('stops being saved on leave when it unmounts', () => {
+    const { unmount } = renderRecord();
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(new Blob(['audio']));
+    });
+
+    unmount();
+
+    expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', false);
   });
 });
 
@@ -528,5 +579,25 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
     expect(mockClearPendingUploads).toHaveBeenCalledWith(...CLEAR_ARGS);
     expect(mockStartRecording).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-testid="uploader-open"]')).toBeNull();
+  });
+});
+
+describe('PassageDetailRecord upload size', () => {
+  beforeEach(resetState);
+
+  it('shows the size error and stops the automatic save when the audio is over the limit', () => {
+    renderRecord();
+    expect(capturedSaveProps?.enabled).toBe(true);
+
+    act(() => {
+      capturedPlayerProps!.onSizeChange!({
+        status: 'over',
+        bytes: 2_500_000,
+        limitMb: 2,
+      });
+    });
+
+    expect(screen.getByText('Too big 2.50MB/2MB')).toBeInTheDocument();
+    expect(capturedSaveProps?.enabled).toBe(false);
   });
 });

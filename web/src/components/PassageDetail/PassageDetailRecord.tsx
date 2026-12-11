@@ -1,5 +1,5 @@
 import { shallowEqual, useSelector } from 'react-redux';
-import { Box, Stack } from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import PauseIcon from '@mui/icons-material/Pause';
 import StopIcon from '@mui/icons-material/Stop';
@@ -22,6 +22,7 @@ import {
   parseRecordSaveAsWav,
 } from '../../crud/useWavRecorder';
 import { AudioPlayer, AudioPlayerHandle } from '../AudioPlayer';
+import { sizeMessage, type SizePackage } from '../useSizeLimit';
 import { UnsavedContext } from '../../context/UnsavedContext';
 import { HotKeyContext } from '../../context/HotKeyContext';
 import Uploader from '../Uploader';
@@ -32,10 +33,12 @@ import { usePassageVernacularVersionCount } from '../AudioTab/usePassageVersionA
 import SpeakerName from '../SpeakerName';
 import {
   mediaTabSelector,
+  passageRecordSelector,
   sharedSelector,
   wsAudioPlayerSelector,
 } from '../../selector';
 import { loadBlobAsync } from '../../utils';
+import { toError } from '../../utils/toError';
 import { RecordKeyMap, RecordTransformBuilder } from '@orbit/records';
 import { useStepPermissions } from '../../utils/useStepPermission';
 import { isLinkedNote } from '../../crud/isLinkedNote';
@@ -47,6 +50,7 @@ import {
 } from '../../store/upload/pendingMediaUploads';
 import {
   IMediaTabStrings,
+  IPassageRecordStrings,
   ISharedStrings,
   IWsAudioPlayerStrings,
 } from '../../model';
@@ -63,6 +67,10 @@ export function PassageDetailRecord() {
     wsAudioPlayerSelector,
     shallowEqual
   );
+  const rt: IPassageRecordStrings = useSelector(
+    passageRecordSelector,
+    shallowEqual
+  );
   const {
     startSave,
     saveCompleted,
@@ -72,6 +80,7 @@ export function PassageDetailRecord() {
     clearRequested,
     clearCompleted,
     waitForSave,
+    setSaveOnLeave,
   } = useContext(UnsavedContext).state;
   const { subscribe, unsubscribe, localizeHotKey } =
     useContext(HotKeyContext).state;
@@ -111,6 +120,9 @@ export function PassageDetailRecord() {
   // Audio in the player.
   const [currentBlob, setCurrentBlob] = useState<Blob | null>();
   const [speaker, setSpeaker] = useState('');
+  const [estimatedSize, setEstimatedSize] = useState<SizePackage>();
+  const sizeWarning = sizeMessage(estimatedSize, rt);
+  const overLimit = estimatedSize?.status === 'over';
 
   const passageId = useMemo(
     () => related(sharedResource, 'passage') ?? passage.id,
@@ -132,12 +144,11 @@ export function PassageDetailRecord() {
   const { save } = usePassageAudioSave({
     passageId,
     currentBlob,
-    edited,
-    enabled: canRecord && !recording && !busy,
+    savedBlob,
+    enabled: canRecord && !recording && !busy && !overLimit,
     performedBy: speaker,
     mimeType: saveAsWav ? 'audio/wav' : undefined,
-    onStored: (blob) =>
-      setSavedBlob((prev) => (prev === savedBlob ? blob : prev)),
+    onStored: setSavedBlob,
   });
 
   useEffect(() => {
@@ -146,15 +157,28 @@ export function PassageDetailRecord() {
   }, [edited, busy]);
 
   useEffect(() => {
+    setSaveOnLeave(toolId, canSave);
+    return () => setSaveOnLeave(toolId, false);
+    // setSaveOnLeave is left out: the provider recreates it every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canSave]);
+
+  useEffect(() => {
     if (!saveRequested(toolId)) {
       if (clearRequested(toolId)) clearCompleted(toolId);
+      return;
+    }
+    // Saving would fail, so report the size instead.
+    if (overLimit) {
+      saveCompleted(toolId, sizeWarning);
       return;
     }
     setBigBusy(true);
     void save()
       .then(
         () => saveCompleted(toolId),
-        () => saveCompleted(toolId, ts.NoSaveWoMedia)
+        (err: unknown) =>
+          saveCompleted(toolId, toError(err).message || ts.NoSaveWoMedia)
       )
       .finally(() => setBigBusy(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -353,6 +377,7 @@ export function PassageDetailRecord() {
         showCut={!isBoldWorkflow}
         showTrash
         onReady={() => setBigBusy(false)}
+        onSizeChange={setEstimatedSize}
         onAudioChange={handleAudioChange}
         onSelectionChange={(sel) => setSelection(sel)}
       />
@@ -378,13 +403,24 @@ export function PassageDetailRecord() {
         </Box>
         {currentBlob && (
           <Button
-            disabled={!canSave || recording}
+            disabled={!canSave || recording || overLimit}
             onClick={() => startSave(toolId)}
           >
             {ts.save}
           </Button>
         )}
       </Box>
+      {sizeWarning && (
+        <Typography
+          sx={{
+            p: 1,
+            alignSelf: 'center',
+            color: overLimit ? 'alert.main' : 'warning.dark',
+          }}
+        >
+          {sizeWarning}
+        </Typography>
+      )}
 
       {/* Record */}
       {canRecord && (

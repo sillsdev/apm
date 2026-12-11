@@ -6114,7 +6114,7 @@
       </unit>
       <unit id="passageRecord.toobig">
          <segment>
-            <source>File is too large ({0}MB). File Limit is {1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
          </segment>
       </unit>
@@ -6126,7 +6126,7 @@
       </unit>
       <unit id="passageRecord.toobigwarn">
          <segment>
-            <source>File is near size limit {0}/{1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
          </segment>
       </unit>
@@ -7212,7 +7212,7 @@
       </unit>
       <unit id="publishLevel.bibleRequired">
          <segment>
-            <source>You must have set up a Bible Id and Name in the Team Settings to publish to {0} or {1}.</source>
+            <source>A Bible Id and Bible Name are required to publish to {0} or {1}.</source>
             <target/>
          </segment>
       </unit>
@@ -8752,6 +8752,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="transcriber.asrInsert">
+         <segment>
+            <source>Insert</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="transcriber.asrMethod">
          <segment>
             <source>Method</source>
@@ -8779,6 +8785,18 @@
       <unit id="transcriber.asrQueued">
          <segment>
             <source>QUEUED</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.asrReplace">
+         <segment>
+            <source>Replace</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.asrReplaceExisting">
+         <segment>
+            <source>Replace the existing transcription with the new auto transcription, or insert it so both are available?</source>
             <target/>
          </segment>
       </unit>

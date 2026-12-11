@@ -2,7 +2,7 @@
  * TT-7656: Note Details category picker must show cached categories immediately
  * even when the Orbit remote request queue is busy (mid-work-session).
  */
-import React from 'react';
+import React, { useState, type ComponentProps } from 'react';
 import { Provider } from 'react-redux';
 import { legacy_createStore as createStore, combineReducers } from 'redux';
 import LocalizedStrings from 'react-localization';
@@ -15,6 +15,10 @@ import SnackBarProvider from '../../hoc/SnackBar';
 import { ArtifactCategoryType } from '../../crud';
 import localizationReducer from '../../store/localization/reducers';
 import SelectArtifactCategory from './SelectArtifactCategory';
+
+type CategorySaveRef = NonNullable<
+  ComponentProps<typeof SelectArtifactCategory>['categorySaveRef']
+>;
 
 const TEAM_ID = 'team-1';
 
@@ -108,6 +112,58 @@ const noteCategories: RecordsByKey = {
       note: true,
       color: '',
       specialuse: 'chapter',
+    },
+    relationships: {
+      organization: { data: { type: 'organization', id: TEAM_ID } },
+      titleMediafile: { data: null },
+    },
+  },
+  // A global and a team Scripture resource category share the slug (TT-7735).
+  'artifactcategory:scr-global': {
+    id: 'scr-global',
+    type: 'artifactcategory',
+    keys: { remoteId: '104' },
+    attributes: {
+      categoryname: 'scripture',
+      discussion: false,
+      resource: true,
+      note: false,
+      color: '',
+      specialuse: '',
+    },
+    relationships: {
+      organization: { data: null },
+      titleMediafile: { data: null },
+    },
+  },
+  'artifactcategory:res-notes': {
+    id: 'res-notes',
+    type: 'artifactcategory',
+    keys: { remoteId: '106' },
+    attributes: {
+      categoryname: 'Team Notes',
+      discussion: false,
+      resource: true,
+      note: false,
+      color: '',
+      specialuse: '',
+    },
+    relationships: {
+      organization: { data: { type: 'organization', id: TEAM_ID } },
+      titleMediafile: { data: null },
+    },
+  },
+  'artifactcategory:scr-team': {
+    id: 'scr-team',
+    type: 'artifactcategory',
+    keys: { remoteId: '105' },
+    attributes: {
+      categoryname: 'scripture',
+      discussion: false,
+      resource: true,
+      note: false,
+      color: '',
+      specialuse: '',
     },
     relationships: {
       organization: { data: { type: 'organization', id: TEAM_ID } },
@@ -225,18 +281,57 @@ describe('SelectArtifactCategory (TT-7656)', () => {
     cy.intercept('GET', '**/api/AmIOnline/', { statusCode: 200, body: {} });
   });
 
-  const mountSelect = () => {
+  // A toggle button stands in for the General Resource radio, which is what
+  // adds and removes defaultCategoryIfEmpty in ResourceData.
+  const DefaultToggleHost = (props: {
+    type: ArtifactCategoryType;
+    initCategory: string;
+    categorySaveRef?: CategorySaveRef | undefined;
+    defaultOn: boolean;
+  }) => {
+    const [defaultOn, setDefaultOn] = useState(props.defaultOn);
+    return (
+      <>
+        <button
+          data-cy="toggle-default"
+          onClick={() => setDefaultOn((v) => !v)}
+        >
+          toggle
+        </button>
+        <SelectArtifactCategory
+          type={props.type}
+          initCategory={props.initCategory}
+          defaultCategoryIfEmpty={defaultOn ? { slug: 'scripture' } : undefined}
+          required={false}
+          allowNew
+          categorySaveRef={props.categorySaveRef}
+        />
+      </>
+    );
+  };
+
+  const mountSelect = ({
+    type = ArtifactCategoryType.Note,
+    initCategory = 'cat1',
+    categorySaveRef,
+    defaultOn = false,
+  }: {
+    type?: ArtifactCategoryType;
+    initCategory?: string;
+    categorySaveRef?: CategorySaveRef;
+    defaultOn?: boolean;
+  } = {}) => {
     memory = createMockMemory(noteCategories);
     cy.mount(
       <Provider store={mockStore}>
         <GlobalProvider init={createInitialState()}>
           <DataProvider dataStore={memory}>
             <SnackBarProvider>
-              <SelectArtifactCategory
-                type={ArtifactCategoryType.Note}
-                initCategory="cat1"
-                required={false}
-                allowNew
+              <DefaultToggleHost
+                type={type}
+                initCategory={initCategory}
+                categorySaveRef={categorySaveRef}
+                defaultOn={defaultOn}
               />
             </SnackBarProvider>
           </DataProvider>
@@ -279,5 +374,56 @@ describe('SelectArtifactCategory (TT-7656)', () => {
     // Typed text must survive — late setCategoryId(init) + setInputVal(currentName)
     // used to wipe it when categories finally arrived.
     categoryInput().should('have.value', 'My New Category');
+  });
+
+  const mountResource = (opts: {
+    initCategory?: string;
+    defaultOn?: boolean;
+    categorySaveRef?: CategorySaveRef;
+  }) =>
+    mountSelect({
+      type: ArtifactCategoryType.Resource,
+      initCategory: '',
+      ...opts,
+    });
+
+  it("fills an empty field with the team's own category matching the default slug(TT-7735)", () => {
+    const saveRef: CategorySaveRef = { current: null };
+    mountResource({ defaultOn: true, categorySaveRef: saveRef });
+
+    categoryInput().should('have.value', 'Scripture');
+    // Untouched field: save returns the resolved id, the team's over the global.
+    cy.then(() => saveRef.current?.()).should('eq', 'scr-team');
+  });
+
+  it('no longer passing a default does not remove an already-applied default', () => {
+    mountResource({});
+    categoryInput().should('have.value', '');
+    cy.get('[data-cy=toggle-default]').click();
+    categoryInput().should('have.value', 'Scripture');
+    cy.get('[data-cy=toggle-default]').click();
+    categoryInput().should('have.value', 'Scripture');
+  });
+
+  it('does not replace an initial category with the default (TT-7735)', () => {
+    mountResource({ initCategory: 'res-notes', defaultOn: true });
+    categoryInput().should('have.value', 'Team Notes');
+  });
+
+  it('does not replace a picked category with the default (TT-7735)', () => {
+    const saveRef: CategorySaveRef = { current: null };
+    mountResource({ categorySaveRef: saveRef });
+    categoryInput().click();
+    cy.contains('li', 'Team Notes').click();
+    cy.get('[data-cy=toggle-default]').click();
+    categoryInput().should('have.value', 'Team Notes');
+    cy.then(() => saveRef.current?.()).should('eq', 'res-notes');
+  });
+
+  it('does not replace a typed new category with the default (TT-7735)', () => {
+    mountResource({});
+    categoryInput().type('Brand New');
+    cy.get('[data-cy=toggle-default]').click();
+    categoryInput().should('have.value', 'Brand New');
   });
 });

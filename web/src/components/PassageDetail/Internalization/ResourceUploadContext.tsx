@@ -3,12 +3,6 @@ import type { MediaUploadControlsRef } from '../../MediaUploadContent';
 import type { UploadType } from '../../UploadType';
 import type { PendingRestoreInput } from '../../../store/upload/pendingMediaUploads';
 
-export interface IDeferredUpload {
-  onNext: () => void;
-  // for the wizard to trigger the real upload later
-  controlsRef: RefObject<MediaUploadControlsRef>;
-}
-
 /**
  * What the add-resource wizard's Upload step (ResourceUploadStep and its
  * ResourceRecordPanel) needs from the wizard.
@@ -37,8 +31,12 @@ export interface IResourceUploadContext {
   beforeUpload?: (() => Promise<void>) | undefined;
   cancelled: RefObject<boolean>;
   pendingRestore?: PendingRestoreInput | undefined;
-  // for the general-resource flow, which defers uploading the media until the next step
-  deferred?: IDeferredUpload | undefined;
+  // The active source registers its submit here. The step's footer calls it,
+  // or, when deferred, the wizard does from SelectSections.
+  controlsRef: RefObject<MediaUploadControlsRef>;
+  // Set for the general-resource flow, which defers uploading the media until
+  // the next step
+  onNext?: (() => void) | undefined;
 }
 
 export const ResourceUploadContext =

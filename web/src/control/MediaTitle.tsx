@@ -149,6 +149,12 @@ interface IProps {
   sectionId?: string;
 }
 
+/** The unsaved-changes tool ids a MediaTitle registers: its title and its recording. */
+export const mediaTitleToolIds = (titlekey: string) => [
+  'MediaTitle-' + titlekey,
+  'MediaTitle-' + titlekey + 'rec',
+];
+
 export default function MediaTitle(props: IProps) {
   const {
     titlekey,
@@ -220,8 +226,10 @@ export default function MediaTitle(props: IProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toolsChanged, canSaveRecording]);
 
-  const toolId = useMemo(() => 'MediaTitle-' + titlekey, [titlekey]);
-  const recToolId = useMemo(() => toolId + 'rec', [toolId]);
+  const [toolId, recToolId] = useMemo(
+    () => mediaTitleToolIds(titlekey),
+    [titlekey]
+  );
 
   useEffect(() => {
     if (prevTitleKeyRef.current !== titlekey) {

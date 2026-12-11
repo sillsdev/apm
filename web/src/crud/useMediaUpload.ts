@@ -325,6 +325,7 @@ export const useMediaUpload = ({
         .replace('{2}', typeLimit(effectiveType).toString());
     }
     if (!silent) showMessage(msg, AlertSeverity.Error);
+    return msg;
   };
 
   /** Pull uploaded mediafiles from the server so their remote ids map to
@@ -340,8 +341,9 @@ export const useMediaUpload = ({
   };
 
   /**
-   * Upload one file; resolves its mediaId ('' on normal failure). Ids pulled
-   * here (for afterUploadCb) are added to `pulled` so `run` doesn't re-pull them.
+   * Upload one file; resolves its mediaId ('' on normal failure) and the
+   * error it reported. Ids pulled here (for afterUploadCb) are
+   * added to `pulled` so `run` doesn't re-pull them.
    */
   const uploadOne = (
     files: File[],
@@ -350,7 +352,7 @@ export const useMediaUpload = ({
     pulled: Set<string>,
     silent: boolean
   ) =>
-    new Promise<string>((resolve, reject) => {
+    new Promise<{ id: string; error: string }>((resolve, reject) => {
       const vndRecord = buildRecord(files[n] as File);
       nextUpload({
         record: vndRecord,
@@ -361,7 +363,9 @@ export const useMediaUpload = ({
         errorReporter: reporter,
         uploadType: effectiveType,
         cb: (idx, upOk, data, errorMessage) => {
-          if (errorMessage) showUploadError(errorMessage, silent);
+          const error = errorMessage
+            ? showUploadError(errorMessage, silent)
+            : '';
           void (async () => {
             try {
               const id = await itemComplete(idx, upOk, data, files);
@@ -380,7 +384,7 @@ export const useMediaUpload = ({
                   // follow-up failed; the upload itself is finished.
                 }
               }
-              resolve(id);
+              resolve({ id, error });
             } catch (e) {
               reject(e);
             }
@@ -424,11 +428,12 @@ export const useMediaUpload = ({
 
     const ids: string[] = [];
     const pulled = new Set<string>();
+    let lastError = '';
     for (let n = 0; n < staged.length; n += 1) {
       if (cancelled?.current) break;
       // A thrown bookkeeping error (offline createMedia) aborts the batch; a
       // normal upload failure resolves '' and we carry on to the next file.
-      const id = await uploadOne(
+      const { id, error } = await uploadOne(
         staged,
         n,
         !skipImportExportWait && n === 0 && startedBusy,
@@ -436,12 +441,16 @@ export const useMediaUpload = ({
         silent
       );
       if (id) ids.push(id);
+      if (error) lastError = error;
       setComplete(Math.min(((n + 1) * 100) / staged.length, 100));
     }
 
     await pullMedia(ids.filter((id) => !pulled.has(id)));
     uploadComplete();
-    if (!silent)
+
+    const singleFileError =
+      staged.length === 1 && ids.length === 0 ? lastError : '';
+    if (!silent && !singleFileError)
       showMessage(
         t.uploadComplete
           .replace('{0}', String(ids.length))
@@ -463,7 +472,7 @@ export const useMediaUpload = ({
         );
       }
     }
-    if (ids.length === 0) throw new Error(t.uploadFailed);
+    if (ids.length === 0) throw new Error(singleFileError || t.uploadFailed);
     return true;
   };
 
