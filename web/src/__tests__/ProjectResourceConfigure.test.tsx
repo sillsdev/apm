@@ -435,16 +435,37 @@ describe('ProjectResourceConfigure', () => {
   });
 
   it('puts each segment on its section row in a flat plan (TT-6936)', () => {
+    mockRecords.set('pl1', {
+      type: 'plan',
+      id: 'pl1',
+      attributes: { flat: true },
+    });
     const flatSections = [1, 2, 3].map((n) => ({
       ...defSec,
       attributes: { ...defSec.attributes, sequencenum: n, name: `Sec ${n}` },
       id: `fs${n}`,
+      relationships: {
+        ...defSec.relationships,
+        passages: { data: [{ type: 'passage', id: `fp${n}` }] },
+      },
     }));
     flatSections.forEach((s) => mockRecords.set(s.id, s));
+    [1, 2, 3].forEach((n) =>
+      mockRecords.set(`fp${n}`, {
+        ...defPass,
+        id: `fp${n}`,
+        attributes: {
+          ...defPass.attributes,
+          sequencenum: 1,
+          reference: `4:${n}0-${n}9`,
+        },
+      })
+    );
     try {
       runTest({
         media: defMedia,
         items: flatSections.map((s) => ({ type: 'section', id: s.id })),
+        bookData: [{ code: 'LUK', abbr: 'Lk' }],
       });
       act(() => {
         mockOnSegment?.(
@@ -464,6 +485,11 @@ describe('ProjectResourceConfigure', () => {
         .slice(1)
         .map((r) => r.children[0].textContent?.trim());
       expect(limits).toEqual(['0.0-9.5', '9.5-19.5', '19.5-29.0']);
+      // Reference column shows each flat section's passage reference
+      const refs = Array.from(tbody?.children ?? [])
+        .slice(1)
+        .map((r) => r.children[1].textContent?.trim());
+      expect(refs).toEqual(['Lk 4:10-19', 'Lk 4:20-29', 'Lk 4:30-39']);
       expect(screen.getByText(/Create 3 resources/)).toBeInTheDocument();
     } finally {
       mockRecords.clear();

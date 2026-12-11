@@ -17,6 +17,8 @@ import {
   SectionResource,
   BookName,
   IState,
+  Passage,
+  Plan,
 } from '../../../model';
 import {
   Box,
@@ -39,7 +41,8 @@ import { NamedRegions, updateSegments } from '../../../utils/namedSegments';
 import { findRecord } from '../../../crud/tryFindRecord';
 import { related } from '../../../crud/related';
 import { useOrganizedBy } from '../../../crud/useOrganizedBy';
-import { sectionLabel, passageLabel } from './internalizeLabels';
+import { flatSectionLabel, passageLabel } from './internalizeLabels';
+import { passageCompare } from '../../../crud/passage';
 import {
   resourceSelector,
   sharedSelector,
@@ -179,6 +182,8 @@ interface ICell {
    * string used to build the saved resource topic.
    */
   info?: IInfo;
+  /** Flat-plan section row: the passage holding the section's reference. */
+  refPassage?: Passage;
   readOnly?: boolean;
   width?: number;
   className?: string;
@@ -291,6 +296,19 @@ export const ProjectResourceConfigure = (props: IProps) => {
   // none of its passages selected (always the case in a flat plan, whose
   // selection lists sections only). A section followed by its passages is a
   // header whose limits span its passages' segments.
+  // In a flat plan a section's book/reference live on its single passage;
+  // return it so the row can be labelled by reference. Undefined otherwise.
+  const flatRefPassage = (info: IInfo) => {
+    const plan = findRecord(memory, 'plan', related(info.section, 'plan')) as
+      Plan | undefined;
+    if (!plan?.attributes?.flat) return undefined;
+    const ids = (related(info.section, 'passages') ?? []) as RecordIdentity[];
+    return ids
+      .map((p) => findRecord(memory, 'passage', p.id) as Passage | undefined)
+      .filter((p): p is Passage => Boolean(p))
+      .sort(passageCompare)[0];
+  };
+
   const isSegmentRow = (info: IInfo[], ix: number) =>
     info[ix]?.passage !== undefined ||
     !info.some(
@@ -326,6 +344,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
         // screen, recomputed per render so it tracks language changes.
         const cells = rowCells(['', fullReference(v), '']);
         cells[ColName.Ref].info = v;
+        if (!v.passage) cells[ColName.Ref].refPassage = flatRefPassage(v);
         newData.push(cells);
       });
       infoRef.current = newInfo;
@@ -640,7 +659,12 @@ export const ProjectResourceConfigure = (props: IProps) => {
     if (!cell.info) return cell.value;
     const label = cell.info.passage
       ? passageLabel(cell.info.passage, labelBookData)
-      : sectionLabel(cell.info.section, organizedBy);
+      : flatSectionLabel(
+          cell.info.section,
+          cell.refPassage,
+          labelBookData,
+          organizedBy
+        );
     return label || cell.value;
   };
 

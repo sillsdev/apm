@@ -4,7 +4,11 @@ import { sectionCompare } from '../../../crud/section';
 import { passageCompare } from '../../../crud/passage';
 import { passageTypeFromRef } from '../../../control/passageTypeFromRef';
 import { PassageTypeEnum } from '../../../model/passageType';
-import { sectionLabel, passageLabel } from './internalizeLabels';
+import {
+  sectionLabel,
+  passageLabel,
+  flatSectionLabel,
+} from './internalizeLabels';
 
 export type SelectSectionRowKind = 'section' | 'passage';
 
@@ -47,7 +51,9 @@ export function buildSelectSectionRows(opts: {
         // defined string — no `?? ''` fallback (which could seed duplicate
         // empty-string keys and break selection mapping).
         recId: section.id,
-        name: sectionLabel(section, organizedBy),
+        name: isFlat
+          ? flatSectionLabel(section, sectionPassages[0], bookData, organizedBy)
+          : sectionLabel(section, organizedBy),
         passages: passageCount.toString(),
         parentId: '',
         kind: 'section',

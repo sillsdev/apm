@@ -1,5 +1,5 @@
 import { buildSelectSectionRows } from './buildSelectSectionRows';
-import { PassageD, SectionD } from '../../../model';
+import { BookName, PassageD, SectionD } from '../../../model';
 
 const section = (
   id: string,
@@ -43,6 +43,31 @@ describe('buildSelectSectionRows', () => {
     expect(rows[0].parentId).toBe('');
     expect(rows[0].passages).toBe('2');
     expect(rows[0].kind).toBe('section');
+  });
+
+  it('labels a flat section by its passage reference (TT-6936)', () => {
+    const rows = buildSelectSectionRows({
+      sections: [section('s1', 1), section('s2', 2)],
+      passages: [passage('p1', 's1', 1, '4:1-13'), passage('p2', 's2', 1, '')],
+      bookData: [{ code: 'GEN', abbr: 'Gen' } as BookName],
+      planId: 'plan-1',
+      isFlat: true,
+      organizedBy,
+    });
+    // s2's passage has no reference, so it falls back to the section name
+    expect(rows.map((r) => r.name)).toEqual(['Gen 4:1-13', 'Section 2']);
+  });
+
+  it('labels a non-flat section by its name', () => {
+    const rows = buildSelectSectionRows({
+      sections: [section('s1', 1)],
+      passages: [passage('p1', 's1', 1, '4:1-13')],
+      bookData: [],
+      planId: 'plan-1',
+      isFlat: false,
+      organizedBy,
+    });
+    expect(rows[0].name).toBe('Section 1');
   });
 
   it('includes passage children when not flat', () => {
