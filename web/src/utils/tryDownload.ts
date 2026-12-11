@@ -1,4 +1,4 @@
-import { dataPath, PathType } from './dataPath';
+import { dataPath, inMediaFolder, PathType } from './dataPath';
 import path from 'path-browserify';
 import { MainAPI } from '@model/main-api';
 const ipc = window?.api as MainAPI;
@@ -14,9 +14,12 @@ export const tryDownload = async (
   localName?: string
 ): Promise<TryDownloadResult> => {
   const local = { localname: '' };
-  const where = await dataPath(localName || url, PathType.MEDIA, local);
+  await dataPath(localName || url, PathType.MEDIA, local);
+  // the name comes from data: never write outside the media folder
+  if (!inMediaFolder(local.localname)) return { ok: false, path: url };
 
-  if (where !== local.localname) {
+  // dataPath can return the local name for a file that is not there yet
+  if (!(await ipc?.exists(local.localname))) {
     try {
       ipc?.createFolder(path.dirname(local.localname));
       console.log('downloading', local.localname, url);

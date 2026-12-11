@@ -167,6 +167,25 @@ describe('dataPath', () => {
     expect(mod.addPlanSlug('media/a_lp1.ver02.mp3', 'p1')).toBe(
       'media/a_lp1.ver02.mp3'
     );
+    // another plan's slug that contains this one is not this slug
+    expect(mod.addPlanSlug('intro_142_Luke.mp3', '42_Luke')).toBe(
+      'intro_142_Luke_42_Luke.mp3'
+    );
+    expect(mod.addPlanSlug('intro_42_Luke__a1b2.mp3', '42_Luke')).toBe(
+      'intro_42_Luke__a1b2.mp3'
+    );
+  });
+
+  it('inMediaFolder refuses names that decode past the media folder', async () => {
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    const local = async (name: string) => {
+      const out = { localname: '' };
+      await mod.dataPath(name, mod.PathType.MEDIA, out);
+      return out.localname;
+    };
+    expect(mod.inMediaFolder(await local('media/sub%2Fa.mp3'))).toBe(true);
+    expect(mod.inMediaFolder(await local('media/..%2F..%2Fx.exe'))).toBe(false);
+    expect(mod.inMediaFolder(await local('media/..%5C..%5Cx.exe'))).toBe(false);
   });
 
   it('ptfMediaPath adds the plan slug from the s3file folder to media/ paths', () => {

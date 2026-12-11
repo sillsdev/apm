@@ -431,6 +431,9 @@ export function ipcMethods(): void {
     if (process.platform === 'win32')
       localFile = localFile.replace(/\//g, '\\');
     try {
+      // the renderer builds the name from data: never write above its folder
+      if (localFile.split(/[\\/]/).includes('..'))
+        throw new Error(`Invalid download path: ${localFile}`);
       await downloadFile(url, localFile);
       return;
     } catch (err) {
