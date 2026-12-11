@@ -6,7 +6,12 @@ import { TokenContext } from '../context/TokenProvider';
 import { tryDownload } from '../utils/tryDownload';
 import { isUnauthorized } from '../utils/httpError';
 import { useSelector, shallowEqual } from 'react-redux';
-import { ISharedStrings } from '../model';
+import { ISharedStrings, MediaFile } from '../model';
+import { useGlobal } from '../context/useGlobal';
+import { RecordKeyMap } from '@orbit/records';
+import { remoteIdGuid } from './remoteId';
+import { findRecord } from './tryFindRecord';
+import { mediaLocalUrl } from './mediaLocalUrl';
 import { sharedSelector } from '../selector';
 import { errStatus } from '../store/AxiosStatus';
 import { axiosGet } from '../utils/axios';
@@ -18,6 +23,7 @@ export interface IFetchNowProps {
   noDownload?: boolean;
 }
 export const useFetchUrlNow = () => {
+  const [memory] = useGlobal('memory');
   const accessToken = useContext(TokenContext)?.state?.accessToken ?? null;
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
 
@@ -33,7 +39,18 @@ export const useFetchUrlNow = () => {
       if (!attr || cancelled()) return '';
       const audioUrl = attr['audio-url'] as string;
       if (isElectron && !noDownload) {
-        const downloaded = await tryDownload(audioUrl);
+        // save it under the name playback and the missing-files scan look for
+        const rec = memory
+          ? (findRecord(
+              memory,
+              'mediafile',
+              remoteIdGuid('mediafile', id, memory.keyMap as RecordKeyMap) ?? id
+            ) as MediaFile | undefined) // findRecord is untyped; the table is mediafile
+          : undefined;
+        const downloaded = await tryDownload(
+          audioUrl,
+          rec ? mediaLocalUrl(rec, memory) : undefined
+        );
         return downloaded.ok ? downloaded.path : audioUrl;
       } else return audioUrl;
     } catch (errorResult: unknown) {

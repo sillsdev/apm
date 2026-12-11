@@ -8,9 +8,13 @@ export interface TryDownloadResult {
   path: string;
 }
 
-export const tryDownload = async (url: string): Promise<TryDownloadResult> => {
+/** Download url into the media folder, named from localName when given, else from url. */
+export const tryDownload = async (
+  url: string,
+  localName?: string
+): Promise<TryDownloadResult> => {
   const local = { localname: '' };
-  const where = await dataPath(url, PathType.MEDIA, local);
+  const where = await dataPath(localName || url, PathType.MEDIA, local);
 
   if (where !== local.localname) {
     try {
