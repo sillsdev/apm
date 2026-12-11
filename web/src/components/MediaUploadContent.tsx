@@ -176,26 +176,15 @@ interface IProps {
   validationMessage?: string | undefined;
   controlsRef?: React.RefObject<MediaUploadControlsRef>;
   onSaveDisabled?: ((disabled: boolean) => void) | undefined;
-  /** When true, render `DialogContent`/`DialogActions` without the wrapping Box
-   *  so they are direct children of a shared Dialog paper (MUI flex handles the
-   *  scroll region + pinned actions, matching the record body).
-   *  TODO cleanup: I would like to see if we can get rid of the wrapper altogether,
-   * but don't have time to check all the usages now. */
-  noWrapper?: boolean | undefined;
-  /** Hide the bottom "Cancel" button (cancel is reached via the dialog's X). */
-  hideCancel?: boolean | undefined;
+  /** Render only the fields, with no wrapping Box, DialogContent or
+   *  DialogActions. */
+  embedded?: boolean | undefined;
   /** Keep the file selection after a successful submit instead of clearing it.
    *  Used by the deferred general-resource flow, where the body stays mounted
    *  across the wizard steps: the selection must survive the upload (fired from
    *  SelectSections) so it's still shown if the user steps back to this body. */
   keepFilesAfterSubmit?: boolean | undefined;
-  /** When set, the primary action button becomes a "proceed" button that calls
-   *  this instead of uploading; the real upload stays reachable through
-   *  `controlsRef.handleAddOrSave`. Used by the add-resource wizard's deferred
-   *  general-resource flow, where Next only advances and the upload fires later
-   *  from SelectSections, driven off the still-mounted selection. */
-  onNext?: (() => void) | undefined;
-  // TODO cleanup: see if we can consolidate onNext, uploadMethod, and keepFilesAfterSubmit.
+  // TODO cleanup: see if we can consolidate uploadMethod and keepFilesAfterSubmit.
 }
 
 function MediaUploadContent(props: IProps) {
@@ -217,10 +206,8 @@ function MediaUploadContent(props: IProps) {
     validationMessage,
     controlsRef,
     onSaveDisabled,
-    noWrapper,
-    hideCancel,
+    embedded,
     keepFilesAfterSubmit,
-    onNext,
   } = props;
   const [name, setName] = useState('');
   const [files, setFilesx] = useState<File[]>([]);
@@ -417,57 +404,64 @@ function MediaUploadContent(props: IProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uploadType, audioOnly]);
 
-  const body = (
+  const fields = (
     <>
-      <DialogContent>
-        <DialogContentText>
-          {(text[uploadType] as string).replace('{0}', speaker || '')}
-        </DialogContentText>
-        {onSpeaker && uploadType === UploadType.Media && (
-          <SpeakerName
-            name={hasRights ? speaker || '' : ''}
-            onRights={handleRights}
-            onChange={handleSpeaker}
-            aiip={false}
-          />
-        )}
-        {!NON_FILE_UPLOAD_TYPES.includes(uploadType) ? (
-          <Drop>
-            {hasRights ? (
-              <DropTarget
-                name={name}
-                handleFiles={handleFiles}
-                acceptextension={acceptextension}
-                acceptmime={acceptmime}
-                multiple={multiple ?? false}
-                inputRef={fileInputRef}
-              />
-            ) : (
-              <MyLabel>{'\u00A0'}</MyLabel>
-            )}
-          </Drop>
-        ) : uploadType === UploadType.Link ? (
-          <LinkEdit inValue={inValue ?? ''} onValue={handleValue} />
-        ) : uploadType === UploadType.MarkDown ? (
-          <MarkDownEdit inValue={inValue ?? ''} onValue={handleValue} />
-        ) : (
-          <></>
-        )}
-        {metaData}
-        {progress && <LinearProgress variant="indeterminate" />}
-      </DialogContent>
-      {(!controlsRef || onNext) && (
-        <DialogActions>
-          {!hideCancel && (
-            <Button
-              id="uploadCancel"
-              onClick={handleCancel}
-              variant="outlined"
-              color="primary"
-            >
-              {cancelLabel || t.cancel}
-            </Button>
+      <DialogContentText>
+        {(text[uploadType] as string).replace('{0}', speaker || '')}
+      </DialogContentText>
+      {onSpeaker && uploadType === UploadType.Media && (
+        <SpeakerName
+          name={hasRights ? speaker || '' : ''}
+          onRights={handleRights}
+          onChange={handleSpeaker}
+          aiip={false}
+        />
+      )}
+      {!NON_FILE_UPLOAD_TYPES.includes(uploadType) ? (
+        <Drop>
+          {hasRights ? (
+            <DropTarget
+              name={name}
+              handleFiles={handleFiles}
+              acceptextension={acceptextension}
+              acceptmime={acceptmime}
+              multiple={multiple ?? false}
+              inputRef={fileInputRef}
+            />
+          ) : (
+            <MyLabel>{'\u00A0'}</MyLabel>
           )}
+        </Drop>
+      ) : uploadType === UploadType.Link ? (
+        <LinkEdit inValue={inValue ?? ''} onValue={handleValue} />
+      ) : uploadType === UploadType.MarkDown ? (
+        <MarkDownEdit inValue={inValue ?? ''} onValue={handleValue} />
+      ) : (
+        <></>
+      )}
+      {metaData}
+      {progress && <LinearProgress variant="indeterminate" />}
+    </>
+  );
+
+  // TODO cleanup: smells like maybe we should have a different breakdown of components
+  if (embedded) return fields;
+
+  return (
+    <Box
+      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}
+    >
+      <DialogContent>{fields}</DialogContent>
+      {!controlsRef && (
+        <DialogActions>
+          <Button
+            id="uploadCancel"
+            onClick={handleCancel}
+            variant="outlined"
+            color="primary"
+          >
+            {cancelLabel || t.cancel}
+          </Button>
           {validationMessage && (
             <Typography
               variant="body2"
@@ -479,7 +473,7 @@ function MediaUploadContent(props: IProps) {
           )}
           <Button
             id="uploadSave"
-            onClick={onNext ?? handleAddOrSave}
+            onClick={handleAddOrSave}
             variant="contained"
             color="primary"
             disabled={saveDisabled}
@@ -489,16 +483,6 @@ function MediaUploadContent(props: IProps) {
           </Button>
         </DialogActions>
       )}
-    </>
-  );
-
-  return noWrapper ? (
-    body
-  ) : (
-    <Box
-      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}
-    >
-      {body}
     </Box>
   );
 }
