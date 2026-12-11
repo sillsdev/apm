@@ -63,11 +63,7 @@ import {
 import { requestedSchema } from '../../schema';
 import { MainAPI } from '@model/main-api';
 import { findRecords } from '../../crud/tryFindRecord';
-import {
-  isMediaDocName,
-  MediaRename,
-  mediaDocRenames,
-} from '../../utils/extractPtf';
+import { MediaRename } from '../../utils/extractPtf';
 import { mediaRenameOps } from '../../crud/mediaRenameOps';
 
 const ipc = window?.api as MainAPI;
@@ -1216,6 +1212,8 @@ export interface ImportProjectToElectronProps {
   user: string;
   errorReporter: any;
   offlineSetup: () => Promise<void>;
+  /** the media renames extractPtf applied, so records can follow their files */
+  mediaRenames?: MediaRename[];
 }
 
 export const importProjectToElectron =
@@ -1234,6 +1232,7 @@ export const importProjectToElectron =
     user,
     errorReporter,
     offlineSetup,
+    mediaRenames = [],
   }: ImportProjectToElectronProps) =>
   async (dispatch: any) => {
     const tb = new RecordTransformBuilder();
@@ -1472,18 +1471,11 @@ export const importProjectToElectron =
       });
     }
 
-    // the renames extractPtf gave this archive's media files, by record
-    const mediaRenames: MediaRename[] = [];
-
     async function processFile(
       file: string,
       ser: JSONAPIDocumentSerializer,
       dataDate: string
     ) {
-      if (isMediaDocName(file)) {
-        const raw = (await ipc?.read(file, 'utf-8')) as string; // read as utf-8 text
-        mediaRenames.push(...mediaDocRenames(JSON.parse(raw)));
-      }
       const json = await importJson(ser, file);
       let project: Project | undefined = undefined;
       if (!json?.data) return project;

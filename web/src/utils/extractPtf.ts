@@ -43,10 +43,11 @@ export const mediaDocRenames = (doc: unknown): MediaRename[] => {
  */
 export const ptfMediaRenames = async (zipPath: string) => {
   const renames: MediaRename[] = [];
+  let names: string[] = [];
   const zip = await ipc.zipStreamOpen(zipPath);
   try {
     const entries: unknown = JSON.parse(await ipc.zipStreamEntries(zip));
-    const names = isObject(entries) ? Object.keys(entries) : [];
+    names = isObject(entries) ? Object.keys(entries) : [];
     for (const name of names.filter(
       (n) => n.startsWith('data/') && isMediaDocName(n)
     )) {
@@ -58,7 +59,8 @@ export const ptfMediaRenames = async (zipPath: string) => {
   } finally {
     await ipc.zipStreamClose(zip);
   }
-  return renames;
+  // a record may be listed without its file: only rename files in the zip
+  return renames.filter((r) => names.includes(r.from));
 };
 
 /** Extract a PTF, giving its media files their plan slug; returns the renames. */
