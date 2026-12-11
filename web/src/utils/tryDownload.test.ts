@@ -64,6 +64,28 @@ describe('tryDownload', () => {
     expect(api.createFolder).toHaveBeenCalled();
   });
 
+  it('saves under localName when given, not the url name', async () => {
+    let exists = false;
+    const { mod, api } = load({
+      existsImpl: async () => exists,
+      downloadFileImpl: async () => {
+        exists = true;
+      },
+    });
+    const url = 'https://host/team/42_Luke/intro.mp3?X=y';
+
+    const result = await mod.tryDownload(url, 'intro_6893_Exodus.mp3');
+
+    expect(api.downloadFile).toHaveBeenCalledWith(
+      url,
+      'C:\\\\home/offline/media/intro_6893_Exodus.mp3'
+    );
+    expect(result).toEqual({
+      ok: true,
+      path: 'C:\\\\home/offline/media/intro_6893_Exodus.mp3',
+    });
+  });
+
   it('returns not ok when download throws', async () => {
     const { mod, api } = load({
       existsImpl: async () => false,
