@@ -111,6 +111,15 @@ const mockGlobals = { offline: true };
 jest.mock('../context/useGlobal', () => ({
   useGlobal: (key: keyof typeof mockGlobals) => [mockGlobals[key], jest.fn()],
 }));
+// The team's Experimental Features (Team Settings).
+let mockFeatures: Record<string, boolean> | undefined;
+jest.mock('../crud/useOrgDefaults', () => ({
+  orgDefaultFeatures: 'features',
+  useOrgDefaults: () => ({
+    getOrgDefault: (label: string) =>
+      label === 'features' ? mockFeatures : undefined,
+  }),
+}));
 jest.mock('../utils/useAudioConversion', () => ({
   useAudioConversion: () => ({
     progress: undefined,
@@ -207,6 +216,7 @@ describe('AudioPlayer', () => {
     mockListeners = {};
     mockPassage.recording = false;
     mockStep.saveAsWav = false;
+    mockFeatures = { noNoise: true, deltaVoice: true, normalize: true };
   });
 
   describe('loading', () => {
@@ -550,6 +560,42 @@ describe('AudioPlayer', () => {
       expect(
         screen.queryByRole('button', { name: 'passage audio menu' })
       ).not.toBeInTheDocument();
+    });
+  });
+
+  // TT-7925: Team Settings turns these menu items on and off.
+  describe('experimental features', () => {
+    const aiItems = [
+      'passage reduce noise',
+      'passage convert voice',
+      'passage normalize',
+    ];
+    const openMenu = async () => {
+      renderLoaded({ allowRecord: true });
+      await userEvent.click(button('passage audio menu'));
+    };
+
+    it('offers the features the team turned on', async () => {
+      await openMenu();
+      for (const name of aiItems)
+        expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
+    });
+
+    it('hides the features the team turned off', async () => {
+      mockFeatures = { noNoise: false, deltaVoice: false, normalize: false };
+      await openMenu();
+      for (const name of aiItems)
+        expect(screen.queryByRole('menuitem', { name })).toBeNull();
+      expect(
+        screen.getByRole('menuitem', { name: 'passage select microphone' })
+      ).toBeInTheDocument();
+    });
+
+    it('hides them when the team never set any', async () => {
+      mockFeatures = undefined;
+      await openMenu();
+      for (const name of aiItems)
+        expect(screen.queryByRole('menuitem', { name })).toBeNull();
     });
   });
 });
