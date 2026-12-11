@@ -2267,6 +2267,7 @@ const initialState = {
 			"pasteFailed": "Paste failed: {0}",
 			"pasteRegion": "Paste [{0}]",
 			"pauseTip": "Pause [{0}]",
+			"playingInProgress": "Playing in progress",
 			"playTip": "Play [{0}]",
 			"prevRegion": "Previous Segment [{0}]",
 			"recognizeProgress": "Auto Transcription in Progress",
