@@ -2,7 +2,7 @@
 
 import { schemaMock } from '../test-helpers/schemaMock';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import ProjectResourceConfigure from '../components/PassageDetail/Internalization/ProjectResourceConfigure';
 import { MediaFile, MediaFileD, SectionResource } from '../model';
 import { UnsavedProvider } from '../context/UnsavedContext';
@@ -69,10 +69,18 @@ jest.mock('../context/GlobalContext', () => ({
 const mockMediafile: MediaFile[] = [];
 const mockSectionResource: SectionResource[] = [];
 
+let mockOnSegment: ((segments: string) => void) | undefined;
 jest.mock('../components/PassageDetail/PassageDetailPlayer', () => ({
-  PassageDetailPlayer: (props: any) => (
-    <div>PassageDetailPlayer {JSON.stringify(props)}</div>
-  ),
+  PassageDetailPlayer: (props: any) => {
+    mockOnSegment = props.onSegment;
+    return <div>PassageDetailPlayer {JSON.stringify(props)}</div>;
+  },
+}));
+// Records findRecord resolves; empty by default so existing tests are unchanged.
+const mockRecords = new Map<string, any>();
+jest.mock('../crud/tryFindRecord', () => ({
+  ...jest.requireActual('../crud/tryFindRecord'),
+  findRecord: (_memory: any, _type: string, id: string) => mockRecords.get(id),
 }));
 jest.mock(
   '../components/PassageDetail/Internalization/useProjectResourceSave',
@@ -424,5 +432,41 @@ describe('ProjectResourceConfigure', () => {
 
     // Since the mock data might not be fully populated, just verify the structure exists
     expect(tbody?.children[1].children.length).toBe(3);
+  });
+
+  it('puts each segment on its section row in a flat plan (TT-6936)', () => {
+    const flatSections = [1, 2, 3].map((n) => ({
+      ...defSec,
+      attributes: { ...defSec.attributes, sequencenum: n, name: `Sec ${n}` },
+      id: `fs${n}`,
+    }));
+    flatSections.forEach((s) => mockRecords.set(s.id, s));
+    try {
+      runTest({
+        media: defMedia,
+        items: flatSections.map((s) => ({ type: 'section', id: s.id })),
+      });
+      act(() => {
+        mockOnSegment?.(
+          JSON.stringify({
+            regions: JSON.stringify([
+              { start: 0, end: 9.5 },
+              { start: 9.5, end: 19.5 },
+              { start: 19.5, end: 29 },
+            ]),
+          })
+        );
+      });
+      const tbody = screen.getByTestId('proj-res-sheet').querySelector('tbody');
+      // header + one row per section; no extra "unused segment" rows
+      expect(tbody?.children.length).toBe(4);
+      const limits = Array.from(tbody?.children ?? [])
+        .slice(1)
+        .map((r) => r.children[0].textContent?.trim());
+      expect(limits).toEqual(['0.0-9.5', '9.5-19.5', '19.5-29.0']);
+      expect(screen.getByText(/Create 3 resources/)).toBeInTheDocument();
+    } finally {
+      mockRecords.clear();
+    }
   });
 });
