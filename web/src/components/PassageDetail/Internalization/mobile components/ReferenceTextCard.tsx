@@ -1,4 +1,5 @@
-import { Box, Card, SxProps, Typography } from '@mui/material';
+import { Box, SxProps, Typography } from '@mui/material';
+import { InternalizeCard } from './InternalizeCard';
 import { WrapTitle } from '../../../../control/WrapTitle';
 import { ReferenceTextActions } from '../ReferenceTextActions';
 import { ReferenceTextStatus } from '../ReferenceTextStatus';
@@ -11,9 +12,12 @@ interface IProps extends ReferenceTextItemProps {
   sx?: SxProps;
 }
 
-// A Reference Text in the mobile Internalize list. Unlike TextResourceCard it
+// A Reference Text in the mobile Internalize list. Unlike ResourceCard it
 // has no done checkbox (nowhere to keep a per-user "listened" state, ADR 0014)
 // and no edit or delete, and every user sees it.
+// TODO cleanup: consider combining this card with ResourceCard and InternalizeCard. We do need a different player here
+// though for the browser TTS. But we could consider unifying the design, e.g. putting language in the category spot and
+// putting e.g. "primary reference text" in the type badge.
 export function ReferenceTextCard({
   rank,
   passage,
@@ -29,26 +33,7 @@ export function ReferenceTextCard({
   const labels = useReferenceTextLabels(referenceText, rank);
 
   return (
-    <Card
-      elevation={0}
-      data-cy={`reference-text-${rank}`}
-      sx={[
-        {
-          width: '100%',
-          boxSizing: 'border-box',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 0.5,
-          border: '2px solid',
-          borderColor: 'grey.700',
-          borderRadius: 2,
-          backgroundColor: 'background.paper',
-          px: 2,
-          py: 1.5,
-        },
-        ...[sx].flat(),
-      ]}
-    >
+    <InternalizeCard data-cy={`reference-text-${rank}`} sx={sx}>
       <Box dir={referenceText.textDirection} sx={{ minWidth: 0 }}>
         <WrapTitle
           id={`reference-text-${rank}`}
@@ -72,7 +57,7 @@ export function ReferenceTextCard({
           onView={onView}
         />
       )}
-    </Card>
+    </InternalizeCard>
   );
 }
 
