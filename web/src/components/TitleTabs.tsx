@@ -96,6 +96,8 @@ const TitleTabs = (props: IProps) => {
 
   const toolId = useMemo(() => 'MediaTitle-' + titlekey, [titlekey]);
   const recToolId = useMemo(() => toolId + 'rec', [toolId]);
+  // MediaRecord clears the request when the upload finishes or fails.
+  const recordingSaving = saveRequested(recToolId);
 
   const onMyRecording = (r: boolean) => {
     if (r) {
@@ -223,8 +225,8 @@ const TitleTabs = (props: IProps) => {
           variant="scrollable"
           scrollButtons="auto"
         >
-          <Tab label={t.record} />
-          <Tab label={t.upload} />
+          <Tab label={t.record} disabled={recordingSaving} />
+          <Tab label={t.upload} disabled={recordingSaving} />
         </Tabs>
       </AppBar>
       {((tab || 0) === 0 || tab > last) && (
@@ -237,6 +239,7 @@ const TitleTabs = (props: IProps) => {
           recToolId={recToolId}
           onMyRecording={handleMyRecording}
           canSave={canSaveRecording}
+          saving={recordingSaving}
           handleSetCanSave={handleSetCanSave}
           afterUploadCb={afterUploadCb}
           pendingRestore={titlePendingRestore}

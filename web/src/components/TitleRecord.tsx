@@ -8,6 +8,8 @@ import { VernacularTag } from '../crud';
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { getRefWidth } from '../utils/getRefWidth';
 
+const SAVING_OPACITY = 0.5;
+
 interface IProps {
   recToolId: string;
   titleId: string;
@@ -17,6 +19,8 @@ interface IProps {
   mediaId?: string;
   autoStart?: boolean;
   canSave: boolean;
+  /** While the take uploads, the recorder and Cancel/Save are locked (TT-5532). */
+  saving?: boolean;
   onMyRecording: (recording: boolean) => void;
   handleSetCanSave: (canSave: boolean) => void;
   afterUploadCb: (mediaId: string | undefined) => Promise<void>;
@@ -38,6 +42,7 @@ export default function TitleRecord(props: IProps) {
     afterUploadCb,
     pendingRestore,
     canSave,
+    saving = false,
     handleSetCanSave,
     setStatusText,
     onCancel,
@@ -60,29 +65,38 @@ export default function TitleRecord(props: IProps) {
 
   return (
     <Stack ref={stackRef} direction="column" spacing={2}>
-      <MediaRecord
-        toolId={recToolId}
-        passageId={passageId}
-        planId={planId}
-        artifactId={passageId !== undefined ? VernacularTag : titleId}
-        onRecording={onMyRecording}
-        defaultFilename={defaultFilename}
-        mediaId={mediaId}
-        allowWave={false}
-        setCanSave={handleSetCanSave}
-        setStatusText={setStatusText}
-        afterUploadCb={afterUploadCb}
-        pendingRestore={pendingRestore}
-        height={200}
-        width={stackWidth}
-        allowDeltaVoice={true}
-        allowNoNoise={false}
-        autoStart={false}
-      />
+      <Box inert={saving} sx={saving ? { opacity: SAVING_OPACITY } : undefined}>
+        <MediaRecord
+          toolId={recToolId}
+          passageId={passageId}
+          planId={planId}
+          artifactId={passageId !== undefined ? VernacularTag : titleId}
+          onRecording={onMyRecording}
+          defaultFilename={defaultFilename}
+          mediaId={mediaId}
+          allowWave={false}
+          setCanSave={handleSetCanSave}
+          setStatusText={setStatusText}
+          afterUploadCb={afterUploadCb}
+          pendingRestore={pendingRestore}
+          height={200}
+          width={stackWidth}
+          allowDeltaVoice={true}
+          allowNoNoise={false}
+          autoStart={false}
+          recordBlocked={saving}
+        />
+      </Box>
       <ActionRow>
         <Box sx={rowSx}>
-          <Button onClick={onCancel}>{ts.cancel}</Button>
-          <Button color="primary" disabled={!canSave} onClick={onSave}>
+          <Button disabled={saving} onClick={onCancel}>
+            {ts.cancel}
+          </Button>
+          <Button
+            color="primary"
+            disabled={!canSave || saving}
+            onClick={onSave}
+          >
             {ts.save}
           </Button>
         </Box>
