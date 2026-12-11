@@ -15,6 +15,38 @@ export enum PathType {
   REFERENCE_TEXT = 'referencetext',
 }
 
+/** Add _<slug> before the extension unless the name already has the slug. */
+export const addPlanSlug = (fileName: string, slug?: string) => {
+  if (!slug || path.basename(fileName).includes(slug)) return fileName;
+  const ext = path.extname(fileName);
+  return `${fileName.slice(0, fileName.length - ext.length)}_${slug}${ext}`;
+};
+
+/**
+ * The local path for a PTF's media/<file>: a PTF gives s3file as
+ * <org slug>/<plan slug>/<file>, so add that plan slug to the file name.
+ */
+export const ptfMediaPath = (audioUrl: string, s3file?: string) => {
+  const folders = (s3file ?? '').split('/');
+  return audioUrl.startsWith(`${PathType.MEDIA}/`) && folders.length >= 3
+    ? addPlanSlug(audioUrl, folders[folders.length - 2])
+    : audioUrl;
+};
+
+// S3 keys are <org slug>/<plan slug>/<file>: the folder above the file is the plan slug.
+const s3PlanSlug = (url: string) => {
+  if (!url.includes('amazonaws')) return undefined;
+  const folders = (parse(url).pathname ?? '').split('/').filter(Boolean);
+  return folders.length >= 3
+    ? decodeURIComponent(folders[folders.length - 2] as string)
+    : undefined;
+};
+
+// Older uploads have no plan slug in their names, and every plan shares the local
+// media folder, so add the slug to keep one plan's file from being used for another's.
+const localMediaName = (url: string, fileName: string) =>
+  addPlanSlug(decodeURIComponent(fileName), s3PlanSlug(url));
+
 export const dataPath = async (
   relPath: string = '',
   type?: PathType,
@@ -48,7 +80,7 @@ export const dataPath = async (
           homeDir,
           offlineData,
           type,
-          decodeURIComponent(fileName)
+          localMediaName(relPath, fileName)
         );
         break;
       }
@@ -72,7 +104,7 @@ export const dataPath = async (
         homeDir,
         offlineData,
         type,
-        decodeURIComponent(fileName)
+        localMediaName(relPath, fileName)
       );
       if (local_out) local_out.localname = localName;
       if (await ipc?.exists(localName)) return localName;

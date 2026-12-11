@@ -71,6 +71,7 @@ import {
 } from '@orbit/records';
 import { requestedSchema } from '../../schema';
 import { MainAPI } from '@model/main-api';
+import { ptfMediaPath } from '../../utils/dataPath';
 const ipc = window?.api as MainAPI;
 
 const MULTIPART_THRESHOLD = 100 * 1024 * 1024; // 100 MB
@@ -1505,6 +1506,34 @@ export const importProjectToElectron =
       });
     }
 
+    // extractPtf gave the media files their plan slug: point the records at them
+    function slugMediaPaths(
+      project: Project,
+      tb: RecordTransformBuilder,
+      oparray: RecordOperation[]
+    ) {
+      const planids = (
+        memory.cache.query((q) => q.findRecords('plan')) as Plan[]
+      )
+        .filter((p) => related(p, 'project') === project.id)
+        .map((p) => p.id);
+      (memory.cache.query((q) => q.findRecords('mediafile')) as MediaFileD[])
+        .filter((m) => planids.includes(related(m, 'plan')))
+        .forEach((m) => {
+          const audioUrl = m.attributes?.audioUrl ?? '';
+          const local = ptfMediaPath(audioUrl, m.attributes?.s3file);
+          if (local !== audioUrl)
+            oparray.push(
+              tb
+                .updateRecord({
+                  ...m,
+                  attributes: { ...m.attributes, audioUrl: local },
+                })
+                .toOperation()
+            );
+        });
+    }
+
     async function processFile(
       file: string,
       ser: JSONAPIDocumentSerializer,
@@ -1596,6 +1625,7 @@ export const importProjectToElectron =
         if (version < 4 && project) {
           syncPassageState(project, tb, oparray);
         }
+        if (project) slugMediaPaths(project, tb, oparray);
         dispatch({
           payload: pendingmsg.replace('{0}', '90'),
           type: IMPORT_PENDING,

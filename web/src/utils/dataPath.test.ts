@@ -115,6 +115,57 @@ describe('dataPath', () => {
     ).resolves.toBe('');
   });
 
+  it('adds the plan slug from the S3 folder when the file name lacks it', async () => {
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    const out = { localname: '' };
+    await mod.dataPath(
+      'https://bucket.s3.amazonaws.com/team/6893_Exodus/02.15_Bitter_water.mp3?X=y',
+      mod.PathType.MEDIA,
+      out
+    );
+    expect(out.localname).toBe(
+      'C:\\\\home/offline/media/02.15_Bitter_water_6893_Exodus.mp3'
+    );
+  });
+
+  it('keeps an S3 file name that already ends with the plan slug', async () => {
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    const out = { localname: '' };
+    await mod.dataPath(
+      'https://bucket.s3.amazonaws.com/team/6893_Exodus/EXO015_022_l6893_Exodus.mp3',
+      mod.PathType.MEDIA,
+      out
+    );
+    expect(out.localname).toBe(
+      'C:\\\\home/offline/media/EXO015_022_l6893_Exodus.mp3'
+    );
+  });
+
+  it('addPlanSlug leaves names alone without a slug', () => {
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    expect(mod.addPlanSlug('a.mp3', undefined)).toBe('a.mp3');
+    expect(mod.addPlanSlug('a.mp3', 'p1')).toBe('a_p1.mp3');
+    // offline recordings: the slug is there, before a .verNN
+    expect(mod.addPlanSlug('media/a_lp1.ver02.mp3', 'p1')).toBe(
+      'media/a_lp1.ver02.mp3'
+    );
+  });
+
+  it('ptfMediaPath adds the plan slug from the s3file folder to media/ paths', () => {
+    const { mod } = load({ isElectron: true, offlineData: 'offline' });
+    expect(
+      mod.ptfMediaPath(
+        'media/02.15_Bitter_water.mp3',
+        'team/6893_Exodus/02.15_Bitter_water.mp3'
+      )
+    ).toBe('media/02.15_Bitter_water_6893_Exodus.mp3');
+    // no folder in s3file, or not a media/ path: unchanged
+    expect(mod.ptfMediaPath('media/a.mp3', 'a.mp3')).toBe('media/a.mp3');
+    expect(mod.ptfMediaPath('https://x/a.mp3', 'team/p/a.mp3')).toBe(
+      'https://x/a.mp3'
+    );
+  });
+
   it('s3.amazonaws fallback re-tries filename extraction when first exists fails', async () => {
     const seen: string[] = [];
     const { mod, api } = load({

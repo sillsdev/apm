@@ -292,10 +292,20 @@ export function ipcMethods(): void {
     admZip.delete(zip);
   });
 
-  ipcMain.handle('zipStreamExtract', async (_event, zip, folder) => {
+  // rename maps an entry name to the name to extract it as
+  ipcMain.handle('zipStreamExtract', async (_event, zip, folder, rename) => {
     const zipStrm = new StreamZip.async({ file: zip });
-    const count = await zipStrm.extract(null, folder);
-    console.log(`Extracted ${count} entries`);
+    if (!rename || Object.keys(rename).length === 0) {
+      const count = await zipStrm.extract(null, folder);
+      console.log(`Extracted ${count} entries`);
+    } else {
+      for (const entry of Object.values(await zipStrm.entries())) {
+        if (entry.isDirectory) continue;
+        const outFile = path.join(folder, rename[entry.name] ?? entry.name);
+        await fs.ensureDir(path.dirname(outFile));
+        await zipStrm.extract(entry.name, outFile);
+      }
+    }
     await zipStrm.close();
     return true;
   });

@@ -32,6 +32,7 @@ import { useSelector } from 'react-redux';
 import { sharedSelector, transcriptionTabSelector } from '../selector';
 import { useDispatch } from 'react-redux';
 import { MainAPI } from '@model/main-api';
+import { extractPtf } from '../utils/extractPtf';
 const ipc = window?.api as MainAPI;
 
 enum Steps {
@@ -224,7 +225,7 @@ export const ProjectDownload = (props: IProps) => {
       (async () => {
         const localPath = await dataPath(exportName, PathType.ZIP);
         const dest = await dataPath();
-        await ipc?.zipStreamExtract(localPath, dest);
+        await extractPtf(localPath, dest);
         offlineProjectUpdateFilesDownloaded(
           projectIds[currentStep] ?? '',
           offlineUpdates,
