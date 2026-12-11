@@ -46,6 +46,7 @@ jest.mock('./ProvideRights', () => {
   const MockProvideRights = (props: { onRights: () => void }) => (
     <button onClick={props.onRights}>Provide rights</button>
   );
+  MockProvideRights.displayName = 'MockProvideRights';
   return MockProvideRights;
 });
 
@@ -139,20 +140,64 @@ describe('SpeakerName upload dialog (mobile)', () => {
     ).toBeInTheDocument();
   });
 
-  it('stays open when the backdrop is clicked', async () => {
+  it('keeps the original speaker when the dialog is cancelled with Escape', async () => {
     renderUploadSpeaker();
 
     fireEvent.click(screen.getByRole('button', { name: 'Select Speaker...' }));
-    // MUI Dialog treats a click on its container (outside the paper) as a
-    // backdrop click.
-    const outside = document.querySelector('.MuiDialog-container');
-    expect(outside).not.toBeNull();
-    fireEvent.mouseDown(outside as Element);
-    fireEvent.click(outside as Element);
-    // Let any close transition finish.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: 'Alice' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Alice' }));
 
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox'), {
+      target: { value: 'Bob' },
+    });
+    fireEvent.click(await screen.findByRole('option', { name: 'Add Bob' }));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+
+    expect(
+      await screen.findByRole('button', { name: 'Alice' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Bob', hidden: true })
+    ).not.toBeInTheDocument();
+  });
+
+  it('matches an existing speaker regardless of case', async () => {
+    renderUploadSpeaker();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select Speaker...' }));
+    fireEvent.change(screen.getByRole('combobox'), {
+      target: { value: 'alice' },
+    });
+
+    expect(
+      screen.queryByRole('option', { name: 'Add alice' })
+    ).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('option', { name: 'Alice' }));
+    expect(
+      await screen.findByRole('button', { name: 'Alice' })
+    ).toBeInTheDocument();
+  });
+
+  describe('backdrop click', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('keeps dialog open when no selection is ready to go', () => {
+      renderUploadSpeaker();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Select Speaker...' })
+      );
+      // MUI treats a click on the area around the dialog as a backdrop click.
+      const outside = screen.getByRole('dialog').parentElement as Element;
+      fireEvent.mouseDown(outside);
+      fireEvent.click(outside);
+      // Run any close transition to its end.
+      act(() => jest.runOnlyPendingTimers());
+
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
   });
 });
 

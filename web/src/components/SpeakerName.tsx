@@ -29,8 +29,6 @@ export interface NameOptionType {
 const filter = createFilterOptions<NameOptionType>();
 
 const SPEAKER_CANCEL_ID = 'speakerCancel';
-// Upload dialog's Cancel button (MediaUploadContent / AudioTab).
-const UPLOAD_CANCEL_ID = 'uploadCancel';
 
 /** Non-empty trimmed name, or null if the value is missing / whitespace-only. */
 export function normalizedSpeakerName(
@@ -117,8 +115,10 @@ function SpeakerSelectDialog({
       return;
     }
 
-    if (findSpeaker(speakers, nextName)) {
-      onCommit(nextName);
+    const existing = findSpeaker(speakers, nextName);
+    if (existing) {
+      // Commit the speaker's own spelling, not the typed case.
+      onCommit(normalizedSpeakerName(existing.name) ?? nextName);
       return;
     }
 
@@ -140,7 +140,6 @@ function SpeakerSelectDialog({
     if (
       reason === 'blur' &&
       typedTextRef.current &&
-      nextFocusId !== UPLOAD_CANCEL_ID &&
       nextFocusId !== SPEAKER_CANCEL_ID
     )
       handleSelect(typedTextRef.current);
@@ -171,12 +170,7 @@ function SpeakerSelectDialog({
 
             const { inputValue } = params;
             const trimmed = normalizedSpeakerName(inputValue);
-            const isExisting =
-              trimmed != null &&
-              options.some(
-                (option) => normalizedSpeakerName(option.name) === trimmed
-              );
-            if (trimmed && !isExisting) {
+            if (trimmed && !findSpeaker(options, trimmed)) {
               filtered.push({
                 inputValue: trimmed,
                 name: t.addSpeaker.replace('{0}', trimmed),
@@ -191,8 +185,15 @@ function SpeakerSelectDialog({
           id="speaker-name"
           options={speakers}
           getOptionLabel={getOptionLabel}
-          renderOption={(props, option, state) => (
-            <li {...props} key={`spkr-opt-${state.index}`}>
+          renderOption={(props, option) => (
+            <li
+              {...props}
+              key={
+                option.inputValue
+                  ? `spkr-add-${option.inputValue}`
+                  : `spkr-opt-${option.name}`
+              }
+            >
               {option.name}
             </li>
           )}
