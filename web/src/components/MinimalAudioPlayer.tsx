@@ -72,20 +72,22 @@ export function MinimalAudioPlayer({
         </IconButton>
       </LightTooltip>
       <Box sx={{ flex: 1, minWidth: 0, position: 'relative' }}>
-        <Typography
-          component="div"
-          sx={{
-            position: 'absolute',
-            right: 0,
-            bottom: '100%',
-            fontSize: '0.7rem',
-            lineHeight: 1,
-          }}
-        >
-          <Duration seconds={player.position} />
-          {' / '}
-          <Duration seconds={player.length} />
-        </Typography>
+        {player.length > 0 && (
+          <Typography
+            component="div"
+            sx={{
+              position: 'absolute',
+              right: 0,
+              bottom: '100%',
+              fontSize: '0.7rem',
+              lineHeight: 1,
+            }}
+          >
+            <Duration seconds={player.position} />
+            {' / '}
+            <Duration seconds={player.length} />
+          </Typography>
+        )}
         <Slider
           size="small"
           value={Math.min(player.position, player.length)}

@@ -60,6 +60,7 @@ describe('<MinimalAudioPlayer />', () => {
 
     expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
     expect(screen.getByRole('slider')).toBeDisabled();
+    expect(document.querySelectorAll('time')).toHaveLength(0);
   });
 
   it('the play button toggles playback', () => {
