@@ -26,6 +26,7 @@ import { ImportProjectToElectronProps } from '../store';
 import { RecordKeyMap } from '@orbit/records';
 import { MainAPI } from '@model/main-api';
 import { findRecords } from '../crud/tryFindRecord';
+import { extractPtf } from '../utils/extractPtf';
 
 const ipc = window?.api as MainAPI;
 
@@ -311,7 +312,7 @@ export const useElectronImport = () => {
         if (err.errno !== -4058)
           reportError(orbitInfo(err, `Delete failed for ${where}`));
       }
-      await ipc?.zipStreamExtract(zipRef.current, where);
+      await extractPtf(zipRef.current, where);
       //get the exported date from SILTranscriber file
       const dataDate = await getFileText(where, 'SILTranscriber');
       let versionstr = '3';

@@ -63,6 +63,7 @@ import {
 import { requestedSchema } from '../../schema';
 import { MainAPI } from '@model/main-api';
 import { findRecords } from '../../crud/tryFindRecord';
+import { ptfMediaPath } from '../../utils/dataPath';
 
 const ipc = window?.api as MainAPI;
 
@@ -1466,6 +1467,32 @@ export const importProjectToElectron =
       });
     }
 
+    // extractPtf gave the media files their plan slug: point the records at them
+    function slugMediaPaths(
+      project: Project,
+      tb: RecordTransformBuilder,
+      oparray: RecordOperation[]
+    ) {
+      const planids = findRecords(memory, 'plan')
+        .filter((p) => related(p, 'project') === project.id)
+        .map((p) => p.id);
+      findRecords(memory, 'mediafile')
+        .filter((m) => planids.includes(related(m, 'plan')))
+        .forEach((m) => {
+          const audioUrl = m.attributes?.audioUrl ?? '';
+          const local = ptfMediaPath(audioUrl, m.attributes?.s3file);
+          if (local !== audioUrl)
+            oparray.push(
+              tb
+                .updateRecord({
+                  ...m,
+                  attributes: { ...m.attributes, audioUrl: local },
+                })
+                .toOperation()
+            );
+        });
+    }
+
     async function processFile(
       file: string,
       ser: JSONAPIDocumentSerializer,
@@ -1557,6 +1584,7 @@ export const importProjectToElectron =
         if (version < 4 && project) {
           syncPassageState(project, tb, oparray);
         }
+        if (project) slugMediaPaths(project, tb, oparray);
         dispatch({
           payload: pendingmsg.replace('{0}', '90'),
           type: IMPORT_PENDING,

@@ -82,8 +82,8 @@ const api = {
   zipExtract: async (zip, folder, replace) =>
     await ipcRenderer.invoke('zipExtract', zip, folder, replace),
   zipClose: async (zip) => await ipcRenderer.invoke('zipClose', zip),
-  zipStreamExtract: async (zip, folder) =>
-    await ipcRenderer.invoke('zipStreamExtract', zip, folder),
+  zipStreamExtract: async (zip, folder, rename) =>
+    await ipcRenderer.invoke('zipStreamExtract', zip, folder, rename),
   zipStreamOpen: async (zip, fullPath) =>
     await ipcRenderer.invoke('zipStreamOpen', zip, fullPath),
   zipStreamEntries: async (zip) =>
