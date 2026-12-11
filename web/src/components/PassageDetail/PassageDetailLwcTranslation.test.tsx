@@ -196,6 +196,37 @@ describe('PassageDetailLwcTranslation', () => {
   });
 });
 
+describe('PassageDetailLwcTranslation — primary Play button (TT-7663)', () => {
+  beforeEach(() => {
+    mockCarefulSpeechComplete = new Set([0]);
+    mockLwcComplete = new Set<number>();
+    mockClauseRegions = [{ start: 0, end: 5, label: '' }];
+    controlsProps = undefined;
+    referenceProps = undefined;
+  });
+
+  it('highlights Play on arrival at a clause that still needs listening', async () => {
+    render(<PassageDetailLwcTranslation />);
+    await waitFor(() => expect(referenceProps?.highlightPlay).toBe(true));
+  });
+
+  it('stops highlighting Play once the clause has been played', async () => {
+    render(<PassageDetailLwcTranslation />);
+    await waitFor(() => expect(referenceProps?.highlightPlay).toBe(true));
+    await act(async () => {
+      (referenceProps?.onPlaybackComplete as () => void)();
+    });
+    await waitFor(() => expect(referenceProps?.highlightPlay).toBe(false));
+  });
+
+  it('does not highlight Play on an already recorded clause', async () => {
+    mockLwcComplete = new Set([0]);
+    render(<PassageDetailLwcTranslation />);
+    await waitFor(() => expect(controlsProps?.phase).toBe('recorded'));
+    expect(referenceProps?.highlightPlay).toBe(false);
+  });
+});
+
 describe('PassageDetailLwcTranslation — rejected save (TT-7583)', () => {
   beforeEach(() => {
     mockCarefulSpeechComplete = new Set([0]);
