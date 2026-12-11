@@ -9670,6 +9670,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="verse.outsideVersification">
+         <segment>
+            <source>WARNING: This reference is outside our versification system.</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="verse.pasteFormat">
          <segment>
             <source>Invalid number of columns on clipboard.</source>

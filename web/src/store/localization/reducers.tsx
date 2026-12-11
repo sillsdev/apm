@@ -2003,6 +2003,7 @@ const initialState = {
 			"noReferences": "Warning: Some audio segments will not be included in verses",
 			"noSegments": "ERROR: Some verses have no segment: ({0})",
 			"outsideReferences": "ERROR: Some verses are outside passage: ({0})",
+			"outsideVersification": "WARNING: This reference is outside our versification system.",
 			"pasteFormat": "Invalid number of columns on clipboard.",
 			"reference": "Reference",
 			"reset": "Reset",
