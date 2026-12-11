@@ -1,0 +1,158 @@
+jest.mock('react-redux', () => ({
+  useSelector: jest.fn(),
+  shallowEqual: jest.fn(),
+}));
+
+jest.mock('../selector', () => ({
+  sharedSelector: () => undefined,
+  mediaTitleSelector: () => undefined,
+}));
+
+jest.mock('../crud', () => ({
+  VernacularTag: null,
+  ArtifactTypeSlug: { Title: 'title' },
+  useArtifactType: () => ({ getTypeId: () => 'title-type' }),
+  useMediaUpload: () => jest.fn(),
+}));
+
+jest.mock('../context/useGlobal', () => ({
+  useGlobal: () => [false, jest.fn()],
+}));
+
+jest.mock('../hoc/SnackBar', () => ({
+  useSnackBar: () => ({ showMessage: jest.fn() }),
+}));
+
+jest.mock('./useTitleSave', () => ({
+  useTitleSave: () => ({ afterUploadCb: jest.fn() }),
+}));
+
+jest.mock('./TitleUploader', () => ({ TitleUploader: () => null }));
+
+jest.mock('../context/UnsavedContext', () => {
+  const R = jest.requireActual<typeof import('react')>('react');
+  return {
+    UnsavedContext: R.createContext({ state: {}, setState: jest.fn() }),
+  };
+});
+
+jest.mock('../control', () => {
+  const R = jest.requireActual<typeof import('react')>('react');
+  const ActionRow = ({ children }: { children: React.ReactNode }) =>
+    R.createElement('div', null, children);
+  ActionRow.displayName = 'ActionRow';
+  const TabBox = ({ children }: { children: React.ReactNode }) =>
+    R.createElement('div', null, children);
+  TabBox.displayName = 'TabBox';
+  const Button = ({
+    children,
+    onClick,
+    disabled,
+  }: {
+    children: React.ReactNode;
+    onClick?: () => void;
+    disabled?: boolean;
+  }) =>
+    R.createElement('button', { type: 'button', onClick, disabled }, children);
+  Button.displayName = 'Button';
+  return { ActionRow, Button, TabBox, rowSx: {} };
+});
+
+jest.mock('./MediaRecord', () => {
+  const MockMediaRecord = (props: {
+    setCanSave?: (canSave: boolean) => void;
+  }) => (
+    <div data-testid="media-record">
+      <button type="button" onClick={() => props.setCanSave?.(true)}>
+        take
+      </button>
+    </div>
+  );
+  MockMediaRecord.displayName = 'MockMediaRecord';
+  return { __esModule: true, default: MockMediaRecord };
+});
+
+import { useState } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useSelector } from 'react-redux';
+import { UnsavedContext } from '../context/UnsavedContext';
+import TitleTabs from './TitleTabs';
+
+const mockUseSelector = useSelector as unknown as jest.Mock;
+
+let completeSave: (toolId: string) => void = () => undefined;
+
+function FakeUnsaved({ children }: { children: React.ReactNode }) {
+  const [requested, setRequested] = useState<string[]>([]);
+  completeSave = (toolId) =>
+    setRequested((ids) => ids.filter((id) => id !== toolId));
+  const state = {
+    toolsChanged: requested,
+    isChanged: () => false,
+    toolChanged: jest.fn(),
+    startSave: (toolId: string) => setRequested((ids) => [...ids, toolId]),
+    saveRequested: (toolId: string) => requested.includes(toolId),
+    saveCompleted: (toolId: string) => completeSave(toolId),
+    clearRequested: () => false,
+    clearCompleted: jest.fn(),
+  };
+  return (
+    <UnsavedContext.Provider
+      value={{ state: state as never, setState: jest.fn() }}
+    >
+      {children}
+    </UnsavedContext.Provider>
+  );
+}
+
+const renderTabs = () =>
+  render(
+    <FakeUnsaved>
+      <TitleTabs
+        titlekey="sec1"
+        defaultFilename="title"
+        playing={false}
+        onRecording={jest.fn()}
+        onMediaIdChange={jest.fn()}
+      />
+    </FakeUnsaved>
+  );
+
+describe('TitleTabs while a recording is saving (TT-5532)', () => {
+  beforeEach(() => {
+    mockUseSelector.mockReturnValue({
+      cancel: 'Cancel',
+      save: 'Save',
+      record: 'Record',
+      upload: 'Upload',
+      saving: 'Saving...',
+    });
+  });
+
+  it('locks Cancel, Save, the tabs and the recorder until the save completes', () => {
+    renderTabs();
+    fireEvent.click(screen.getByRole('button', { name: 'take' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(screen.getByRole('tab', { name: 'Record' })).toBeDisabled();
+    expect(screen.getByRole('tab', { name: 'Upload' })).toBeDisabled();
+    expect(screen.getByTestId('media-record').closest('[inert]')).not.toBe(
+      null
+    );
+  });
+
+  it('unlocks the dialog when the save completes', () => {
+    renderTabs();
+    fireEvent.click(screen.getByRole('button', { name: 'take' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    // MediaRecord marks the recorder tool saved once the upload finishes.
+    act(() => completeSave('MediaTitle-sec1rec'));
+
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(screen.getByRole('tab', { name: 'Upload' })).toBeEnabled();
+    expect(screen.getByTestId('media-record').closest('[inert]')).toBe(null);
+  });
+});
