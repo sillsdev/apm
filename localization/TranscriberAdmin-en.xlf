@@ -5292,7 +5292,7 @@
       </unit>
       <unit id="mediaUpload.linkTask">
          <segment>
-            <source>Enter a URI link for a resource.</source>
+            <source>Enter a URL for a resource.</source>
             <target/>
          </segment>
       </unit>
