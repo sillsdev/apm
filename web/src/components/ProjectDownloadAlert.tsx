@@ -31,6 +31,7 @@ import {
   remoteIdGuid,
 } from '../crud';
 import { mediaFileName } from '../crud/media';
+import { mediaLocalUrl } from '../crud/mediaLocalUrl';
 import { isElectron } from '../../api-variable';
 import { useOrbitData } from '../hoc/useOrbitData';
 import { projectDownloadSelector, sharedSelector } from '../selector';
@@ -194,10 +195,7 @@ export const ProjectDownloadAlert = (props: IProps) => {
       ) {
         const local = { localname: '' };
         const path = await dataPath(
-          m.media.attributes?.audioUrl ||
-            m.media.attributes?.s3file ||
-            m.media.attributes?.originalFile ||
-            '',
+          mediaLocalUrl(m.media, memory),
           PathType.MEDIA,
           local
         );

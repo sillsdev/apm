@@ -4,23 +4,33 @@ import { TextDecoder, TextEncoder } from 'util';
 Object.assign(global, { TextDecoder, TextEncoder });
 
 describe('extractPtf', () => {
+  const from = 'media/02.15_Bitter_water.mp3';
+  const to = 'media/02.15_Bitter_water_6893_Exodus.mp3';
   const mediaDoc = {
     data: [
       {
+        type: 'mediafiles',
+        id: '96022',
         attributes: {
-          'audio-url': 'media/02.15_Bitter_water.mp3',
+          'audio-url': from,
           s3file: 'team/6893_Exodus/02.15_Bitter_water.mp3',
         },
       },
       // already has its slug
       {
+        type: 'mediafiles',
+        id: '96023',
         attributes: {
           'audio-url': 'media/EXO015_6893_Exodus.mp3',
           s3file: 'team/6893_Exodus/EXO015_6893_Exodus.mp3',
         },
       },
       // signed url, not a media/ path
-      { attributes: { 'audio-url': 'https://x/a.mp3', s3file: 'a.mp3' } },
+      {
+        type: 'mediafiles',
+        id: '96024',
+        attributes: { 'audio-url': 'https://x/a.mp3', s3file: 'a.mp3' },
+      },
     ],
   };
 
@@ -42,43 +52,53 @@ describe('extractPtf', () => {
     };
   }
 
-  it('renames media entries missing their plan slug', async () => {
+  it('renames media entries missing their plan slug and returns them by record', async () => {
     const { api, mod } = load({
       'data/Z_attachedmediafiles.json': {},
       'media/02.15_Bitter_water.mp3': {},
     });
-    const rename = await mod.extractPtf('C:/x.ptf', 'C:/data');
-    const expected = {
-      'media/02.15_Bitter_water.mp3':
-        'media/02.15_Bitter_water_6893_Exodus.mp3',
-    };
-    expect(api.zipStreamExtract).toHaveBeenCalledWith(
-      'C:/x.ptf',
-      'C:/data',
-      expected
-    );
-    expect(rename).toEqual(expected);
+    const renames = await mod.extractPtf('C:/x.ptf', 'C:/data');
+    expect(api.zipStreamExtract).toHaveBeenCalledWith('C:/x.ptf', 'C:/data', {
+      [from]: to,
+    });
+    expect(renames).toEqual([{ id: '96022', from, to }]);
     expect(api.zipStreamClose).toHaveBeenCalledWith('zip1');
   });
 
   it('mediaDocRenames accepts one resource object as data', () => {
     const { mod } = load({});
-    expect(mod.mediaDocRenames({ data: mediaDoc.data[0] })).toEqual({
-      'media/02.15_Bitter_water.mp3':
-        'media/02.15_Bitter_water_6893_Exodus.mp3',
-    });
+    expect(mod.mediaDocRenames({ data: mediaDoc.data[0] })).toEqual([
+      { id: '96022', from, to },
+    ]);
+  });
+
+  it('mediaDocRenames prefers the remote id a desktop export keeps in keys', () => {
+    const { mod } = load({});
+    const rec = {
+      ...mediaDoc.data[0],
+      id: 'a-long-local-id',
+      keys: { remoteId: '96022' },
+    };
+    expect(mod.mediaDocRenames({ data: [rec] })).toEqual([
+      { id: '96022', from, to },
+    ]);
   });
 
   it('mediaDocRenames skips shapes it does not expect', () => {
     const { mod } = load({});
-    expect(mod.mediaDocRenames(null)).toEqual({});
-    expect(mod.mediaDocRenames({})).toEqual({});
-    expect(mod.mediaDocRenames({ data: [] })).toEqual({});
+    expect(mod.mediaDocRenames(null)).toEqual([]);
+    expect(mod.mediaDocRenames({})).toEqual([]);
+    expect(mod.mediaDocRenames({ data: [] })).toEqual([]);
     expect(
       mod.mediaDocRenames({
-        data: [null, { attributes: { 'audio-url': 5, s3file: 'a/b/c' } }],
+        data: [
+          null,
+          { id: '1', attributes: { 'audio-url': 5, s3file: 'a/b/c' } },
+          // no id: nothing to point at the file
+          { attributes: mediaDoc.data[0]?.attributes },
+        ],
       })
-    ).toEqual({});
+    ).toEqual([]);
   });
 
   it('extracts unchanged when the zip has no mediafile data', async () => {

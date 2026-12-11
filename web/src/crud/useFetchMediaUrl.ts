@@ -1,9 +1,10 @@
 import { useEffect, useReducer } from 'react';
 import { useGlobal, useGetGlobal } from '../context/useGlobal';
 import { isElectron } from '../../api-variable';
-import { remoteIdGuid, remoteId, findRecord, related } from '../crud';
-import { addPlanSlug, dataPath, PathType } from '../utils/dataPath';
-import { ISharedStrings, MediaFileD, Plan } from '../model';
+import { remoteIdGuid, remoteId } from '../crud';
+import { dataPath, PathType } from '../utils/dataPath';
+import { mediaLocalUrl } from './mediaLocalUrl';
+import { ISharedStrings, MediaFileD } from '../model';
 import { infoMsg, logError, Severity } from '../utils';
 import { useFetchUrlNow } from './useFetchUrlNow';
 import { RecordKeyMap } from '@orbit/records';
@@ -138,19 +139,11 @@ export const useFetchMediaUrl = (reporter?: any) => {
           if (mediarec && mediarec.attributes) {
             if (cancelled()) return;
             const local = { localname: '' };
-            // a bare s3file gets its plan slug, as dataPath gives an S3 url
-            const planRec = findRecord(
-              memory,
-              'plan',
-              related(mediarec, 'plan')
-            ) as Plan | undefined;
-            const audioUrl =
-              mediarec.attributes.audioUrl ??
-              addPlanSlug(
-                mediarec.attributes.s3file ?? mediarec.attributes.originalFile,
-                planRec?.attributes?.slug
-              );
-            const path = await dataPath(audioUrl, PathType.MEDIA, local);
+            const path = await dataPath(
+              mediaLocalUrl(mediarec, memory),
+              PathType.MEDIA,
+              local
+            );
             const foundLocal = local.localname === path;
             if (foundLocal || getGlobal('offline')) {
               if (!path.startsWith('http')) {

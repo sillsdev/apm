@@ -2,50 +2,65 @@ import Memory from '@orbit/memory';
 import { UpdateRecordOperation } from '@orbit/records';
 import { mediaRenameOps } from './mediaRenameOps';
 
-const plan = (id: string, project: string) => ({
-  type: 'plan',
-  id,
-  relationships: { project: { data: { type: 'project', id: project } } },
-});
-const media = (id: string, planId: string, audioUrl: string) => ({
+const media = (id: string, audioUrl: string) => ({
   type: 'mediafile',
   id,
   attributes: { audioUrl },
-  relationships: { plan: { data: { type: 'plan', id: planId } } },
 });
 
-const memoryWith = (records: Record<string, unknown[]>) =>
+// local ids by remote id, and the records by local id
+const memoryWith = (
+  remote: Record<string, string>,
+  records: ReturnType<typeof media>[]
+) =>
   ({
+    keyMap: { keyToId: (_t: string, _k: string, id: string) => remote[id] },
     cache: {
-      query: (fn: (q: { findRecords: (t: string) => unknown[] }) => unknown) =>
-        fn({ findRecords: (t) => records[t] ?? [] }),
+      query: (
+        fn: (q: { findRecord: (r: { id: string }) => unknown }) => unknown
+      ) =>
+        fn({
+          findRecord: ({ id }) => {
+            const rec = records.find((r) => r.id === id);
+            if (!rec) throw new Error('not found');
+            return rec;
+          },
+        }),
     },
-  }) as unknown as Memory; // only cache.query is used
+  }) as unknown as Memory; // only keyMap.keyToId and cache.query are used
 
 describe('mediaRenameOps', () => {
-  const rename = { 'media/a.mp3': 'media/a_p1.mp3' };
+  const from = 'media/a.mp3';
+  const to = 'media/a_p1.mp3';
 
-  it('updates the project media whose path was renamed', () => {
-    const memory = memoryWith({
-      plan: [plan('p1', 'proj1'), plan('p2', 'proj2')],
-      mediafile: [
-        media('m1', 'p1', 'media/a.mp3'),
-        media('m2', 'p1', 'media/b.mp3'), // not renamed
-        media('m3', 'p2', 'media/a.mp3'), // other project
-      ],
-    });
-    const ops = mediaRenameOps(memory, 'proj1', rename);
+  it('updates the archive record by its remote id, in any plan', () => {
+    const memory = memoryWith({ '96022': 'local-1' }, [
+      media('local-1', from),
+      media('local-2', from), // another project's record, same old path
+    ]);
+    const ops = mediaRenameOps(memory, [{ id: '96022', from, to }]);
     expect(ops).toHaveLength(1);
     const op = ops[0] as UpdateRecordOperation;
-    expect(op.record.id).toBe('m1');
-    expect(op.record.attributes?.audioUrl).toBe('media/a_p1.mp3');
+    expect(op.record.id).toBe('local-1');
+    expect(op.record.attributes?.audioUrl).toBe(to);
   });
 
-  it('returns nothing with no renames', () => {
-    const memory = memoryWith({
-      plan: [plan('p1', 'proj1')],
-      mediafile: [media('m1', 'p1', 'media/a.mp3')],
-    });
-    expect(mediaRenameOps(memory, 'proj1', {})).toEqual([]);
+  it('uses the id as is when it is not a remote id', () => {
+    const memory = memoryWith({}, [media('local-1', from)]);
+    expect(mediaRenameOps(memory, [{ id: 'local-1', from, to }])).toHaveLength(
+      1
+    );
+  });
+
+  it('leaves records that moved on, or are missing', () => {
+    const memory = memoryWith({ '1': 'local-1' }, [
+      media('local-1', 'media/other.mp3'),
+    ]);
+    expect(
+      mediaRenameOps(memory, [
+        { id: '1', from, to },
+        { id: '2', from, to },
+      ])
+    ).toEqual([]);
   });
 });

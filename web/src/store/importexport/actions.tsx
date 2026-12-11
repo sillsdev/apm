@@ -63,7 +63,12 @@ import {
 import { requestedSchema } from '../../schema';
 import { MainAPI } from '@model/main-api';
 import { findRecords } from '../../crud/tryFindRecord';
-import { ptfMediaPath } from '../../utils/dataPath';
+import {
+  isMediaDocName,
+  MediaRename,
+  mediaDocRenames,
+} from '../../utils/extractPtf';
+import { mediaRenameOps } from '../../crud/mediaRenameOps';
 
 const ipc = window?.api as MainAPI;
 
@@ -1467,37 +1472,18 @@ export const importProjectToElectron =
       });
     }
 
-    // extractPtf gave the media files their plan slug: point the records at them
-    function slugMediaPaths(
-      project: Project,
-      tb: RecordTransformBuilder,
-      oparray: RecordOperation[]
-    ) {
-      const planids = findRecords(memory, 'plan')
-        .filter((p) => related(p, 'project') === project.id)
-        .map((p) => p.id);
-      findRecords(memory, 'mediafile')
-        .filter((m) => planids.includes(related(m, 'plan')))
-        .forEach((m) => {
-          const audioUrl = m.attributes?.audioUrl ?? '';
-          const local = ptfMediaPath(audioUrl, m.attributes?.s3file);
-          if (local !== audioUrl)
-            oparray.push(
-              tb
-                .updateRecord({
-                  ...m,
-                  attributes: { ...m.attributes, audioUrl: local },
-                })
-                .toOperation()
-            );
-        });
-    }
+    // the renames extractPtf gave this archive's media files, by record
+    const mediaRenames: MediaRename[] = [];
 
     async function processFile(
       file: string,
       ser: JSONAPIDocumentSerializer,
       dataDate: string
     ) {
+      if (isMediaDocName(file)) {
+        const raw = (await ipc?.read(file, 'utf-8')) as string; // read as utf-8 text
+        mediaRenames.push(...mediaDocRenames(JSON.parse(raw)));
+      }
       const json = await importJson(ser, file);
       let project: Project | undefined = undefined;
       if (!json?.data) return project;
@@ -1584,7 +1570,8 @@ export const importProjectToElectron =
         if (version < 4 && project) {
           syncPassageState(project, tb, oparray);
         }
-        if (project) slugMediaPaths(project, tb, oparray);
+        // point the imported records at their renamed media files
+        oparray.push(...mediaRenameOps(memory, mediaRenames));
         dispatch({
           payload: pendingmsg.replace('{0}', '90'),
           type: IMPORT_PENDING,

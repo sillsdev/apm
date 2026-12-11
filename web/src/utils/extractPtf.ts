@@ -2,56 +2,72 @@ import { MainAPI } from '@model/main-api';
 import { ptfMediaPath } from './dataPath';
 const ipc = window?.api as MainAPI;
 
+/** A PTF mediafile record (by its id in the archive) and its renamed media path. */
+export interface MediaRename {
+  id: string;
+  from: string;
+  to: string;
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-const textAttr = (attrs: Record<string, unknown>, key: string) => {
-  const value = attrs[key];
-  return typeof value === 'string' ? value : '';
+const text = (obj: Record<string, unknown>, key: string) => {
+  const value = obj[key];
+  return typeof value === 'string' || typeof value === 'number'
+    ? String(value)
+    : '';
 };
 
-/** The media/<file> → slugged name renames for one JSON:API mediafile document. */
-export const mediaDocRenames = (doc: unknown) => {
-  const rename: Record<string, string> = {};
-  if (!isObject(doc)) return rename;
+export const isMediaDocName = (name: string) => /mediafiles\.json$/.test(name);
+
+/** The media/<file> → slugged path renames for one JSON:API mediafile document. */
+export const mediaDocRenames = (doc: unknown): MediaRename[] => {
+  if (!isObject(doc)) return [];
   // JSON:API data is one resource object or a list of them
   const data = Array.isArray(doc.data) ? doc.data : [doc.data];
-  for (const rec of data) {
-    if (!isObject(rec) || !isObject(rec.attributes)) continue;
-    const audioUrl = textAttr(rec.attributes, 'audio-url');
-    const local = ptfMediaPath(audioUrl, textAttr(rec.attributes, 's3file'));
-    if (local !== audioUrl) rename[audioUrl] = local;
-  }
-  return rename;
+  return data.flatMap((rec) => {
+    if (!isObject(rec) || !isObject(rec.attributes)) return [];
+    const from = text(rec.attributes, 'audio-url');
+    const to = ptfMediaPath(from, text(rec.attributes, 's3file'));
+    // a desktop export keeps the server id in keys
+    const id =
+      (isObject(rec.keys) && text(rec.keys, 'remoteId')) || text(rec, 'id');
+    return to !== from && id ? [{ id, from, to }] : [];
+  });
 };
 
 /**
  * Plans share the local media folder and a PTF's media names may lack the plan
- * slug, so map each media entry to the name ptfMediaPath gives its record.
+ * slug, so give each media entry the path ptfMediaPath gives its record.
  */
 export const ptfMediaRenames = async (zipPath: string) => {
-  let rename: Record<string, string> = {};
+  const renames: MediaRename[] = [];
   const zip = await ipc.zipStreamOpen(zipPath);
   try {
     const entries: unknown = JSON.parse(await ipc.zipStreamEntries(zip));
     const names = isObject(entries) ? Object.keys(entries) : [];
-    for (const name of names.filter((n) =>
-      /^data\/.*mediafiles\.json$/.test(n)
+    for (const name of names.filter(
+      (n) => n.startsWith('data/') && isMediaDocName(n)
     )) {
-      const text = new TextDecoder().decode(
+      const json = new TextDecoder().decode(
         await ipc.zipStreamEntryData(zip, name)
       );
-      rename = { ...rename, ...mediaDocRenames(JSON.parse(text)) };
+      renames.push(...mediaDocRenames(JSON.parse(json)));
     }
   } finally {
     await ipc.zipStreamClose(zip);
   }
-  return rename;
+  return renames;
 };
 
 /** Extract a PTF, giving its media files their plan slug; returns the renames. */
 export const extractPtf = async (zipPath: string, folder: string) => {
-  const rename = await ptfMediaRenames(zipPath);
-  await ipc?.zipStreamExtract(zipPath, folder, rename);
-  return rename;
+  const renames = await ptfMediaRenames(zipPath);
+  await ipc?.zipStreamExtract(
+    zipPath,
+    folder,
+    Object.fromEntries(renames.map((r) => [r.from, r.to]))
+  );
+  return renames;
 };

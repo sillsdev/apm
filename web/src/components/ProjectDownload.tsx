@@ -226,13 +226,12 @@ export const ProjectDownload = (props: IProps) => {
       (async () => {
         const localPath = await dataPath(exportName, PathType.ZIP);
         const dest = await dataPath();
-        const projectId = projectIds[currentStep] ?? '';
-        const rename = await extractPtf(localPath, dest);
+        const renames = await extractPtf(localPath, dest);
         // records already using media/ paths must follow their renamed files,
         // queued before the downloaded mark so both are saved together
-        offlineUpdates.push(...mediaRenameOps(memory, projectId, rename));
+        offlineUpdates.push(...mediaRenameOps(memory, renames));
         offlineProjectUpdateFilesDownloaded(
-          projectId,
+          projectIds[currentStep] ?? '',
           offlineUpdates,
           memory,
           currentDateTime()
