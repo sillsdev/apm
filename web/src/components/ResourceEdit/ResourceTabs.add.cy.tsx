@@ -428,6 +428,13 @@ describe('ResourceTabs add note (TT-7730)', () => {
       );
       expect(watch.rebuilds, 'sheet rebuilt while saving').to.eq(0);
       expect(guard.current, 'sheet save guard released').to.eq(false);
+      // Links must use the id AddRecord assigned to the new row.
+      const sr = Object.entries(records).find(([key]) =>
+        key.startsWith('sharedresource:')
+      )?.[1];
+      expect(sr?.relationships?.passage?.data).to.deep.include({
+        id: PASSAGE_ID,
+      });
     });
   });
 });
