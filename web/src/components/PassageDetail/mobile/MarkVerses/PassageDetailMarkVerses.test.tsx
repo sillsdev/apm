@@ -278,6 +278,8 @@ jest.mock('react-redux', () => ({
     noReferences: 'Warning: Some audio segments will not be included in verses',
     noSegments: 'ERROR: Some verses have no segment: ({0})',
     outsideReferences: 'ERROR: Some verses are outside passage: ({0})',
+    outsideVersification:
+      'WARNING: This reference is outside our versification system.',
     save: 'Save',
     splitSegment: 'Split segment ({0})',
     removeSegment: 'Remove segment ({0})',
@@ -539,6 +541,35 @@ test('covers the last verse subparts as a range when the passage ends mid-verse 
   expect(screen.getByLabelText('verse-reference-3')).toHaveTextContent(
     '7:4a-b'
   );
+});
+
+test('warns, not errors, for a passage verse outside the versification (PSA 67:8)', async () => {
+  // English versification gives Psalm 67 only seven verses; the passage was
+  // entered as 67:1-8, so 67:8 is a real verse of this passage.
+  mockPassage.attributes = {
+    ...passageAttributes,
+    book: 'PSA',
+    reference: '67:1-8',
+    startChapter: 67,
+    startVerse: 1,
+    endChapter: 67,
+    endVerse: 8,
+  } as any;
+  const user = userEvent.setup();
+
+  runTest();
+
+  await waitFor(() => {
+    expect(screen.getByLabelText('verse-reference-8')).toHaveTextContent(
+      '67:8'
+    );
+  });
+  await user.hover(screen.getByLabelText('verse-reference-warning-8'));
+
+  expect(await screen.findByRole('tooltip')).toHaveTextContent(
+    'WARNING: This reference is outside our versification system.'
+  );
+  expect(screen.queryByLabelText('verse-reference-warning-7')).toBeNull();
 });
 
 test('does not keep the previous passage verse markings after navigation', async () => {
