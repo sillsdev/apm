@@ -197,6 +197,7 @@ jest.mock('react-redux', () => ({
     changeFailed: 'Could not update the recording: {0}',
     cutFailed: 'Cut failed: {0}',
     pasteFailed: 'Paste failed: {0}',
+    playingInProgress: 'Playing in progress',
     undoFailed: 'Undo failed: {0}',
     recordStartFailed: 'Recording could not start: {0}',
     reduceNoise: 'Reduce noise',
@@ -1410,5 +1411,56 @@ describe('WSAudioPlayer microphone-loss stop processing', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled()
     );
+  });
+});
+
+describe('WSAudioPlayer waveform double-click while playing (TT-7969)', () => {
+  /** Stands in for wavesurfer's own listener inside the waveform container. */
+  const renderWithWaveformListener = () => {
+    render(
+      <WSAudioPlayer
+        {...defaultProps}
+        allowRecord={false}
+        allowSegment={NamedRegions.Verse}
+      />
+    );
+    const wavesurferEl = document.createElement('div');
+    document.getElementById('wsAudioWaveform')?.appendChild(wavesurferEl);
+    const wavesurferDblClick = jest.fn();
+    wavesurferEl.addEventListener('dblclick', wavesurferDblClick);
+    act(() => {
+      capturedOnWSReady?.(10, false);
+    });
+    return { wavesurferEl, wavesurferDblClick };
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    capturedOnPlayStatus = undefined;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('ignores the double-click and shows "Playing in progress" while playing', () => {
+    const { wavesurferEl, wavesurferDblClick } = renderWithWaveformListener();
+    act(() => {
+      capturedOnPlayStatus?.(true);
+    });
+
+    fireEvent.doubleClick(wavesurferEl);
+
+    expect(wavesurferDblClick).not.toHaveBeenCalled();
+    expect(mockShowMessage).toHaveBeenCalledWith('Playing in progress');
+  });
+
+  it('lets the double-click through to the waveform when stopped', () => {
+    const { wavesurferEl, wavesurferDblClick } = renderWithWaveformListener();
+
+    fireEvent.doubleClick(wavesurferEl);
+
+    expect(wavesurferDblClick).toHaveBeenCalledTimes(1);
+    expect(mockShowMessage).not.toHaveBeenCalled();
   });
 });

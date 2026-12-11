@@ -11110,6 +11110,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="wsAudioPlayer.playingInProgress">
+         <segment>
+            <source>Playing in progress</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="wsAudioPlayer.playTip">
          <segment>
             <source>Play [{0}]</source>
