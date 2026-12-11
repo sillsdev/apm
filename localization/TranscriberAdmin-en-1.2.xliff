@@ -6171,7 +6171,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="mediaUpload.linkTask">
-            <source>Enter a URI link for a resource.</source>
+            <source>Enter a URL for a resource.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaUploadDialog.tsx</context>
