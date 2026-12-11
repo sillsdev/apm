@@ -590,6 +590,7 @@ export function PassageDetailLwcTranslation() {
           referenceMediaId={referenceMediaId}
           playKey={referencePlayKey}
           onPlaybackComplete={handleReferencePlaybackComplete}
+          highlightPlay={!currentClausePlayed && !currentClauseRecorded}
         />
         {entryPositioned && (
           <ClauseProgress
