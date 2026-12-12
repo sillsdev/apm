@@ -90,6 +90,8 @@ export interface AudioPlayerHandle {
   updateSelection: (sel: TimeRange | null) => void;
   /** Reset zoom to the default */
   resetZoom: () => void;
+  /** Empty the player and its undo history, without reporting an audio change */
+  clearAudio: () => void;
 }
 
 export interface AudioPlayerProps {
@@ -471,6 +473,28 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       fireSelectionChange(sel, 'user');
     };
 
+    // Empty the waveform and the size estimate.
+    const emptyWaveform = () => {
+      onSizeChange?.(
+        estimateSize({
+          seconds: 0,
+          channels: 1,
+          saveAsWav,
+          recording: false,
+          limitMb,
+        })
+      );
+      const ws = wsRef.current;
+      if (ws) {
+        ws.setTime(0);
+        ws.empty();
+        ws.getMediaElement().load();
+        ws.setOptions({ cursorWidth: 0 });
+      }
+      setDuration(0);
+      setSelection(null);
+    };
+
     // Imperative handle
     useImperativeHandle(ref, () => ({
       setTime: (t: number) => wsRef.current?.setTime(t),
@@ -484,6 +508,11 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       resetZoom: () => {
         const ws = wsRef.current;
         if (ws) ws.zoom(1);
+      },
+      clearAudio: () => {
+        setUndoStack([]);
+        setInternalAudio(null);
+        emptyWaveform();
       },
     }));
 
@@ -897,24 +926,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       pushUndo();
       setInternalAudio(null);
       onAudioChangeRef.current?.(null);
-      onSizeChange?.(
-        estimateSize({
-          seconds: 0,
-          channels: 1,
-          saveAsWav,
-          recording: false,
-          limitMb,
-        })
-      );
-      const ws = wsRef.current;
-      if (ws) {
-        ws.setTime(0);
-        ws.empty();
-        ws.getMediaElement().load();
-        ws.setOptions({ cursorWidth: 0 });
-      }
-      setDuration(0);
-      setSelection(null);
+      emptyWaveform();
     };
     const handleDownloadClick = () => {
       if (!internalAudio) return;

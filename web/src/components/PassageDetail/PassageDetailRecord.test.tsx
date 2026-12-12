@@ -8,6 +8,7 @@ const mockSetStepComplete = jest.fn().mockResolvedValue(undefined);
 const mockStepComplete = jest.fn(() => false);
 const mockMemoryUpdate = jest.fn().mockResolvedValue(undefined);
 const mockStartRecording = jest.fn().mockResolvedValue(undefined);
+const mockClearAudio = jest.fn();
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
@@ -26,12 +27,16 @@ const CLEAR_ARGS = [expect.anything(), 'plan1', 'p1'];
 const REMOTE_IDS: Record<string, string> = { plan1: '101', p1: '201' };
 
 let capturedPlayerProps: {
+  audioSource?: Blob;
   onAudioChange?: (audio: Blob | null) => void;
   onSizeChange?: (size: SizePackage) => void;
   onReady?: (seconds: number) => void;
 } | null = null;
 
-let capturedSaveProps: { enabled?: boolean } | null = null;
+let capturedSaveProps: {
+  enabled?: boolean;
+  onStored?: (blob: Blob) => void;
+} | null = null;
 
 let capturedUploaderProps: {
   finish?: (mediaRemoteIds?: string[]) => Promise<void>;
@@ -75,6 +80,7 @@ jest.mock('../AudioPlayer', () => {
   const MockAudioPlayer = ReactActual.forwardRef(
     (
       props: {
+        audioSource?: Blob;
         onAudioChange?: (audio: Blob | null) => void;
         onSizeChange?: (size: SizePackage) => void;
         onReady?: (seconds: number) => void;
@@ -85,6 +91,7 @@ jest.mock('../AudioPlayer', () => {
       ReactActual.useImperativeHandle(ref, () => ({
         startRecording: mockStartRecording,
         setTime: jest.fn(),
+        clearAudio: mockClearAudio,
       }));
       return <div data-testid="audio-player" />;
     }
@@ -97,7 +104,10 @@ jest.mock('../AudioPlayer', () => {
 });
 
 jest.mock('./usePassageAudioSave', () => ({
-  usePassageAudioSave: (props: { enabled?: boolean }) => {
+  usePassageAudioSave: (props: {
+    enabled?: boolean;
+    onStored?: (blob: Blob) => void;
+  }) => {
     capturedSaveProps = props;
     return {
       save: jest.fn().mockResolvedValue(undefined),
@@ -339,6 +349,7 @@ const resetState = () => {
   capturedSaveProps = null;
   mockStepComplete.mockReturnValue(false);
   passageDetailCtx.isBoldWorkflow = true;
+  passageDetailCtx.recording = false;
   passageDetailCtx.mediafileId = 'mf1';
   passageDetailCtx.currentstep = 'step-record';
   passageDetailCtx.sharedResource = undefined;
@@ -650,6 +661,82 @@ describe('PassageDetailRecord with all audio cut away (TT-6545)', () => {
     expect(JSON.stringify(transform(new RecordTransformBuilder()))).toContain(
       '"value":1'
     );
+  });
+});
+
+describe('PassageDetailRecord review follow-up (TT-6545)', () => {
+  beforeEach(resetState);
+
+  const durationWritten = () =>
+    mockMemoryUpdate.mock.calls.map((c) =>
+      JSON.stringify(
+        (c[0] as (t: RecordTransformBuilder) => unknown)(
+          new RecordTransformBuilder()
+        )
+      )
+    );
+
+  it('empties the player when an empty version becomes the current one', async () => {
+    (getVernacularMediaRec as jest.Mock).mockReturnValue({
+      id: 'mf1',
+      attributes: { performedBy: 'Speaker' },
+    });
+    mockMediaState = { id: 'mf1', status: 'FETCHED', url: 'blob:full' };
+    const full = new Blob(['audio'], { type: 'audio/wav' });
+    (loadBlobAsync as jest.Mock).mockResolvedValue(full);
+    const { rerender } = renderRecord();
+    await waitFor(() => expect(capturedPlayerProps?.audioSource).toBe(full));
+
+    // Version History makes an empty version the current one.
+    mockMediaState = { id: 'mf2', status: 'FETCHED', url: 'blob:empty' };
+    (loadBlobAsync as jest.Mock).mockResolvedValue(
+      new Blob([], { type: 'audio/wav' })
+    );
+    rerender(<PassageDetailRecord />);
+
+    await waitFor(() => expect(mockClearAudio).toHaveBeenCalledTimes(1));
+    expect(capturedPlayerProps?.audioSource).toBeUndefined();
+  });
+
+  it('does not write a recording preview length onto the saved version', async () => {
+    const mediaFile = {
+      id: 'mf1',
+      type: 'mediafile',
+      attributes: { duration: 4 },
+    };
+    (getVernacularMediaRec as jest.Mock).mockReturnValue(mediaFile);
+    mockMediaState = { id: 'mf1', status: 'FETCHED', url: 'blob:saved' };
+    (loadBlobAsync as jest.Mock).mockResolvedValue(
+      new Blob(['audio'], { type: 'audio/wav' })
+    );
+    const { rerender } = renderRecord();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })));
+
+    // Overdub: the player redraws the growing take while recording.
+    passageDetailCtx.recording = true;
+    rerender(<PassageDetailRecord />);
+    act(() => capturedPlayerProps!.onReady!(9));
+
+    expect(mockMemoryUpdate).not.toHaveBeenCalled();
+  });
+
+  it('stores the length of a take that decoded before it was saved', () => {
+    const mediaFile = {
+      id: 'mf-new',
+      type: 'mediafile',
+      attributes: { duration: 0 },
+    };
+    renderRecord();
+    const take = new Blob(['take'], { type: 'audio/wav' });
+    act(() => capturedPlayerProps!.onAudioChange!(take));
+    act(() => capturedPlayerProps!.onReady!(0.4));
+    expect(mockMemoryUpdate).not.toHaveBeenCalled();
+
+    // The save finishes; the new mediafile is now the latest version.
+    (getVernacularMediaRec as jest.Mock).mockReturnValue(mediaFile);
+    act(() => capturedSaveProps!.onStored!(take));
+
+    expect(durationWritten()).toEqual([expect.stringContaining('"value":1')]);
   });
 });
 

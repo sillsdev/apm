@@ -121,6 +121,10 @@ export function PassageDetailRecord() {
   const [savedBlob, setSavedBlob] = useState<Blob>();
   // Audio in the player.
   const [currentBlob, setCurrentBlob] = useState<Blob | null>();
+  // Length the player last decoded, and for which audio.
+  const lastDecodedRef = useRef<{ blob?: Blob | null; seconds: number }>(
+    undefined
+  );
   const [speaker, setSpeaker] = useState('');
   const [estimatedSize, setEstimatedSize] = useState<SizePackage>();
   const sizeWarning = sizeMessage(estimatedSize, rt);
@@ -150,7 +154,16 @@ export function PassageDetailRecord() {
     enabled: canRecord && !recording && !busy && !overLimit,
     performedBy: speaker,
     mimeType: saveAsWav ? 'audio/wav' : undefined,
-    onStored: setSavedBlob,
+    onStored: (blob) => {
+      setSavedBlob(blob);
+      // A take that decoded before it was saved won't decode again, so
+      // give its new mediafile the length now (offline creation stores 0).
+      const decoded = lastDecodedRef.current;
+      if (decoded?.blob !== blob) return;
+      const mediaFile = getVernacularMediaRec(passageId, memory);
+      if (mediaFile)
+        void updateStoredDuration(memory, mediaFile, decoded.seconds);
+    },
   });
 
   useEffect(() => {
@@ -192,8 +205,12 @@ export function PassageDetailRecord() {
       .then((blob) => {
         if (stale()) return;
         if (!blob) throw new Error(ts.mediaError);
-        // An empty version never decodes, so the player would never report ready.
+        // An empty version never decodes, so the player would never report
+        // ready. Empty the player so a new take doesn't go into old audio.
         if (!hasAudio(blob)) {
+          setSavedBlob(undefined);
+          setCurrentBlob(null);
+          playerRef.current?.clearAudio();
           setBigBusy(false);
           return;
         }
@@ -329,6 +346,9 @@ export function PassageDetailRecord() {
 
   const handleReady = (seconds: number) => {
     setBigBusy(false);
+    // While recording, the length is the growing take's, not a version's.
+    if (recording) return;
+    lastDecodedRef.current = { blob: currentBlob, seconds };
     // Only the stored version's length belongs on its mediafile.
     if (!currentBlob || currentBlob !== savedBlob) return;
     const mediaFile = getVernacularMediaRec(passageId, memory);

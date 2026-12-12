@@ -420,6 +420,25 @@ describe('AudioPlayer', () => {
       expect(button('passage cut')).toBeDisabled();
     });
 
+    it('clearAudio empties the player and its undo history without reporting a change', async () => {
+      const spliced = new Blob(['spliced']);
+      mockSpliceAudio.mockResolvedValueOnce(spliced);
+      const onAudioChange = jest.fn();
+      const ref = renderLoaded({ showCut: true, onAudioChange });
+      act(() => ref.current!.updateSelection({ start: 2, end: 4 }));
+      await userEvent.click(button('passage cut'));
+      onAudioChange.mockClear();
+      mockWs.empty.mockClear();
+
+      act(() => ref.current!.clearAudio());
+
+      expect(mockWs.empty).toHaveBeenCalledTimes(1);
+      expect(onAudioChange).not.toHaveBeenCalled();
+      expect(
+        screen.queryByRole('button', { name: 'passage undo' })
+      ).not.toBeInTheDocument();
+    });
+
     it('cuts the selection, and undo restores the audio', async () => {
       const spliced = new Blob(['spliced']);
       mockSpliceAudio.mockResolvedValueOnce(spliced);
