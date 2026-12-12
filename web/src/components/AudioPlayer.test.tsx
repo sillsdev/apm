@@ -128,12 +128,8 @@ jest.mock('../context/useGlobal', () => ({
 }));
 // The team's Experimental Features (Team Settings).
 let mockFeatures: Record<string, boolean> | undefined;
-jest.mock('../crud/useOrgDefaults', () => ({
-  orgDefaultFeatures: 'features',
-  useOrgDefaults: () => ({
-    getOrgDefault: (label: string) =>
-      label === 'features' ? mockFeatures : undefined,
-  }),
+jest.mock('../crud/useOrgFeatures', () => ({
+  useOrgFeatures: () => mockFeatures,
 }));
 jest.mock('../utils/useAudioConversion', () => ({
   useAudioConversion: () => ({
@@ -639,6 +635,10 @@ describe('AudioPlayer', () => {
       await userEvent.click(button('passage audio menu'));
     };
 
+    beforeEach(() => {
+      mockGlobals.offline = false;
+    });
+
     it('offers the features the team turned on', async () => {
       await openMenu();
       for (const name of aiItems)
@@ -652,6 +652,20 @@ describe('AudioPlayer', () => {
         expect(screen.queryByRole('menuitem', { name })).toBeNull();
       expect(
         screen.getByRole('menuitem', { name: 'passage select microphone' })
+      ).toBeInTheDocument();
+    });
+
+    it('hides the AI server features while offline, as WSAudioPlayer does', async () => {
+      mockGlobals.offline = true;
+      await openMenu();
+      expect(
+        screen.queryByRole('menuitem', { name: 'passage reduce noise' })
+      ).toBeNull();
+      expect(
+        screen.queryByRole('menuitem', { name: 'passage convert voice' })
+      ).toBeNull();
+      expect(
+        screen.getByRole('menuitem', { name: 'passage normalize' })
       ).toBeInTheDocument();
     });
 
