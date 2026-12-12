@@ -25,6 +25,7 @@ const REMOTE_IDS: Record<string, string> = { plan1: '101', p1: '201' };
 
 let capturedPlayerProps: {
   onAudioChange?: (audio: Blob | null) => void;
+  onProcessingCancelled?: () => void;
   onSizeChange?: (size: SizePackage) => void;
   showDownload?: boolean;
 } | null = null;
@@ -74,6 +75,7 @@ jest.mock('../AudioPlayer', () => {
     (
       props: {
         onAudioChange?: (audio: Blob | null) => void;
+        onProcessingCancelled?: () => void;
         onSizeChange?: (size: SizePackage) => void;
         showDownload?: boolean;
       },
@@ -628,6 +630,35 @@ describe('PassageDetailRecord download (TT-7232)', () => {
     expect(capturedPlayerProps?.showDownload).toBe(false);
 
     act(() => capturedPlayerProps!.onAudioChange!(saved));
+    expect(capturedPlayerProps?.showDownload).toBe(false);
+  });
+
+  it('is offered again when AI processing is cancelled on the saved recording', async () => {
+    await loadSavedVersion();
+    const saved = (await (loadBlobAsync as jest.Mock).mock.results[0]
+      .value) as Blob;
+
+    // The player clears the audio while processing, then hands it back.
+    act(() => capturedPlayerProps!.onAudioChange!(null));
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(saved);
+      capturedPlayerProps!.onProcessingCancelled?.();
+    });
+
+    expect(capturedPlayerProps?.showDownload).toBe(true);
+  });
+
+  it('stays hidden when AI processing is cancelled on an edited recording', async () => {
+    await loadSavedVersion();
+    const edited = new Blob(['edited']);
+
+    act(() => capturedPlayerProps!.onAudioChange!(edited));
+    act(() => capturedPlayerProps!.onAudioChange!(null));
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(edited);
+      capturedPlayerProps!.onProcessingCancelled?.();
+    });
+
     expect(capturedPlayerProps?.showDownload).toBe(false);
   });
 

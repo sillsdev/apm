@@ -535,6 +535,25 @@ describe('AudioPlayer', () => {
     });
   });
 
+  describe('AI processing', () => {
+    it('restores the audio and reports a cancelled run (TT-7232 review)', async () => {
+      mockPassage.isBoldWorkflow = false;
+      const onAudioChange = jest.fn();
+      const onProcessingCancelled = jest.fn();
+      renderLoaded({ allowRecord: true, onAudioChange, onProcessingCancelled });
+
+      await userEvent.click(button('passage audio menu'));
+      // The mocked suppressNoise resolves to undefined, as a cancel does.
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: 'passage reduce noise' })
+      );
+
+      expect(onAudioChange).toHaveBeenNthCalledWith(1, null);
+      expect(onAudioChange).toHaveBeenLastCalledWith(AUDIO);
+      expect(onProcessingCancelled).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('download', () => {
     it('downloads the current audio from the menu', async () => {
       const audio = new Blob(['audio'], { type: 'audio/webm;codecs=opus' });

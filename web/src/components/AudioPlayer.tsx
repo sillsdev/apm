@@ -159,6 +159,9 @@ export interface AudioPlayerProps {
   /** Called when the internal audio changes. When the change is an undo restore, undoPayload carries whatever was passed to pushUndo for that entry. */
   onAudioChange?: (audio: Blob | null, undoPayload?: unknown) => void;
 
+  /** Called after AI processing is cancelled or fails and the audio from before it has been handed back through onAudioChange. */
+  onProcessingCancelled?: () => void;
+
   /** Enable mouse-wheel and touch-pinch zoom on the waveform (default: true) */
   enableZoom?: boolean;
 
@@ -256,6 +259,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       onFinish,
       onSizeChange,
       onAudioChange,
+      onProcessingCancelled,
       highlights = [],
       enableZoom = true,
       children,
@@ -949,6 +953,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       );
       if (!result) {
         onAudioChangeRef.current?.(internalAudio);
+        onProcessingCancelled?.();
         return;
       }
       pushUndo();
