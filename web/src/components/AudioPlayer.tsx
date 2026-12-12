@@ -67,6 +67,7 @@ import VoiceConversionLogo from '../control/VoiceConversionLogo';
 import NormalizeIcon from '../control/NormalizeIcon';
 import { useAudioConversion } from '../utils/useAudioConversion';
 import { typeLimit } from '../utils/typeLimit';
+import { toError } from '../utils/toError';
 import { UploadType } from './UploadType';
 import { useStepTool } from '../crud/useStepTool';
 import { parseRecordSaveAsWav } from '../crud/useWavRecorder';
@@ -411,7 +412,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     // (e.g. StrictMode's second mount), so only real failures are reported.
     const reportRecordStartFailed = (err: unknown) => {
       if (err instanceof CaptureAcquireSupersededError) return;
-      const error = err instanceof Error ? err : new Error(String(err));
+      const error = toError(err);
       logError(Severity.error, reporter, error);
       showMessage(
         t.recordStartFailed.replace('{0}', error.message),
