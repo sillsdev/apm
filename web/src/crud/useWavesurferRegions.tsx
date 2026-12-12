@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { mergeVerseLabels } from '../utils/mergeVerseLabels';
 import { waitForIt } from '../utils/waitForIt';
 import { findClauseSplitPoint } from '../utils/clauseSplitSilence';
 import { clampSharedBoundary } from '../utils/sharedSegmentBoundary';
@@ -857,6 +858,13 @@ export function useWaveSurferRegions(
     return true;
   };
 
+  const regionLabel = (r: Region) => r.content?.textContent ?? '';
+  /** Content option for `kept` after a merge; empty when its label stays. */
+  const mergedLabel = (kept: Region, first: string, second: string) => {
+    const label = mergeVerseLabels(first, second);
+    return label === regionLabel(kept) ? {} : { content: label };
+  };
+
   const updateRegion = (r: Region, params: any) => {
     updatingRef.current = true;
     r.setOptions(params);
@@ -1198,7 +1206,10 @@ export function useWaveSurferRegions(
     // (merge with the previous region); otherwise remove the next one below.
     const prev = findPrevRegion(r);
     if (isNear(r.start) && prev) {
-      updateRegion(r, { start: prev.start });
+      updateRegion(r, {
+        start: prev.start,
+        ...mergedLabel(r, regionLabel(prev), regionLabel(r)),
+      });
       ret.newStart = prev.start;
       prev.remove();
       setCurrentRegion(r);
@@ -1208,7 +1219,10 @@ export function useWaveSurferRegions(
     //find next region
     const next = findNextRegion(r, false);
     if (next) {
-      updateRegion(r, { end: next.end });
+      updateRegion(r, {
+        end: next.end,
+        ...mergedLabel(r, regionLabel(r), regionLabel(next)),
+      });
       ret.newEnd = next.end;
       next.remove();
       setCurrentRegion(r);
