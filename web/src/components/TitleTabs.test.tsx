@@ -23,8 +23,13 @@ jest.mock('../hoc/SnackBar', () => ({
   useSnackBar: () => ({ showMessage: jest.fn() }),
 }));
 
+let mockFinishTitleSave: (success: boolean) => void = () => undefined;
 jest.mock('./useTitleSave', () => ({
-  useTitleSave: () => ({ afterUploadCb: jest.fn() }),
+  useTitleSave: ({ afterSave }: { afterSave: (success: boolean) => void }) => {
+    mockFinishTitleSave = afterSave;
+    // The title attach waits for the media id to sync, so it is left pending.
+    return { afterUploadCb: () => new Promise<void>(() => undefined) };
+  },
 }));
 
 jest.mock('./TitleUploader', () => ({ TitleUploader: () => null }));
@@ -61,10 +66,14 @@ jest.mock('../control', () => {
 jest.mock('./MediaRecord', () => {
   const MockMediaRecord = (props: {
     setCanSave?: (canSave: boolean) => void;
+    afterUploadCb?: (mediaId: string | undefined) => Promise<void>;
   }) => (
     <div data-testid="media-record">
       <button type="button" onClick={() => props.setCanSave?.(true)}>
         take
+      </button>
+      <button type="button" onClick={() => props.afterUploadCb?.('m1')}>
+        uploaded
       </button>
     </div>
   );
@@ -108,7 +117,8 @@ function FakeUnsaved({ children }: { children: React.ReactNode }) {
 
 // Mirrors MediaTitle, which owns the lock and passes it down.
 function TitleTabsHost() {
-  const { saving } = useTitleRecorderLock('MediaTitle-sec1rec');
+  const { saving, setAttachingTitle } =
+    useTitleRecorderLock('MediaTitle-sec1rec');
   return (
     <TitleTabs
       titlekey="sec1"
@@ -117,6 +127,7 @@ function TitleTabsHost() {
       onRecording={jest.fn()}
       onMediaIdChange={jest.fn()}
       saving={saving}
+      onAttachingTitle={setAttachingTitle}
     />
   );
 }
@@ -151,6 +162,24 @@ describe('TitleTabs while a recording is saving (TT-5532)', () => {
     expect(
       screen.getByTestId('media-record').closest('[inert]')
     ).not.toBeNull();
+  });
+
+  it('stays locked while the uploaded take is attached to the title', () => {
+    renderTabs();
+    fireEvent.click(screen.getByRole('button', { name: 'take' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    // MediaRecord marks the tool saved, then hands the media id to the title.
+    act(() => completeSave('MediaTitle-sec1rec'));
+    fireEvent.click(screen.getByRole('button', { name: 'uploaded' }));
+
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('tab', { name: 'Upload' })).toBeDisabled();
+
+    act(() => mockFinishTitleSave(true));
+
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(screen.getByRole('tab', { name: 'Upload' })).toBeEnabled();
   });
 
   it('unlocks the dialog when the save completes', () => {

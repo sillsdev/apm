@@ -231,7 +231,8 @@ export default function MediaTitle(props: IProps) {
     () => mediaTitleToolIds(titlekey),
     [titlekey]
   );
-  const { saving: recorderSaving } = useTitleRecorderLock(recToolId);
+  const { saving: recorderSaving, setAttachingTitle } =
+    useTitleRecorderLock(recToolId);
 
   useEffect(() => {
     if (prevTitleKeyRef.current !== titlekey) {
@@ -516,6 +517,7 @@ export default function MediaTitle(props: IProps) {
             sectionId={sectionId}
             playing={playing}
             saving={recorderSaving}
+            onAttachingTitle={setAttachingTitle}
           />
         </BigDialog>
       )}
