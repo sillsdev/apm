@@ -77,6 +77,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useSelector } from 'react-redux';
 import { UnsavedContext } from '../context/UnsavedContext';
 import TitleTabs from './TitleTabs';
+import { useTitleRecorderLock } from './useTitleRecorderLock';
 
 const mockUseSelector = useSelector as unknown as jest.Mock;
 
@@ -105,16 +106,25 @@ function FakeUnsaved({ children }: { children: React.ReactNode }) {
   );
 }
 
+// Mirrors MediaTitle, which owns the lock and passes it down.
+function TitleTabsHost() {
+  const { saving } = useTitleRecorderLock('MediaTitle-sec1rec');
+  return (
+    <TitleTabs
+      titlekey="sec1"
+      defaultFilename="title"
+      playing={false}
+      onRecording={jest.fn()}
+      onMediaIdChange={jest.fn()}
+      saving={saving}
+    />
+  );
+}
+
 const renderTabs = () =>
   render(
     <FakeUnsaved>
-      <TitleTabs
-        titlekey="sec1"
-        defaultFilename="title"
-        playing={false}
-        onRecording={jest.fn()}
-        onMediaIdChange={jest.fn()}
-      />
+      <TitleTabsHost />
     </FakeUnsaved>
   );
 

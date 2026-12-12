@@ -44,6 +44,8 @@ interface IProps {
   onRecording?: (recording: boolean) => void;
   onDialogVisible?: (show: boolean) => void;
   onMediaIdChange: (mediaId: string) => void;
+  /** The recorder take is saving; the parent owns this (useTitleRecorderLock). */
+  saving: boolean;
 }
 
 const TitleTabs = (props: IProps) => {
@@ -59,6 +61,7 @@ const TitleTabs = (props: IProps) => {
     onRecording,
     onMediaIdChange,
     onDialogVisible,
+    saving: recordingSaving,
   } = props;
   const [tab, setTab] = useState(0); //verified this is not used in a function 2/18/25
   const cancelled = useRef<boolean>(false);
@@ -96,8 +99,6 @@ const TitleTabs = (props: IProps) => {
 
   const toolId = useMemo(() => 'MediaTitle-' + titlekey, [titlekey]);
   const recToolId = useMemo(() => toolId + 'rec', [toolId]);
-  // MediaRecord clears the request when the upload finishes or fails.
-  const recordingSaving = saveRequested(recToolId);
 
   const onMyRecording = (r: boolean) => {
     if (r) {
