@@ -33,16 +33,21 @@ import { IKeyTermRow } from './KeyTermTable';
 import { useSnackBar } from '../../../hoc/SnackBar';
 import { useArtifactType } from '../../../crud';
 
-/** Scroll only as far as needed to show the whole term editor. */
-const EDITOR_SCROLL: ScrollIntoViewOptions = { block: 'nearest' };
-
-/** Scroll the editor into view, below the table's sticky header (TT-7533). */
-const scrollBelowHeader = (editor: HTMLElement) => {
+/**
+ * Scroll the term editor into view, below the table's sticky header (TT-7533).
+ * 'nearest' scrolls only as far as needed (used while recording, to keep Stop
+ * on screen); 'start' puts the top of the editor, where Save is, just under
+ * the header.
+ */
+const scrollBelowHeader = (
+  editor: HTMLElement,
+  block: ScrollLogicalPosition = 'nearest'
+) => {
   // The sticky header covers the table's top edge; stop below it so Save is
   // not hidden behind the header.
   const header = editor.closest('table')?.querySelector('thead');
   editor.style.scrollMarginTop = `${header?.offsetHeight ?? 0}px`;
-  editor.scrollIntoView(EDITOR_SCROLL);
+  editor.scrollIntoView({ block });
 };
 
 const ColumnDiv = styled('div')(() => ({
@@ -139,14 +144,11 @@ export default function TargetWordAdd(props: IProps) {
 
   const editorRef = useRef<HTMLDivElement>(null);
 
-  const scrollEditorIntoView = () => {
-    if (editorRef.current) scrollBelowHeader(editorRef.current);
-  };
-
   const onRecording = (r: boolean) => {
     setRecording(r);
-    // Save sits above the recorder; bring it back if the user scrolled.
-    if (!r) scrollEditorIntoView();
+    // Save sits above the recorder; bring it back even when the editor is
+    // taller than the visible part of the table.
+    if (!r && editorRef.current) scrollBelowHeader(editorRef.current, 'start');
   };
 
   // The editor sits in a scrolling table and the recorder keeps growing after

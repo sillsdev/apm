@@ -152,14 +152,16 @@ describe('TargetWordAdd recorder (TT-7533)', () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
   });
 
-  it('scrolls the editor back into view when recording stops', async () => {
+  it('brings Save (the top of the editor) back into view when recording stops', async () => {
     await startRecording();
     act(() => mediaRecordProps?.onRecording?.(true));
     scrollIntoView.mockClear();
 
     act(() => mediaRecordProps?.onRecording?.(false));
 
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    // 'nearest' would keep the recorder's bottom in view when the editor is
+    // taller than the table, leaving Save hidden above it.
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
   });
 
   it('stops following the recorder size once recording stops', async () => {
