@@ -1,28 +1,21 @@
+import type { IRegion } from '../crud/useWavesurferRegions';
 import { mergeVerseLabels } from './mergeVerseLabels';
+import { roundToFiveDecimals } from './roundToFiveDecimals';
 
-interface LabeledSpan {
-  start: number;
-  end: number;
-  label?: string;
-}
-
-const round = (n: number) => Math.round(n * 100000) / 100000;
+type Span = Pick<IRegion, 'start' | 'end'>;
 
 /**
- * Label for an auto-segmented region: the range of verses that start inside
- * it. A verse shorter than the minimum segment length shares a region with
- * the next verse, and labelling by the start alone dropped that next verse
- * (TT-7786). A region that starts mid-verse and holds no verse start stays
- * unlabelled.
+ * The verses that start inside `region`, as one label. A short verse shares
+ * a region with the next one, so both must show (TT-7786).
  */
-export function verseRangeLabel(
-  region: LabeledSpan,
-  verses: LabeledSpan[]
-): string {
-  const start = round(region.start);
-  const end = round(region.end);
+export function verseRangeLabel(region: Span, verses: IRegion[]): string {
+  const start = roundToFiveDecimals(region.start);
+  const end = roundToFiveDecimals(region.end);
   return verses
-    .filter((v) => round(v.start) >= start && round(v.start) < end)
+    .filter((v) => {
+      const verseStart = roundToFiveDecimals(v.start);
+      return verseStart >= start && verseStart < end;
+    })
     .sort((a, b) => a.start - b.start)
     .reduce((label, v) => mergeVerseLabels(label, v.label ?? ''), '');
 }
