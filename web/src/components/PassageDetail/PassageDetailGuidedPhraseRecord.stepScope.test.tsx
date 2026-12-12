@@ -194,6 +194,7 @@ const strings = {
   speaker: 'Speaker',
   startRecording: 'Start',
   undo: 'Undo',
+  noUnits: 'Nothing to record',
   noStepLanguage: 'Configure a language',
 };
 

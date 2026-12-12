@@ -346,6 +346,7 @@ export interface ICarefulSpeechStrings extends Localize.LocalizedStringsMethods 
     "longer": string;
     "moreClauses": string;
     "nextClause": string;
+    "noClauses": string;
     "shorter": string;
     "splitClause": string;
     "speaker": string;
@@ -387,6 +388,7 @@ export interface IPhraseBackTranslationGuidedStrings extends Localize.LocalizedS
     "fewerSegments": string;
     "moreSegments": string;
     "nextSegment": string;
+    "noSegments": string;
     "noStepLanguage": string;
     "resetConfirmBoundaries": string;
     "resetConfirmRecordings": string;
