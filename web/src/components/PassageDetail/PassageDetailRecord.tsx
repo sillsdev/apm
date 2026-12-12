@@ -119,6 +119,9 @@ export function PassageDetailRecord() {
   const [savedBlob, setSavedBlob] = useState<Blob>();
   // Audio in the player.
   const [currentBlob, setCurrentBlob] = useState<Blob | null>();
+  // Download offers the stored version, so only while the loaded audio is
+  // untouched. An undo back to it doesn't count as untouched.
+  const [unchangedSinceLoad, setUnchangedSinceLoad] = useState(false);
   const [speaker, setSpeaker] = useState('');
   const [estimatedSize, setEstimatedSize] = useState<SizePackage>();
   const sizeWarning = sizeMessage(estimatedSize, rt);
@@ -192,6 +195,7 @@ export function PassageDetailRecord() {
         if (!blob) throw new Error(ts.mediaError);
         setSavedBlob(blob);
         setCurrentBlob(blob);
+        setUnchangedSinceLoad(true);
       })
       .catch(() => {
         if (stale()) return;
@@ -322,6 +326,7 @@ export function PassageDetailRecord() {
 
   const handleAudioChange = (audio: Blob | null) => {
     setCurrentBlob(audio);
+    setUnchangedSinceLoad(false);
     if (audio) markCompleteForBold();
     else {
       clearPendingUploads(keyMap, plan, passageId, isAutosavePending);
@@ -376,6 +381,7 @@ export function PassageDetailRecord() {
         captureNoiseSuppression={noiseSuppression}
         showCut={!isBoldWorkflow}
         showTrash
+        showDownload={unchangedSinceLoad}
         onReady={() => setBigBusy(false)}
         onSizeChange={setEstimatedSize}
         onAudioChange={handleAudioChange}
