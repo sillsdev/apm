@@ -43,4 +43,10 @@ describe('EditorSettings (TT-7807)', () => {
     expect(screen.getByText('Font Size').closest('label')).toBeNull();
     expect(screen.getByRole('slider')).toBeTruthy();
   });
+
+  it('names the slider with its visible "Font Size" caption', () => {
+    renderEditorSettings();
+
+    expect(screen.getByRole('slider', { name: 'Font Size' })).toBeTruthy();
+  });
 });
