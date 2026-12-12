@@ -1,5 +1,5 @@
 import { CSSProperties } from 'react';
-import { FormLabel, FormGroup, FormControlLabel } from '@mui/material';
+import { FormLabel, FormGroup } from '@mui/material';
 import { IVProjectStrings } from '../../../model';
 import FontSize from '../../FontSize';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -22,26 +22,18 @@ export const EditorSettings = (props: IProjectDialogState) => {
   };
 
   return (
-    <>
-      <FormLabel sx={{ color: 'secondary.main' }}>{t.editorSettings}</FormLabel>
-      <FormGroup sx={{ pb: 3 }}>
-        <FormControlLabel
-          sx={{ mx: 1 }}
-          control={
-            <FontSize
-              label={t.fontSize}
-              value={fontSize}
-              font={font}
-              setSize={handleFontSize}
-            />
-          }
-          label=""
-        />
-        <FormLabel>{t.preview}</FormLabel>
-        <div style={previewStyle}>
-          The quick, brown fox jumped over the lazy dog.
-        </div>
-      </FormGroup>
-    </>
+    // The enclosing dialog's title already says "Editor Settings" (TT-7807).
+    <FormGroup sx={{ pb: 3 }}>
+      <FontSize
+        label={t.fontSize}
+        value={fontSize}
+        font={font}
+        setSize={handleFontSize}
+      />
+      <FormLabel>{t.preview}</FormLabel>
+      <div style={previewStyle}>
+        The quick, brown fox jumped over the lazy dog.
+      </div>
+    </FormGroup>
   );
 };
