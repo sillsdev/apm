@@ -5183,6 +5183,13 @@
                <context context-type="sourcefile">HelpMenu.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="main.goOnlineReplaces">
+            <source>Going online sends the work you did offline to the server. If the same transcriptions or passages were changed on the web while you were offline, those web changes will be replaced.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">HeadStatus.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="main.googleSamples">
             <source>Sample Google spreadsheets</source>
             <target/>
