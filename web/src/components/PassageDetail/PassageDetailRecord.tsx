@@ -122,9 +122,9 @@ export function PassageDetailRecord() {
   // Download offers the stored version, so only while the loaded audio is
   // untouched. An undo back to it doesn't count as untouched.
   const [unchangedSinceLoad, setUnchangedSinceLoad] = useState(false);
-  // AI processing clears the audio while it runs. If it is cancelled, the
-  // audio comes back unchanged, so Download can return.
-  const unchangedBeforeClearRef = useRef(false);
+  // AI processing empties the player while it runs; a cancel hands the same
+  // audio back, so Download returns if it was offered before.
+  const unchangedBeforeProcessingRef = useRef(false);
   const [speaker, setSpeaker] = useState('');
   const [estimatedSize, setEstimatedSize] = useState<SizePackage>();
   const sizeWarning = sizeMessage(estimatedSize, rt);
@@ -327,8 +327,11 @@ export function PassageDetailRecord() {
     });
   };
 
+  const handleProcessingCancelled = () =>
+    setUnchangedSinceLoad(unchangedBeforeProcessingRef.current);
+
   const handleAudioChange = (audio: Blob | null) => {
-    if (!audio) unchangedBeforeClearRef.current = unchangedSinceLoad;
+    if (!audio) unchangedBeforeProcessingRef.current = unchangedSinceLoad;
     setCurrentBlob(audio);
     setUnchangedSinceLoad(false);
     if (audio) markCompleteForBold();
@@ -389,9 +392,7 @@ export function PassageDetailRecord() {
         onReady={() => setBigBusy(false)}
         onSizeChange={setEstimatedSize}
         onAudioChange={handleAudioChange}
-        onProcessingCancelled={() =>
-          setUnchangedSinceLoad(unchangedBeforeClearRef.current)
-        }
+        onProcessingCancelled={handleProcessingCancelled}
         onSelectionChange={(sel) => setSelection(sel)}
       />
       <Box
