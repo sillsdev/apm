@@ -138,9 +138,9 @@ describe('TitleTabs while a recording is saving (TT-5532)', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     expect(screen.getByRole('tab', { name: 'Record' })).toBeDisabled();
     expect(screen.getByRole('tab', { name: 'Upload' })).toBeDisabled();
-    expect(screen.getByTestId('media-record').closest('[inert]')).not.toBe(
-      null
-    );
+    expect(
+      screen.getByTestId('media-record').closest('[inert]')
+    ).not.toBeNull();
   });
 
   it('unlocks the dialog when the save completes', () => {
@@ -153,6 +153,6 @@ describe('TitleTabs while a recording is saving (TT-5532)', () => {
 
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
     expect(screen.getByRole('tab', { name: 'Upload' })).toBeEnabled();
-    expect(screen.getByTestId('media-record').closest('[inert]')).toBe(null);
+    expect(screen.getByTestId('media-record').closest('[inert]')).toBeNull();
   });
 });
