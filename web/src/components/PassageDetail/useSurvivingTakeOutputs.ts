@@ -10,20 +10,20 @@ import { ActivityStates } from '../../model/activityStates';
 import { VernacularTranscription } from './sourceDependentStepIds';
 
 /** Transcription states reached only once a transcription is submitted. */
-const submittedStates: readonly string[] = [
+const submittedStates: ReadonlySet<string> = new Set([
   ActivityStates.Transcribed,
   ActivityStates.Reviewing,
   ActivityStates.Approved,
   ActivityStates.Done,
   ActivityStates.Synced,
-];
+]);
 
 /** Whether a take carries a submitted transcription of its own. */
 export function hasSubmittedTranscription(take: MediaFileD): boolean {
   const attrs = take.attributes;
   return (
     Boolean(attrs?.transcription?.trim()) &&
-    submittedStates.includes(attrs?.transcriptionstate ?? '')
+    submittedStates.has(attrs?.transcriptionstate ?? '')
   );
 }
 
