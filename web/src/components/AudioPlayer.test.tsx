@@ -111,10 +111,11 @@ const mockGlobals = { offline: true };
 jest.mock('../context/useGlobal', () => ({
   useGlobal: (key: keyof typeof mockGlobals) => [mockGlobals[key], jest.fn()],
 }));
+const mockSuppressNoise = jest.fn();
 jest.mock('../utils/useAudioConversion', () => ({
   useAudioConversion: () => ({
     progress: undefined,
-    suppressNoise: jest.fn(),
+    suppressNoise: (...args: unknown[]) => mockSuppressNoise(...args),
     convertVoice: jest.fn(),
     normalize: jest.fn(),
     cancel: jest.fn(),
@@ -127,7 +128,6 @@ jest.mock('react-redux', () => ({
     playTip: 'Play [{0}]',
     pauseTip: 'Pause [{0}]',
     clear: 'Clear',
-    resetAudio: 'Reset Audio',
   }),
   shallowEqual: jest.fn(),
 }));
@@ -551,6 +551,37 @@ describe('AudioPlayer', () => {
       expect(onAudioChange).toHaveBeenNthCalledWith(1, null);
       expect(onAudioChange).toHaveBeenLastCalledWith(AUDIO);
       expect(onProcessingCancelled).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a cancel to the handler current when the run ends', async () => {
+      mockPassage.isBoldWorkflow = false;
+      let endRun: (blob: Blob | undefined) => void = () => undefined;
+      mockSuppressNoise.mockImplementationOnce(
+        () => new Promise((resolve) => (endRun = resolve))
+      );
+      const first = jest.fn();
+      const latest = jest.fn();
+      const view = (onProcessingCancelled: () => void) => (
+        <ThemeProvider theme={createAppTheme('en')}>
+          <AudioPlayer
+            audioSource={AUDIO}
+            allowRecord
+            onProcessingCancelled={onProcessingCancelled}
+          />
+        </ThemeProvider>
+      );
+      const { rerender } = render(view(first));
+      emit('decode', DURATION);
+
+      await userEvent.click(button('passage audio menu'));
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: 'passage reduce noise' })
+      );
+      rerender(view(latest));
+      await act(async () => endRun(undefined));
+
+      expect(first).not.toHaveBeenCalled();
+      expect(latest).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -367,6 +367,11 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     useEffect(() => {
       onAudioChangeRef.current = onAudioChange;
     }, [onAudioChange]);
+    // AI processing outlives the render that started it, like onAudioChange.
+    const onProcessingCancelledRef = useRef(onProcessingCancelled);
+    useEffect(() => {
+      onProcessingCancelledRef.current = onProcessingCancelled;
+    }, [onProcessingCancelled]);
 
     // Ref to track whether a region add is programmatic
     const programmaticRef = useRef(false);
@@ -953,7 +958,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       );
       if (!result) {
         onAudioChangeRef.current?.(internalAudio);
-        onProcessingCancelled?.();
+        onProcessingCancelledRef.current?.();
         return;
       }
       pushUndo();
