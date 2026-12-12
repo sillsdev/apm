@@ -548,6 +548,24 @@ describe('useWaveSurferRegions — the +/- controls on a recorded segment (TT-76
     expect(segs[2].remove).toHaveBeenCalled(); // merged the next segment away
   });
 
+  it('Remove labels the merged segment with both verses (TT-7786)', () => {
+    const { result, plugin, segs } = renderRegions({
+      lockSegmentSelection: false,
+      progressAt: 10,
+    });
+    segs[1].content = { textContent: '1:68' };
+    segs[2].content = { textContent: '1:69' };
+    playheadEnters(plugin, segs[1]);
+
+    act(() => {
+      result.current.wsRemoveSplitRegion();
+    });
+
+    expect(segs[1].setOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ content: '1:68-69' })
+    );
+  });
+
   it('Remove does nothing when the current segment is recorded', () => {
     const { result, plugin, segs, goto } = renderRegions({
       lockSegmentSelection: false,

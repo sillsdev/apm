@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { mergeVerseLabels } from '../utils/mergeVerseLabels';
+import { mergeVerseRegions } from '../utils/mergeVerseRegions';
 import { waitForIt } from '../utils/waitForIt';
 import { findClauseSplitPoint } from '../utils/clauseSplitSilence';
 import { clampSharedBoundary } from '../utils/sharedSegmentBoundary';
@@ -857,6 +859,13 @@ export function useWaveSurferRegions(
     return true;
   };
 
+  const regionLabel = (r: Region) => r.content?.textContent ?? '';
+  /** Content option for `kept` after a merge; empty when its label stays. */
+  const mergedLabel = (kept: Region, first: string, second: string) => {
+    const label = mergeVerseLabels(first, second);
+    return label === regionLabel(kept) ? {} : { content: label };
+  };
+
   const updateRegion = (r: Region, params: any) => {
     updatingRef.current = true;
     r.setOptions(params);
@@ -898,62 +907,9 @@ export function useWaveSurferRegions(
   const mergeVerses = (autosegs: IRegion[]): IRegion[] => {
     if (!verses) return autosegs;
     const versesegs = parseRegions(verses)?.regions;
-
-    if (!versesegs || !versesegs.length) return autosegs;
-    if (!autosegs || autosegs.length === 0) return versesegs;
+    if (!versesegs) return autosegs;
     const minLen: number = paramsRef.current?.segLenThreshold || 0.5;
-    //console.log('mergeVerses input:', { verses, autosegs, minLen });
-    // Combine all boundary points and sort them
-    const boundaries = new Set<number>();
-
-    // Add all start and end points from both arrays
-    versesegs.forEach((r) => {
-      boundaries.add(roundToFiveDecimals(r.start));
-      boundaries.add(roundToFiveDecimals(r.end));
-    });
-    autosegs.forEach((r) => {
-      boundaries.add(roundToFiveDecimals(r.start));
-      boundaries.add(roundToFiveDecimals(r.end));
-    });
-
-    const sortedBoundaries = Array.from(boundaries).sort((a, b) => a - b);
-    const labelFromVerses = (position: number) =>
-      versesegs.find((v) => roundToFiveDecimals(v.start) === position)?.label ||
-      '';
-    const fromVerses = (position: number) =>
-      versesegs.some(
-        (v) =>
-          roundToFiveDecimals(v.start) === position ||
-          roundToFiveDecimals(v.end) === position
-      );
-    const result: IRegion[] = [];
-    let start = sortedBoundaries[0];
-
-    // Create regions between consecutive boundaries
-    for (let i = 1; i < sortedBoundaries.length; i++) {
-      const end = sortedBoundaries[i];
-      const length = end - start;
-      // Only add regions that meet the minimum length requirement
-      if (length >= minLen) {
-        result.push({
-          start: start,
-          end: end,
-          label: labelFromVerses(start),
-        });
-        start = end;
-      } else {
-        // A too-short gap is absorbed into the previous region, but the first
-        // gap has no previous region to absorb it, so result[-1] threw
-        // (TT-7583). Skipping leaves `start` put: the gap joins the next region.
-        if (result.length > 0 && !fromVerses(start)) {
-          //fix the last one to use end
-          result[result.length - 1].end = end;
-          start = end;
-        }
-      }
-    }
-    //console.log('mergeVerses result:', result);
-    return result;
+    return mergeVerseRegions(autosegs, versesegs, minLen);
   };
 
   const extractRegions = (params: IRegionParams) => {
@@ -1198,7 +1154,10 @@ export function useWaveSurferRegions(
     // (merge with the previous region); otherwise remove the next one below.
     const prev = findPrevRegion(r);
     if (isNear(r.start) && prev) {
-      updateRegion(r, { start: prev.start });
+      updateRegion(r, {
+        start: prev.start,
+        ...mergedLabel(r, regionLabel(prev), regionLabel(r)),
+      });
       ret.newStart = prev.start;
       prev.remove();
       setCurrentRegion(r);
@@ -1208,7 +1167,10 @@ export function useWaveSurferRegions(
     //find next region
     const next = findNextRegion(r, false);
     if (next) {
-      updateRegion(r, { end: next.end });
+      updateRegion(r, {
+        end: next.end,
+        ...mergedLabel(r, regionLabel(r), regionLabel(next)),
+      });
       ret.newEnd = next.end;
       next.remove();
       setCurrentRegion(r);
