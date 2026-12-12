@@ -1,16 +1,16 @@
 export interface MemberRoleToSaveArgs {
-  /** An admin editing another member; only then is the role selectable. */
-  isEditingMember: boolean;
+  /** From canEditMemberRole: only then is the selected role the user's choice. */
+  canEditRole: boolean;
   currentRoleId: string | undefined;
   selectedRoleId: string;
 }
 
 /** The role to write to the membership on save, or undefined for none. */
 export const memberRoleToSave = ({
-  isEditingMember,
+  canEditRole,
   currentRoleId,
   selectedRoleId,
 }: MemberRoleToSaveArgs): string | undefined =>
-  isEditingMember && selectedRoleId && selectedRoleId !== currentRoleId
+  canEditRole && selectedRoleId && selectedRoleId !== currentRoleId
     ? selectedRoleId
     : undefined;
