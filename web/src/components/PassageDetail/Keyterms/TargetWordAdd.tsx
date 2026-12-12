@@ -32,46 +32,15 @@ import { PassageDetailContext } from '../../../context/PassageDetailContext';
 import { IKeyTermRow } from './KeyTermTable';
 import { useSnackBar } from '../../../hoc/SnackBar';
 import { useArtifactType } from '../../../crud';
-
-/**
- * Put the top of the term editor, where Save is, just below the table's
- * sticky header (TT-7533). The header covers the table's top edge, so the
- * scroll stops below it.
- */
-const scrollBelowHeader = (editor: HTMLElement) => {
-  const header = editor.closest('table')?.querySelector('thead');
-  editor.style.scrollMarginTop = `${header?.offsetHeight ?? 0}px`;
-  editor.scrollIntoView({ block: 'start' });
-};
-
-/** The nearest ancestor that scrolls vertically, if any. */
-const scrollingAncestor = (el: HTMLElement) => {
-  for (let p = el.parentElement; p; p = p.parentElement) {
-    if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
-  }
-  return undefined;
-};
-
-/**
- * While recording, keep the bottom of the recorder, where Stop is, on screen
- * (TT-7533). Only the bottom matters here, so the header margin is not used:
- * with it, an editor that just fits was treated as too tall and scrolled to
- * its top, leaving Stop below the pane.
- */
-const keepRecorderBottomVisible = (editor: HTMLElement) => {
-  const pane = scrollingAncestor(editor);
-  const visibleBottom = Math.min(
-    pane?.getBoundingClientRect().bottom ?? window.innerHeight,
-    window.innerHeight
-  );
-  if (editor.getBoundingClientRect().bottom <= visibleBottom) return;
-  editor.style.scrollMarginTop = '0px';
-  editor.scrollIntoView({ block: 'end' });
-};
+import { isBottomBelowPane } from '../../../utils/isBottomBelowPane';
+import { tableHeaderHeight } from '../../../utils/tableHeaderHeight';
 
 const ColumnDiv = styled('div')(() => ({
   display: 'flex',
   flexDirection: 'column',
+  // A table cell's pre/break-spaces would render the recorder's markup
+  // whitespace as blank lines (TT-7533).
+  whiteSpace: 'normal',
 }));
 
 const StyledInput = styled(OutlinedInput)<OutlinedInputProps>(() => ({
@@ -162,12 +131,17 @@ export default function TargetWordAdd(props: IProps) {
   };
 
   const editorRef = useRef<HTMLDivElement>(null);
+  // Scrolling to the editor stops below the table's sticky header (TT-7533).
+  const [scrollMarginTop, setScrollMarginTop] = useState(0);
 
   const onRecording = (r: boolean) => {
     setRecording(r);
+    const editor = editorRef.current;
+    if (!editor) return;
+    if (r) setScrollMarginTop(tableHeaderHeight(editor));
     // Save sits above the recorder; bring it back even when the editor is
     // taller than the visible part of the table.
-    if (!r && editorRef.current) scrollBelowHeader(editorRef.current);
+    else editor.scrollIntoView({ block: 'start' });
   };
 
   // The editor sits in a scrolling table and the recorder keeps growing after
@@ -175,9 +149,9 @@ export default function TargetWordAdd(props: IProps) {
   useEffect(() => {
     const editor = editorRef.current;
     if (!recording || !editor) return;
-    const observer = new ResizeObserver(() =>
-      keepRecorderBottomVisible(editor)
-    );
+    const observer = new ResizeObserver(() => {
+      if (isBottomBelowPane(editor)) editor.scrollIntoView({ block: 'end' });
+    });
     observer.observe(editor);
     return () => observer.disconnect();
   }, [recording]);
@@ -280,7 +254,7 @@ export default function TargetWordAdd(props: IProps) {
   const hasContent = () => doRecordRef.current || Boolean(curText);
 
   return (
-    <ColumnDiv ref={editorRef}>
+    <ColumnDiv ref={editorRef} style={{ scrollMarginTop }}>
       <FormControl sx={{ width: 'max-content' }} variant="outlined">
         <InputLabel htmlFor="outlined-adornment-term">{'\u200B'}</InputLabel>
         <StyledInput
