@@ -2277,7 +2277,6 @@ const initialState = {
 			"reduceNoise": "Reduce Noise",
 			"reduceNoiseAi": "Reduce Noise (AI)",
 			"reset": "Clear",
-			"resetAudio": "Reset Audio",
 			"resetSegments": "Reset",
 			"resume": "Resume",
 			"saveSegments": "Save Segments",

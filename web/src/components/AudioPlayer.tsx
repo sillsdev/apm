@@ -1178,7 +1178,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
               )}
               {showTrash && (
                 <MenuItem
-                  aria-label={`${label} reset audio`}
+                  aria-label={`${label} clear audio`}
                   disabled={!hasLoadedAudio}
                   onClick={() => {
                     handleMenuClose();
@@ -1188,7 +1188,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                   <ListItemIcon>
                     <DeleteOutlineIcon fontSize="small" />
                   </ListItemIcon>
-                  <ListItemText>{t.resetAudio}</ListItemText>
+                  <ListItemText>{t.clear}</ListItemText>
                 </MenuItem>
               )}
               {menuItemsProp}

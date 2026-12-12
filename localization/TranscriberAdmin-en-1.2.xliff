@@ -13036,13 +13036,6 @@
                <context context-type="sourcefile">wsAudioPlayer.tsx</context>
             </context-group>
          </trans-unit>
-         <trans-unit id="wsAudioPlayer.resetAudio">
-            <source>Reset Audio</source>
-            <target/>
-            <context-group context-type="sourcefile">
-               <context context-type="sourcefile">AudioPlayer.tsx</context>
-            </context-group>
-         </trans-unit>
          <trans-unit id="wsAudioPlayer.resetSegments">
             <source>Reset</source>
             <target/>

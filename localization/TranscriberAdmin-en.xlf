@@ -11170,12 +11170,6 @@
             <target/>
          </segment>
       </unit>
-      <unit id="wsAudioPlayer.resetAudio">
-         <segment>
-            <source>Reset Audio</source>
-            <target/>
-         </segment>
-      </unit>
       <unit id="wsAudioPlayer.resetSegments">
          <segment>
             <source>Reset</source>
