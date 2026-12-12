@@ -1,0 +1,175 @@
+import React from 'react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+interface MockMediaRecordProps {
+  onRecording?: (recording: boolean) => void;
+}
+let mediaRecordProps: MockMediaRecordProps | undefined;
+
+jest.mock('../../MediaRecord', () => {
+  const MockMediaRecord = (props: MockMediaRecordProps) => {
+    mediaRecordProps = props;
+    return <div data-testid="media-record" />;
+  };
+  MockMediaRecord.displayName = 'MockMediaRecord';
+  return { __esModule: true, default: MockMediaRecord };
+});
+
+jest.mock('../../../context/PassageDetailContext', () => {
+  const R = jest.requireActual<typeof import('react')>('react');
+  const noop = () => undefined;
+  return {
+    PassageDetailContext: R.createContext({
+      state: {
+        playing: false,
+        itemPlaying: false,
+        setPlaying: noop,
+        setItemPlaying: noop,
+        commentPlaying: false,
+        setCommentPlaying: noop,
+        commentRecording: false,
+        setCommentRecording: noop,
+      },
+      setState: noop,
+    }),
+  };
+});
+
+jest.mock('../../../context/UnsavedContext', () => {
+  const R = jest.requireActual<typeof import('react')>('react');
+  const noop = () => undefined;
+  return {
+    UnsavedContext: R.createContext({
+      state: {
+        toolsChanged: {},
+        toolChanged: noop,
+        startSave: noop,
+        saveRequested: () => false,
+        clearRequested: () => false,
+        clearCompleted: noop,
+      },
+      setState: noop,
+    }),
+  };
+});
+
+jest.mock('react-redux', () => ({
+  useSelector: () => ({
+    addTargetWord: 'Add Translation',
+    record: 'Record',
+    recording: 'Recording',
+    save: 'Save',
+    saving: 'Saving',
+    cancel: 'Cancel',
+  }),
+  shallowEqual: jest.fn(),
+}));
+
+jest.mock('../../../selector', () => ({ keyTermsSelector: jest.fn() }));
+
+jest.mock('../../../utils', () => ({
+  waitForIt: () => Promise.resolve(),
+}));
+
+jest.mock('../../../hoc/SnackBar', () => ({
+  useSnackBar: () => ({ showMessage: jest.fn() }),
+}));
+
+jest.mock('../../../crud', () => ({
+  useArtifactType: () => ({ keyTermId: 'keyterm-type' }),
+}));
+
+import TargetWordAdd from './TargetWordAdd';
+import type { IKeyTermRow } from './KeyTermTable';
+
+const row = { target: [] } as unknown as IKeyTermRow;
+
+const renderTargetWordAdd = () =>
+  render(
+    <TargetWordAdd
+      toolId="tool"
+      fileName="term"
+      afterUploadCb={async () => undefined}
+      passageId="p1"
+      row={row}
+      onOk={jest.fn()}
+      onCancel={jest.fn()}
+      setCanSaveRecording={jest.fn()}
+      onTextChange={jest.fn()}
+      onSetRecordRow={jest.fn()}
+    />
+  );
+
+describe('TargetWordAdd recorder (TT-7533)', () => {
+  const scrollIntoView = jest.fn();
+
+  /** Callbacks of the ResizeObservers currently observing (jsdom has none). */
+  let resizeCallbacks: Array<() => void> = [];
+
+  beforeEach(() => {
+    mediaRecordProps = undefined;
+    resizeCallbacks = [];
+    scrollIntoView.mockClear();
+    // jsdom does not implement scrollIntoView or ResizeObserver.
+    Element.prototype.scrollIntoView = scrollIntoView;
+    window.ResizeObserver = class {
+      private readonly callback: () => void;
+      constructor(callback: () => void) {
+        this.callback = callback;
+      }
+      observe() {
+        resizeCallbacks.push(this.callback);
+      }
+      unobserve = jest.fn();
+      disconnect() {
+        resizeCallbacks = resizeCallbacks.filter((cb) => cb !== this.callback);
+      }
+    } as unknown as typeof ResizeObserver;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  const startRecording = async () => {
+    renderTargetWordAdd();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'record target term' })
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('media-record')).toBeTruthy()
+    );
+  };
+
+  it('keeps the editor in view while the recorder grows during recording', async () => {
+    await startRecording();
+    act(() => mediaRecordProps?.onRecording?.(true));
+    scrollIntoView.mockClear();
+
+    act(() => resizeCallbacks.forEach((cb) => cb()));
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  });
+
+  it('scrolls the editor back into view when recording stops', async () => {
+    await startRecording();
+    act(() => mediaRecordProps?.onRecording?.(true));
+    scrollIntoView.mockClear();
+
+    act(() => mediaRecordProps?.onRecording?.(false));
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  });
+
+  it('stops following the recorder size once recording stops', async () => {
+    await startRecording();
+    act(() => mediaRecordProps?.onRecording?.(true));
+    act(() => mediaRecordProps?.onRecording?.(false));
+    scrollIntoView.mockClear();
+
+    act(() => resizeCallbacks.forEach((cb) => cb()));
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+});

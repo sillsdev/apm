@@ -1412,3 +1412,21 @@ describe('WSAudioPlayer microphone-loss stop processing', () => {
     );
   });
 });
+
+describe('WSAudioPlayer waveform layout (TT-7533)', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('resets inherited white-space so wavesurfer markup adds no blank lines', () => {
+    render(
+      <div style={{ whiteSpace: 'break-spaces' }}>
+        <WSAudioPlayer {...defaultProps} />
+      </div>
+    );
+
+    expect(document.getElementById('wsAudioWaveform')).toHaveStyle({
+      whiteSpace: 'normal',
+    });
+  });
+});
