@@ -67,6 +67,7 @@ export interface IFeatures {
   noNoise?: boolean;
   deltaVoice?: boolean;
   aiTranscribe?: boolean;
+  normalize?: boolean;
   [key: string]: any;
 }
 

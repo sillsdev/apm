@@ -71,8 +71,8 @@ import { toError } from '../utils/toError';
 import { isUserFixableMicError } from '../utils/isUserFixableMicError';
 import { UploadType } from './UploadType';
 import { useStepTool } from '../crud/useStepTool';
-import { orgDefaultFeatures, useOrgDefaults } from '../crud/useOrgDefaults';
-import type { IFeatures } from './Team/TeamSettings';
+import { useOrgFeatures } from '../crud/useOrgFeatures';
+import { FeatureSlug } from './Team/FeatureSlug';
 import { parseRecordSaveAsWav } from '../crud/useWavRecorder';
 import { estimateSize, type SizePackage } from './useSizeLimit';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -382,9 +382,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     const limitMb = typeLimit(UploadType.Media);
     const [offline] = useGlobal('offline');
     const [reporter] = useGlobal('errorReporter');
-    const { getOrgDefault } = useOrgDefaults();
-    // Read each render: Team Settings changes org defaults in place.
-    const features = getOrgDefault(orgDefaultFeatures) as IFeatures | undefined;
+    const features = useOrgFeatures();
     const {
       progress: conversionProcessing,
       suppressNoise,
@@ -1136,58 +1134,66 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                   <ListItemText>{t.selectMicrophoneMenu}</ListItemText>
                 </MenuItem>
               )}
-              {allowRecord && !isBoldWorkflow && features?.noNoise && (
-                <MenuItem
-                  aria-label={`${label} reduce noise`}
-                  disabled={!hasLoadedAudio}
-                  onClick={() => {
-                    handleMenuClose();
-                    void apply(suppressNoise);
-                  }}
-                >
-                  <ListItemIcon>
-                    <NoChickenIcon sx={{ width: '14pt', height: '14pt' }} />
-                  </ListItemIcon>
-                  <ListItemText>{t.reduceNoiseAi}</ListItemText>
-                </MenuItem>
-              )}
-              {allowRecord && !isBoldWorkflow && features?.deltaVoice && (
-                <MenuItem
-                  aria-label={`${label} convert voice`}
-                  disabled={!hasLoadedAudio}
-                  onClick={() => {
-                    handleMenuClose();
-                    setVoiceDialogOpen(true);
-                  }}
-                >
-                  <ListItemIcon>
-                    <VoiceConversionLogo
-                      disabled={!hasLoadedAudio}
-                      sx={{ width: '14pt', height: '14pt' }}
-                    />
-                  </ListItemIcon>
-                  <ListItemText>{t.convertVoiceAi}</ListItemText>
-                </MenuItem>
-              )}
-              {allowRecord && !isBoldWorkflow && features?.normalize && (
-                <MenuItem
-                  aria-label={`${label} normalize`}
-                  disabled={!hasLoadedAudio}
-                  onClick={() => {
-                    handleMenuClose();
-                    void apply(normalize);
-                  }}
-                >
-                  <ListItemIcon>
-                    <NormalizeIcon
-                      width="14pt"
-                      height="14pt"
-                      disabled={false}
-                    />
-                  </ListItemIcon>
-                  <ListItemText>{t.normalize}</ListItemText>
-                </MenuItem>
-              )}
+              {allowRecord &&
+                !isBoldWorkflow &&
+                features?.[FeatureSlug.NoNoise] &&
+                !offline && (
+                  <MenuItem
+                    aria-label={`${label} reduce noise`}
+                    disabled={!hasLoadedAudio}
+                    onClick={() => {
+                      handleMenuClose();
+                      void apply(suppressNoise);
+                    }}
+                  >
+                    <ListItemIcon>
+                      <NoChickenIcon sx={{ width: '14pt', height: '14pt' }} />
+                    </ListItemIcon>
+                    <ListItemText>{t.reduceNoiseAi}</ListItemText>
+                  </MenuItem>
+                )}
+              {allowRecord &&
+                !isBoldWorkflow &&
+                features?.[FeatureSlug.DeltaVoice] &&
+                !offline && (
+                  <MenuItem
+                    aria-label={`${label} convert voice`}
+                    disabled={!hasLoadedAudio}
+                    onClick={() => {
+                      handleMenuClose();
+                      setVoiceDialogOpen(true);
+                    }}
+                  >
+                    <ListItemIcon>
+                      <VoiceConversionLogo
+                        disabled={!hasLoadedAudio}
+                        sx={{ width: '14pt', height: '14pt' }}
+                      />
+                    </ListItemIcon>
+                    <ListItemText>{t.convertVoiceAi}</ListItemText>
+                  </MenuItem>
+                )}
+              {allowRecord &&
+                !isBoldWorkflow &&
+                features?.[FeatureSlug.Normalize] && (
+                  <MenuItem
+                    aria-label={`${label} normalize`}
+                    disabled={!hasLoadedAudio}
+                    onClick={() => {
+                      handleMenuClose();
+                      void apply(normalize);
+                    }}
+                  >
+                    <ListItemIcon>
+                      <NormalizeIcon
+                        width="14pt"
+                        height="14pt"
+                        disabled={false}
+                      />
+                    </ListItemIcon>
+                    <ListItemText>{t.normalize}</ListItemText>
+                  </MenuItem>
+                )}
               {showDownload && (
                 <MenuItem
                   aria-label={`${label} download audio`}
