@@ -344,17 +344,31 @@ describe('AudioPlayer', () => {
     });
 
     it('reports a real microphone failure to the user and to Bugsnag', async () => {
-      const failure = new Error('NotAllowedError');
+      const failure = new Error('device exploded');
       mockGetMic.mockImplementationOnce(() => Promise.reject(failure));
 
       renderPlayer({ allowRecord: true });
       await act(async () => {});
 
       expect(mockShowMessage).toHaveBeenCalledWith(
-        'Recording could not start: NotAllowedError',
+        'Recording could not start: device exploded',
         'error'
       );
       expect(mockLogError).toHaveBeenCalledWith('error', undefined, failure);
+    });
+
+    it('tells the user, but logs only a breadcrumb, when the microphone is blocked', async () => {
+      const denied = new DOMException('Permission denied', 'NotAllowedError');
+      mockGetMic.mockImplementationOnce(() => Promise.reject(denied));
+
+      renderPlayer({ allowRecord: true });
+      await act(async () => {});
+
+      expect(mockShowMessage).toHaveBeenCalledWith(
+        'Recording could not start: Permission denied',
+        'error'
+      );
+      expect(mockLogError).toHaveBeenCalledWith('info', undefined, denied);
     });
   });
 

@@ -68,6 +68,7 @@ import NormalizeIcon from '../control/NormalizeIcon';
 import { useAudioConversion } from '../utils/useAudioConversion';
 import { typeLimit } from '../utils/typeLimit';
 import { toError } from '../utils/toError';
+import { isUserFixableMicError } from '../utils/isUserFixableMicError';
 import { UploadType } from './UploadType';
 import { useStepTool } from '../crud/useStepTool';
 import { parseRecordSaveAsWav } from '../crud/useWavRecorder';
@@ -413,7 +414,11 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     const reportRecordStartFailed = (err: unknown) => {
       if (err instanceof CaptureAcquireSupersededError) return;
       const error = toError(err);
-      logError(Severity.error, reporter, error);
+      logError(
+        isUserFixableMicError(err) ? Severity.info : Severity.error,
+        reporter,
+        error
+      );
       showMessage(
         t.recordStartFailed.replace('{0}', error.message),
         AlertSeverity.Error
