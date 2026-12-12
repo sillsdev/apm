@@ -27,7 +27,12 @@ export const PassageDetailDiscuss = ({ currentStep }: IProps) => {
     if (tool !== ToolSlug.Done) return null;
     return (
       <LightTooltip title={t.howToChange}>
-        <InfoIcon color="info" titleAccess={t.howToChange} sx={{ m: 1 }} />
+        <InfoIcon
+          color="info"
+          titleAccess={t.howToChange}
+          tabIndex={0}
+          sx={{ m: 1 }}
+        />
       </LightTooltip>
     );
   }

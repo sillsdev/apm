@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { OrgWorkflowStepD } from '../../model';
 
 const howToChange =
@@ -60,5 +61,15 @@ describe('PassageDetailDiscuss', () => {
     render(<PassageDetailDiscuss currentStep="s1" />);
     expect(screen.getByRole('img', { name: howToChange })).toBeVisible();
     expect(screen.queryByTestId('markdown')).toBeNull();
+  });
+
+  // TT-7860 review: keyboard users must be able to reach the hint.
+  it('lets keyboard users Tab to the Done step info icon and see the hint', async () => {
+    mockSteps = [stepWith({ tool: 'done' })];
+    const user = userEvent.setup();
+    render(<PassageDetailDiscuss currentStep="s1" />);
+    await user.tab();
+    expect(screen.getByRole('img', { name: howToChange })).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(howToChange);
   });
 });
