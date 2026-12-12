@@ -49,6 +49,7 @@ import { related } from '../crud/related';
 import { RemoveUserFromOrg } from '../crud/user';
 import { useAddToOrgAndGroup } from '../crud/useAddToOrgAndGroup';
 import { useRole } from '../crud/useRole';
+import { memberRoleToSave } from '../crud/memberRoleToSave';
 import { useTeamDelete } from '../crud/useTeamDelete';
 import { useOfflnProjDelete } from '../crud/useOfflnProjDelete';
 import { useUser } from '../crud/useUser';
@@ -496,21 +497,27 @@ export function ProfileDialog(props: Readonly<ProfileDialogProps>) {
         organization,
         currentUserId
       ) as OrganizationMembershipD;
-      if (mbrRec) {
-        const curRoleId = related(mbrRec, 'role');
-        if (curRoleId !== role) {
-          memory
-            .update((t) =>
-              UpdateRelatedRecord(t, mbrRec, 'role', 'role', role, user)
-            )
-            .catch((error) => {
-              logError(
-                Severity.error,
-                errorReporter,
-                'Error saving user role: ' + error.message
-              );
-            });
-        }
+      // TT-6225: the role can only be chosen when an admin edits a member;
+      // otherwise `role` may be empty or from another team.
+      const newRoleId = mbrRec
+        ? memberRoleToSave({
+            isEditingMember: Boolean(editId),
+            currentRoleId: related(mbrRec, 'role'),
+            selectedRoleId: role,
+          })
+        : undefined;
+      if (mbrRec && newRoleId) {
+        memory
+          .update((t) =>
+            UpdateRelatedRecord(t, mbrRec, 'role', 'role', newRoleId, user)
+          )
+          .catch((error) => {
+            logError(
+              Severity.error,
+              errorReporter,
+              'Error saving user role: ' + error.message
+            );
+          });
       }
       if (!editId) setLanguage(locale);
     }
