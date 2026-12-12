@@ -172,4 +172,59 @@ describe('TargetWordAdd recorder (TT-7533)', () => {
 
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
+
+  it('keeps Save below the sticky table header when recording stops', async () => {
+    // jsdom has no layout: give the sticky header a height.
+    const headerHeight = jest
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.tagName === 'THEAD' ? 56 : 0;
+      });
+    let marginAtScroll = '';
+    scrollIntoView.mockImplementation(function (this: HTMLElement) {
+      marginAtScroll = this.style.scrollMarginTop;
+    });
+    render(
+      <table>
+        <thead>
+          <tr>
+            <th>Term</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <TargetWordAdd
+                toolId="tool"
+                fileName="term"
+                afterUploadCb={async () => undefined}
+                passageId="p1"
+                row={row}
+                onOk={jest.fn()}
+                onCancel={jest.fn()}
+                setCanSaveRecording={jest.fn()}
+                onTextChange={jest.fn()}
+                onSetRecordRow={jest.fn()}
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'record target term' })
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('media-record')).toBeTruthy()
+    );
+    act(() => mediaRecordProps?.onRecording?.(true));
+    marginAtScroll = '';
+
+    act(() => mediaRecordProps?.onRecording?.(false));
+
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(marginAtScroll).toBe('56px');
+    headerHeight.mockRestore();
+    scrollIntoView.mockImplementation(() => undefined);
+  });
 });

@@ -36,6 +36,15 @@ import { useArtifactType } from '../../../crud';
 /** Scroll only as far as needed to show the whole term editor. */
 const EDITOR_SCROLL: ScrollIntoViewOptions = { block: 'nearest' };
 
+/** Scroll the editor into view, below the table's sticky header (TT-7533). */
+const scrollBelowHeader = (editor: HTMLElement) => {
+  // The sticky header covers the table's top edge; stop below it so Save is
+  // not hidden behind the header.
+  const header = editor.closest('table')?.querySelector('thead');
+  editor.style.scrollMarginTop = `${header?.offsetHeight ?? 0}px`;
+  editor.scrollIntoView(EDITOR_SCROLL);
+};
+
 const ColumnDiv = styled('div')(() => ({
   display: 'flex',
   flexDirection: 'column',
@@ -130,8 +139,9 @@ export default function TargetWordAdd(props: IProps) {
 
   const editorRef = useRef<HTMLDivElement>(null);
 
-  const scrollEditorIntoView = () =>
-    editorRef.current?.scrollIntoView(EDITOR_SCROLL);
+  const scrollEditorIntoView = () => {
+    if (editorRef.current) scrollBelowHeader(editorRef.current);
+  };
 
   const onRecording = (r: boolean) => {
     setRecording(r);
@@ -144,9 +154,7 @@ export default function TargetWordAdd(props: IProps) {
   useEffect(() => {
     const editor = editorRef.current;
     if (!recording || !editor) return;
-    const observer = new ResizeObserver(() =>
-      editor.scrollIntoView(EDITOR_SCROLL)
-    );
+    const observer = new ResizeObserver(() => scrollBelowHeader(editor));
     observer.observe(editor);
     return () => observer.disconnect();
   }, [recording]);
