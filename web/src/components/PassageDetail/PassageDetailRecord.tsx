@@ -15,7 +15,7 @@ import {
 import { isAutosaveMedia, isAutosavePending } from '../../crud/autosaveMedia';
 import { usePassageAudioSave } from './usePassageAudioSave';
 import { useGlobal } from '../../context/useGlobal';
-import { dependentStepIdsToClear } from './sourceDependentStepIds';
+import { dependentStepIdsToClear } from './dependentStepIdsToClear';
 import { useSurvivingTakeOutputs } from './useSurvivingTakeOutputs';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useStepTool } from '../../crud/useStepTool';
@@ -132,7 +132,7 @@ export function PassageDetailRecord() {
     [sharedResource, passage]
   );
   const vernacularVersionCount = usePassageVernacularVersionCount(passageId);
-  const { outputsOfSurvivingTake, transcribeArtifactSlug } =
+  const { outputsOfSurvivingTake, transcriptionTypeOf } =
     useSurvivingTakeOutputs();
 
   const { canDoVernacular } = useStepPermissions();
@@ -340,7 +340,7 @@ export function PassageDetailRecord() {
           orgWorkflowSteps,
           currentstep,
           outputsOfSurvivingTake(passageId, mediafileId),
-          transcribeArtifactSlug
+          transcriptionTypeOf
         )
           .filter((stepId) => stepComplete(stepId))
           .forEach((stepId) => void setStepComplete(stepId, false));

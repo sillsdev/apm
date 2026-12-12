@@ -11,9 +11,10 @@ const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
-const mockVersionCount = jest.fn(() => 1);
 // Output artifact slugs linked to the take that survives a reset; null = none survives.
-const mockSurvivingOutputs = jest.fn((): ReadonlySet<string> | null => null);
+const mockSurvivingOutputs = jest.fn(
+  (_passageId: string, _removedId: string): ReadonlySet<string> | null => null
+);
 const mockCanDoVernacular = jest.fn(() => true);
 
 const PENDING_WARN_TEXT =
@@ -161,12 +162,13 @@ jest.mock('../SpeakerName', () => {
 });
 const mockVersionCount = jest.fn(() => 1);
 jest.mock('../AudioTab/usePassageVersionAudioRows', () => ({
-  usePassageVernacularVersionCount: () => mockVersionCount(),
+  usePassageVernacularVersionCount: () => 1,
 }));
 jest.mock('./useSurvivingTakeOutputs', () => ({
   useSurvivingTakeOutputs: () => ({
-    outputsOfSurvivingTake: () => mockSurvivingOutputs(),
-    transcribeArtifactSlug: () => null,
+    outputsOfSurvivingTake: (passageId: string, removedId: string) =>
+      mockSurvivingOutputs(passageId, removedId),
+    transcriptionTypeOf: () => 'vernacular',
   }),
 }));
 jest.mock('../../control', () => ({
@@ -346,7 +348,6 @@ const resetState = () => {
   capturedUploaderProps = null;
   capturedSaveProps = null;
   mockStepComplete.mockReturnValue(false);
-  mockVersionCount.mockReturnValue(1);
   mockSurvivingOutputs.mockReturnValue(null);
   mockCanDoVernacular.mockReturnValue(true);
   passageDetailCtx.isBoldWorkflow = true;
@@ -458,7 +459,6 @@ describe('PassageDetailRecord BOLD step completion', () => {
     mockStepComplete.mockImplementation(
       (stepId: string) => stepId !== 'step-done'
     );
-    mockVersionCount.mockReturnValue(2);
     mockSurvivingOutputs.mockReturnValue(new Set<string>());
     renderRecord();
 
@@ -473,7 +473,6 @@ describe('PassageDetailRecord BOLD step completion', () => {
     mockStepComplete.mockImplementation(
       (stepId: string) => stepId !== 'step-done'
     );
-    mockVersionCount.mockReturnValue(2);
     mockSurvivingOutputs.mockReturnValue(new Set(['carefulspeech']));
     renderRecord();
 
@@ -481,6 +480,8 @@ describe('PassageDetailRecord BOLD step completion', () => {
       capturedPlayerProps!.onAudioChange!(null);
     });
 
+    // The surviving take is the one left once the cleared take is gone.
+    expect(mockSurvivingOutputs.mock.calls[0]?.[1]).toBe('mf1');
     expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', false);
     expect(mockSetStepComplete).not.toHaveBeenCalledWith('step-careful', false);
   });
