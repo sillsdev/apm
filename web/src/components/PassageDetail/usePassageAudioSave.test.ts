@@ -64,6 +64,8 @@ const autosaveProps = {
 // The file extension shows which of these an upload carried.
 const wavBlob = new Blob(['first'], { type: 'audio/wav' });
 const webmBlob = new Blob(['second'], { type: 'audio/webm' });
+// What the player holds after the whole recording is cut away.
+const emptyBlob = new Blob([], { type: 'audio/wav' });
 
 // The real upload calls afterUploadCb and then settles; a failed one has no
 // media id.
@@ -165,6 +167,7 @@ describe('usePassageAudioSave', () => {
 
     it.each<[string, Partial<Props>]>([
       ['there is no audio', { currentBlob: null }],
+      ['the audio is empty', { currentBlob: emptyBlob }],
       ['the audio is already saved', { savedBlob: wavBlob }],
       ['it is not enabled', { enabled: false }],
     ])('does not run when %s', async (_name, overrides) => {
@@ -270,6 +273,18 @@ describe('usePassageAudioSave', () => {
       expect(mockUpload.mock.calls[0]?.[2]).toBe(false);
       expect(onStored).toHaveBeenCalledWith(wavBlob);
       expect(removeAllAutosaves).toHaveBeenCalledWith(autosaveProps);
+      expect(promoteAutosave).not.toHaveBeenCalled();
+    });
+
+    it('stores nothing when the audio is empty', async () => {
+      const { result, onStored } = setup({ currentBlob: emptyBlob });
+
+      await act(async () => {
+        await result.current.save();
+      });
+
+      expect(mockUpload).not.toHaveBeenCalled();
+      expect(onStored).not.toHaveBeenCalled();
       expect(promoteAutosave).not.toHaveBeenCalled();
     });
 

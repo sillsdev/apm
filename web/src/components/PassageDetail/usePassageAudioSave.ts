@@ -14,6 +14,7 @@ import { useStepTool } from '../../crud/useStepTool';
 import { IState } from '../../model';
 import { extensionFromAudioContentType } from '../../utils/mimeTypes';
 import { passageDefaultFilename } from '../../utils/passageDefaultFilename';
+import { hasAudio } from '../../utils/hasAudio';
 
 export const AutosaveIntervalMs = 3000;
 
@@ -101,7 +102,7 @@ export const usePassageAudioSave = ({
 
   // A manual save
   const save = async () => {
-    if (!currentBlob) return currentBlob;
+    if (!hasAudio(currentBlob)) return currentBlob;
     // A running autosave becomes the latest version, unless it fails.
     const latest = (await saving) ?? savedBlob;
     if (latest === currentBlob) {
@@ -114,7 +115,7 @@ export const usePassageAudioSave = ({
   };
 
   useEffect(() => {
-    if (!currentBlob || currentBlob === savedBlob) return;
+    if (!hasAudio(currentBlob) || currentBlob === savedBlob) return;
     if (!enabled || saving) return;
     if (!offline && !connected) return;
     // flushSync renders the running autosave right away, so save() can never miss it

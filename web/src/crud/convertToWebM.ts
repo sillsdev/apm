@@ -208,6 +208,12 @@ async function convertToOggWithWorker(
           },
           outputBlob: getBlobDiagnostics(result.blob),
         });
+        // opusenc writes nothing for very short clips; an empty upload would
+        // be stored with no size or duration (TT-6545).
+        if (!result?.blob?.size && audioBlob.size > 0) {
+          reject(new Error('OGG encoder returned no audio'));
+          return;
+        }
         resolve(result.blob);
       }
       // Progress messages are ignored in this context
