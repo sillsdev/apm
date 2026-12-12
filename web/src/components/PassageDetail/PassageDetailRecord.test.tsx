@@ -14,6 +14,7 @@ const mockClearPendingUploads = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
 const mockSetBigBusy = jest.fn();
 const mockShowMessage = jest.fn();
+const mockFindRecord = jest.fn();
 let mockMediaState: { id: string; status: string; url?: string } = {
   id: 'mf1',
   status: 'FETCHED',
@@ -35,7 +36,7 @@ let capturedPlayerProps: {
 
 let capturedSaveProps: {
   enabled?: boolean;
-  onStored?: (blob: Blob) => void;
+  onStored?: (blob: Blob, mediaId: string) => void;
 } | null = null;
 
 let capturedUploaderProps: {
@@ -106,7 +107,7 @@ jest.mock('../AudioPlayer', () => {
 jest.mock('./usePassageAudioSave', () => ({
   usePassageAudioSave: (props: {
     enabled?: boolean;
-    onStored?: (blob: Blob) => void;
+    onStored?: (blob: Blob, mediaId: string) => void;
   }) => {
     capturedSaveProps = props;
     return {
@@ -241,6 +242,10 @@ jest.mock('../../crud', () => ({
   }),
 }));
 
+jest.mock('../../crud/tryFindRecord', () => ({
+  findRecord: (...args: unknown[]) => mockFindRecord(...args),
+}));
+
 jest.mock('../../crud/autosaveMedia', () => ({
   isAutosaveMedia: () => false,
   isAutosavePending: mockIsAutosavePending,
@@ -356,6 +361,7 @@ const resetState = () => {
   mockMediaState = { id: 'mf1', status: 'FETCHED' };
   (getVernacularMediaRec as jest.Mock).mockReturnValue(undefined);
   (loadBlobAsync as jest.Mock).mockResolvedValue(undefined);
+  mockFindRecord.mockReturnValue(undefined);
 };
 
 describe('PassageDetailRecord BOLD step completion', () => {
@@ -732,11 +738,60 @@ describe('PassageDetailRecord review follow-up (TT-6545)', () => {
     act(() => capturedPlayerProps!.onReady!(0.4));
     expect(mockMemoryUpdate).not.toHaveBeenCalled();
 
-    // The save finishes; the new mediafile is now the latest version.
-    (getVernacularMediaRec as jest.Mock).mockReturnValue(mediaFile);
-    act(() => capturedSaveProps!.onStored!(take));
+    // The save finishes and reports the id of the new mediafile.
+    mockFindRecord.mockImplementation((_m, _t, id: string) =>
+      id === 'mf-new' ? mediaFile : undefined
+    );
+    act(() => capturedSaveProps!.onStored!(take, 'mf-new'));
 
     expect(durationWritten()).toEqual([expect.stringContaining('"value":1')]);
+  });
+
+  it('writes the length to the uploaded version, not the previous latest one', () => {
+    const previous = {
+      id: 'mf-old',
+      type: 'mediafile',
+      attributes: { duration: 4 },
+    };
+    const uploaded = {
+      id: 'mf-new',
+      type: 'mediafile',
+      attributes: { duration: 0 },
+    };
+    renderRecord();
+    const take = new Blob(['take'], { type: 'audio/wav' });
+    act(() => capturedPlayerProps!.onAudioChange!(take));
+    act(() => capturedPlayerProps!.onReady!(0.4));
+
+    // The new version isn't the latest one in memory yet.
+    (getVernacularMediaRec as jest.Mock).mockReturnValue(previous);
+    mockFindRecord.mockImplementation((_m, _t, id: string) =>
+      id === 'mf-new' ? uploaded : undefined
+    );
+    act(() => capturedSaveProps!.onStored!(take, 'mf-new'));
+
+    const written = durationWritten();
+    expect(written).toHaveLength(1);
+    expect(written[0]).toContain('"id":"mf-new"');
+    expect(written[0]).not.toContain('mf-old');
+  });
+
+  it('writes no length when the uploaded version is not in memory', () => {
+    const previous = {
+      id: 'mf-old',
+      type: 'mediafile',
+      attributes: { duration: 4 },
+    };
+    renderRecord();
+    const take = new Blob(['take'], { type: 'audio/wav' });
+    act(() => capturedPlayerProps!.onAudioChange!(take));
+    act(() => capturedPlayerProps!.onReady!(0.4));
+
+    (getVernacularMediaRec as jest.Mock).mockReturnValue(previous);
+    mockFindRecord.mockReturnValue(undefined);
+    act(() => capturedSaveProps!.onStored!(take, 'mf-new'));
+
+    expect(mockMemoryUpdate).not.toHaveBeenCalled();
   });
 });
 

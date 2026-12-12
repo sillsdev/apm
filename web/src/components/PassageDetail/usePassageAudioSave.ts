@@ -25,7 +25,8 @@ interface IProps {
   enabled: boolean;
   performedBy: string;
   mimeType?: string;
-  onStored: (blob: Blob) => void;
+  /** Called with the stored audio and the id upload reported for its new mediafile. */
+  onStored: (blob: Blob, mediaId: string) => void;
 }
 
 /**
@@ -79,7 +80,7 @@ export const usePassageAudioSave = ({
     skipImportExportWait: true,
     afterUploadCb: async (mediaId) => {
       if (!mediaId || !currentBlob) return;
-      onStored(currentBlob);
+      onStored(currentBlob, mediaId);
       await removeOldAutosaves(autosaveProps);
     },
   });

@@ -216,7 +216,7 @@ describe('usePassageAudioSave', () => {
 
       await elapse(AutosaveIntervalMs);
 
-      expect(onStored).toHaveBeenCalledWith(wavBlob);
+      expect(onStored).toHaveBeenCalledWith(wavBlob, 'media1');
       expect(removeOldAutosaves).toHaveBeenCalledWith(autosaveProps);
       expect(removeAllAutosaves).not.toHaveBeenCalled();
     });
@@ -234,7 +234,7 @@ describe('usePassageAudioSave', () => {
       await elapse();
       // The newer edit isn't stored yet, so it must stay marked as unsaved.
       expect(onStored).toHaveBeenCalledTimes(1);
-      expect(onStored).toHaveBeenCalledWith(wavBlob);
+      expect(onStored).toHaveBeenCalledWith(wavBlob, 'media1');
 
       await elapse(AutosaveIntervalMs);
       expect(uploadedNames()).toEqual([
@@ -257,7 +257,7 @@ describe('usePassageAudioSave', () => {
 
       await elapse(AutosaveIntervalMs);
       expect(uploadedNames()).toHaveLength(2);
-      expect(onStored).toHaveBeenCalledWith(wavBlob);
+      expect(onStored).toHaveBeenCalledWith(wavBlob, 'media1');
     });
   });
 
@@ -271,7 +271,7 @@ describe('usePassageAudioSave', () => {
 
       expect(uploadedNames()).toEqual(['base.wav']);
       expect(mockUpload.mock.calls[0]?.[2]).toBe(false);
-      expect(onStored).toHaveBeenCalledWith(wavBlob);
+      expect(onStored).toHaveBeenCalledWith(wavBlob, 'media1');
       expect(removeAllAutosaves).toHaveBeenCalledWith(autosaveProps);
       expect(promoteAutosave).not.toHaveBeenCalled();
     });
