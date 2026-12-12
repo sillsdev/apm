@@ -27,7 +27,7 @@ jest.mock('../../utils', () => ({
 jest.mock('../../crud', () => ({
   ...jest.requireActual('../../crud/stepToolSettings'),
   ...jest.requireActual('../../crud/toolSlug'),
-  getTool: (jsonTool?: string) => (jsonTool ? JSON.parse(jsonTool).tool : ''),
+  getTool: jest.requireActual('../../crud/useStepTool').getTool,
 }));
 
 import { PassageDetailDiscuss } from './PassageDetailDiscuss';
@@ -61,6 +61,13 @@ describe('PassageDetailDiscuss', () => {
     render(<PassageDetailDiscuss currentStep="s1" />);
     expect(screen.getByRole('img', { name: howToChange })).toBeVisible();
     expect(screen.queryByTestId('markdown')).toBeNull();
+  });
+
+  it('shows only the styled tooltip, not a second native SVG title', () => {
+    mockSteps = [stepWith({ tool: 'done' })];
+    render(<PassageDetailDiscuss currentStep="s1" />);
+    const icon = screen.getByRole('img', { name: howToChange });
+    expect(icon.querySelector('title')).toBeNull();
   });
 
   // TT-7860 review: keyboard users must be able to reach the hint.
