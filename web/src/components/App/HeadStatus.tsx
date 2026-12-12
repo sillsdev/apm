@@ -25,7 +25,8 @@ import { useLocation } from 'react-router-dom';
 import logError, { Severity } from '../../utils/logErrorService';
 import { infoMsg } from '../../utils/infoMsg';
 import { Button } from '../../control/Button';
-import Confirm from '../AlertDialog';
+import { GoOnlineWarning } from './GoOnlineWarning';
+import { useGoOnlineWarning } from './useGoOnlineWarning';
 import { formatReleaseDate, isNewerVersion } from '../../utils/appUpdate';
 import { appVersion, openUpdateDownload } from './useUpdateCheck';
 
@@ -53,7 +54,6 @@ export const HeadStatus = (props: IProps) => {
   const [latestVersion] = useGlobal('latestVersion'); //verified this is not used in a function 2/18/25
   const [releaseDate] = useGlobal('releaseDate'); //verified this is not used in a function 2/18/25
   const [updateTipOpen, setUpdateTipOpen] = useState(false);
-  const [confirmGoOnline, setConfirmGoOnline] = useState(false);
   const offlineProjectRead = useOfflnProjRead();
   const vProject = useVProjectRead();
   const LoadData = useLoadProjectData();
@@ -97,18 +97,7 @@ export const HeadStatus = (props: IProps) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offlineProjects]);
 
-  // TT-7693: the offline copy overwrites web edits on the way back online.
-  // That isn't prevented (editing in both places isn't supported); it's announced.
   const handleCloud = () => {
-    if (isOffline) setConfirmGoOnline(true);
-    else switchCloudMode();
-  };
-  const handleGoOnlineConfirmed = () => {
-    setConfirmGoOnline(false);
-    switchCloudMode();
-  };
-
-  const switchCloudMode = () => {
     handleSetOnline(() => {
       const planRec = getGlobal('plan')
         ? getPlan(getGlobal('plan'))
@@ -144,6 +133,8 @@ export const HeadStatus = (props: IProps) => {
     });
   };
 
+  const goOnlineWarning = useGoOnlineWarning(handleCloud);
+
   useEffect(() => {
     setUpdateTipOpen(pathname === '/');
   }, [pathname]);
@@ -176,7 +167,7 @@ export const HeadStatus = (props: IProps) => {
         (plan || hasOfflineProjects) && (
           <Button
             variant="outlined"
-            onClick={handleCloud}
+            onClick={goOnlineWarning.request}
             startIcon={
               isOffline ? (
                 <CloudOffIcon color="action" />
@@ -189,15 +180,10 @@ export const HeadStatus = (props: IProps) => {
           </Button>
         )
       )}
-      {confirmGoOnline && (
-        <Confirm
-          title={t.goOnline}
-          text={t.goOnlineReplaces}
-          yes={t.goOnline}
-          no={ts.cancel}
-          primaryButton="yes"
-          yesResponse={handleGoOnlineConfirmed}
-          noResponse={() => setConfirmGoOnline(false)}
+      {goOnlineWarning.open && (
+        <GoOnlineWarning
+          onConfirm={goOnlineWarning.confirm}
+          onCancel={goOnlineWarning.cancel}
         />
       )}
       {isElectron && updateNewer && (
