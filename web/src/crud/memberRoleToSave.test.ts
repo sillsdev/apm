@@ -4,8 +4,18 @@ describe('memberRoleToSave', () => {
   it('saves a role an admin changed for a member', () => {
     expect(
       memberRoleToSave({
-        isEditingMember: true,
+        canEditRole: true,
         currentRoleId: 'member',
+        selectedRoleId: 'admin',
+      })
+    ).toBe('admin');
+  });
+
+  it('saves the chosen role for a membership that has none yet', () => {
+    expect(
+      memberRoleToSave({
+        canEditRole: true,
+        currentRoleId: undefined,
         selectedRoleId: 'admin',
       })
     ).toBe('admin');
@@ -14,7 +24,7 @@ describe('memberRoleToSave', () => {
   it('saves nothing when the role is unchanged', () => {
     expect(
       memberRoleToSave({
-        isEditingMember: true,
+        canEditRole: true,
         currentRoleId: 'admin',
         selectedRoleId: 'admin',
       })
@@ -26,17 +36,17 @@ describe('memberRoleToSave', () => {
   it('saves nothing when no role was selected', () => {
     expect(
       memberRoleToSave({
-        isEditingMember: true,
+        canEditRole: true,
         currentRoleId: 'admin',
         selectedRoleId: '',
       })
     ).toBeUndefined();
   });
 
-  it('saves nothing for your own profile, where the role is not editable', () => {
+  it('saves nothing when the role is not editable', () => {
     expect(
       memberRoleToSave({
-        isEditingMember: false,
+        canEditRole: false,
         currentRoleId: 'admin',
         selectedRoleId: 'member',
       })
