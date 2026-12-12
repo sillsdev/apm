@@ -14,6 +14,8 @@ import {
 } from '../../crud';
 import { isAutosaveMedia, isAutosavePending } from '../../crud/autosaveMedia';
 import { usePassageAudioSave } from './usePassageAudioSave';
+import { hasAudio } from '../../utils/hasAudio';
+import { updateStoredDuration } from '../../crud/updateStoredDuration';
 import { useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useStepTool } from '../../crud/useStepTool';
@@ -135,7 +137,7 @@ export function PassageDetailRecord() {
   const isLatestAutosave = isAutosaveMedia(
     getVernacularMediaRec(passageId, memory)
   );
-  const canSave = edited || (!!currentBlob && isLatestAutosave);
+  const canSave = hasAudio(currentBlob) && (edited || isLatestAutosave);
   const busy = saveRequested(toolId);
   const canRecord =
     canDoVernacular(related(passage, 'section')) &&
@@ -190,6 +192,11 @@ export function PassageDetailRecord() {
       .then((blob) => {
         if (stale()) return;
         if (!blob) throw new Error(ts.mediaError);
+        // An empty version never decodes, so the player would never report ready.
+        if (!hasAudio(blob)) {
+          setBigBusy(false);
+          return;
+        }
         setSavedBlob(blob);
         setCurrentBlob(blob);
       })
@@ -320,6 +327,14 @@ export function PassageDetailRecord() {
     });
   };
 
+  const handleReady = (seconds: number) => {
+    setBigBusy(false);
+    // Only the stored version's length belongs on its mediafile.
+    if (!currentBlob || currentBlob !== savedBlob) return;
+    const mediaFile = getVernacularMediaRec(passageId, memory);
+    if (mediaFile) void updateStoredDuration(memory, mediaFile, seconds);
+  };
+
   const handleAudioChange = (audio: Blob | null) => {
     setCurrentBlob(audio);
     if (audio) markCompleteForBold();
@@ -376,7 +391,7 @@ export function PassageDetailRecord() {
         captureNoiseSuppression={noiseSuppression}
         showCut={!isBoldWorkflow}
         showTrash
-        onReady={() => setBigBusy(false)}
+        onReady={handleReady}
         onSizeChange={setEstimatedSize}
         onAudioChange={handleAudioChange}
         onSelectionChange={(sel) => setSelection(sel)}

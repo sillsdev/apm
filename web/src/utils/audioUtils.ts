@@ -1,5 +1,8 @@
 import { audioBufferToWavBlob } from './audioBufferToWavBlob';
 
+/** A cut this close to an end of the audio reaches that end. */
+const CUT_EDGE_SNAP_SEC = 0.01;
+
 /**
  * Remove a time range from an audio Blob, returning a new WAV Blob with the
  * segment between `startSec` and `endSec` spliced out.
@@ -16,9 +19,15 @@ export async function spliceAudio(
 
   const sampleRate = decoded.sampleRate;
   const numChannels = decoded.numberOfChannels;
-  const startSample = Math.round(startSec * sampleRate);
-  const endSample = Math.round(endSec * sampleRate);
   const totalSamples = decoded.length;
+  // A drag over the whole waveform starts a fraction of a pixel in; without
+  // snapping, the stray samples left over would be saved as an empty version.
+  const startSample =
+    startSec <= CUT_EDGE_SNAP_SEC ? 0 : Math.round(startSec * sampleRate);
+  const endSample =
+    endSec >= decoded.duration - CUT_EDGE_SNAP_SEC
+      ? totalSamples
+      : Math.round(endSec * sampleRate);
 
   const newLength = totalSamples - (endSample - startSample);
   if (newLength <= 0) {

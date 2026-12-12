@@ -40,6 +40,7 @@ import { useOrbitData } from '../../hoc/useOrbitData';
 import { ToolSlug, useStepTool } from '../../crud';
 import { SaveSegments } from './SaveSegments';
 import { IMarker } from '../../crud/useWaveSurfer';
+import { updateStoredDuration } from '../../crud/updateStoredDuration';
 import { Button } from '../../control/Button';
 export const PLAYER_HEIGHT = 120 + 80;
 
@@ -351,26 +352,15 @@ export function PassageDetailPlayer(props: DetailPlayerProps) {
     if (onDurationProp) onDurationProp(duration);
     if (
       mediafileRef.current &&
-      !mediafileRef.current.attributes.sourceSegments &&
-      duration &&
-      Math.floor(duration) !==
-        Math.floor(mediafileRef.current.attributes.duration)
+      !mediafileRef.current.attributes.sourceSegments
     ) {
-      console.log(
-        `update duration to ${Math.floor(duration)} from
-        ${Math.floor(mediafileRef.current.attributes.duration)}`
-      );
-      memory
-        .update((t) =>
-          t.replaceAttribute(
-            mediafileRef.current as MediaFileD, //I already checked for undefined
-            'duration',
-            Math.floor(duration)
-          )
-        )
-        .then(() => {
-          if (forceRefresh) forceRefresh();
-        });
+      void updateStoredDuration(
+        memory,
+        mediafileRef.current as MediaFileD,
+        duration
+      ).then((updated) => {
+        if (updated) forceRefresh?.();
+      });
     }
     setSegmentToWhole();
   };
