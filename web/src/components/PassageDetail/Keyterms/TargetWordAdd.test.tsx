@@ -142,16 +142,6 @@ describe('TargetWordAdd recorder (TT-7533)', () => {
     );
   };
 
-  it('keeps the editor in view while the recorder grows during recording', async () => {
-    await startRecording();
-    act(() => mediaRecordProps?.onRecording?.(true));
-    scrollIntoView.mockClear();
-
-    act(() => resizeCallbacks.forEach((cb) => cb()));
-
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
-  });
-
   it('brings Save (the top of the editor) back into view when recording stops', async () => {
     await startRecording();
     act(() => mediaRecordProps?.onRecording?.(true));
@@ -228,5 +218,98 @@ describe('TargetWordAdd recorder (TT-7533)', () => {
     expect(marginAtScroll).toBe('56px');
     headerHeight.mockRestore();
     scrollIntoView.mockImplementation(() => undefined);
+  });
+
+  describe('while recording in a short scrolling pane (Devin review)', () => {
+    /**
+     * Lay out a 56px sticky header in a pane whose visible bottom is at 650px.
+     * The editor is 550px tall: it fits in the pane on its own, but not with
+     * the header margin added, which is the case where 'nearest' showed the
+     * editor's top and left Stop below the pane.
+     */
+    const renderInPane = async (editorBottom: number) => {
+      const offsetHeight = jest
+        .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+        .mockImplementation(function (this: HTMLElement) {
+          return this.tagName === 'THEAD' ? 56 : 0;
+        });
+      render(
+        <div data-testid="pane" style={{ overflowY: 'auto' }}>
+          <table>
+            <thead>
+              <tr>
+                <th>Term</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <TargetWordAdd
+                    toolId="tool"
+                    fileName="term"
+                    afterUploadCb={async () => undefined}
+                    passageId="p1"
+                    row={row}
+                    onOk={jest.fn()}
+                    onCancel={jest.fn()}
+                    setCanSaveRecording={jest.fn()}
+                    onTextChange={jest.fn()}
+                    onSetRecordRow={jest.fn()}
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      );
+      await userEvent.click(
+        screen.getByRole('button', { name: 'record target term' })
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId('media-record')).toBeTruthy()
+      );
+      const pane = screen.getByTestId('pane');
+      const editor = screen.getByTestId('media-record').parentElement;
+      const rect = jest
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          if (this === pane) return { top: 0, bottom: 650 } as DOMRect;
+          if (this === editor)
+            return { top: editorBottom - 550, bottom: editorBottom } as DOMRect;
+          return { top: 0, bottom: 0 } as DOMRect;
+        });
+      return () => {
+        offsetHeight.mockRestore();
+        rect.mockRestore();
+      };
+    };
+
+    it('scrolls the bottom of the recorder (Stop) into the pane, ignoring the header margin', async () => {
+      const restore = await renderInPane(700);
+      let marginAtScroll = '';
+      scrollIntoView.mockImplementation(function (this: HTMLElement) {
+        marginAtScroll = this.style.scrollMarginTop;
+      });
+      act(() => mediaRecordProps?.onRecording?.(true));
+      scrollIntoView.mockClear();
+
+      act(() => resizeCallbacks.forEach((cb) => cb()));
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' });
+      expect(marginAtScroll).toBe('0px');
+      restore();
+      scrollIntoView.mockImplementation(() => undefined);
+    });
+
+    it('does not scroll while the bottom of the recorder is already visible', async () => {
+      const restore = await renderInPane(600);
+      act(() => mediaRecordProps?.onRecording?.(true));
+      scrollIntoView.mockClear();
+
+      act(() => resizeCallbacks.forEach((cb) => cb()));
+
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      restore();
+    });
   });
 });
