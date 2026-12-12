@@ -85,6 +85,7 @@ export default function TitleRecord(props: IProps) {
           allowNoNoise={false}
           autoStart={false}
           recordBlocked={saving}
+          hotkeys={!saving}
         />
       </Box>
       <ActionRow>
