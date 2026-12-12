@@ -29,6 +29,7 @@ import path from 'path-browserify';
 import type { PendingRestoreInput } from '../store/upload/pendingMediaUploads';
 import { findRecords } from './tryFindRecord';
 import { convertToFormat, DEFAULT_COMPRESSED_MIME } from './convertToWebM';
+import { storeUploadedDuration } from './storeUploadedDuration';
 
 /**
  * The values that become the uploaded mediafile (its attributes and
@@ -414,12 +415,17 @@ export const useMediaUpload = ({
   /** `silent` suppresses the upload's snackbar messages (e.g. autosave). */
   const run = async (files: File[], silent = false): Promise<boolean> => {
     if (!files || files.length === 0) return false;
+    // An empty file would be stored with no size or duration (TT-6545).
+    const withContent = files.filter((file) => file.size > 0);
+    if (withContent.length < files.length && !silent)
+      showMessage(ts.noAudio, AlertSeverity.Error);
+    if (withContent.length === 0) return false;
     if (beforeUpload) await beforeUpload();
 
     const filesToSave =
       mimeType === 'audio/wav'
-        ? files
-        : await Promise.all(files.map(compressFile));
+        ? withContent
+        : await Promise.all(withContent.map(compressFile));
 
     const staged = applyVersionSuffix(filesToSave);
     if (!NON_FILE_UPLOAD_TYPES.includes(effectiveType)) uploadFiles(staged);
@@ -427,6 +433,7 @@ export const useMediaUpload = ({
     if (!noBusy) setBusy(true);
 
     const ids: string[] = [];
+    const uploadedFiles = new Map<string, File>();
     const pulled = new Set<string>();
     let lastError = '';
     for (let n = 0; n < staged.length; n += 1) {
@@ -440,12 +447,20 @@ export const useMediaUpload = ({
         pulled,
         silent
       );
-      if (id) ids.push(id);
+      if (id) {
+        ids.push(id);
+        uploadedFiles.set(id, staged[n] as File);
+      }
       if (error) lastError = error;
       setComplete(Math.min(((n + 1) * 100) / staged.length, 100));
     }
 
     await pullMedia(ids.filter((id) => !pulled.has(id)));
+    await Promise.all(
+      [...uploadedFiles].map(([id, file]) =>
+        storeUploadedDuration(memory, id, file, reporter)
+      )
+    );
     uploadComplete();
 
     const singleFileError =

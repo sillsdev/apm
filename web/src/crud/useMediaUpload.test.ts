@@ -56,6 +56,12 @@ jest.mock('./convertToWebM', () => ({
   convertToFormat: (blob: Blob) => Promise.resolve(blob),
 }));
 
+const mockStoreUploadedDuration = jest.fn().mockResolvedValue(undefined);
+jest.mock('./storeUploadedDuration', () => ({
+  storeUploadedDuration: (...args: unknown[]) =>
+    mockStoreUploadedDuration(...args),
+}));
+
 let mockMediaFiles: MediaFileD[] = [];
 const mockMemory = {
   cache: {
@@ -123,6 +129,7 @@ const mockState = {
   },
   shared: {
     mediaAttached: 'Media attached',
+    noAudio: 'No Audio Available!',
   },
 };
 
@@ -504,6 +511,45 @@ describe('useMediaUpload', () => {
 
     await expect(upload([])).resolves.toBe(false);
     expect(afterUploadCb).not.toHaveBeenCalled();
+  });
+
+  it('does not upload an empty file (TT-6545)', async () => {
+    const afterUploadCb = jest.fn().mockResolvedValue(undefined);
+    const { result } = renderUploadHook({
+      artifactId: null,
+      passageId: 'psg-1',
+      afterUploadCb,
+    });
+    const upload = result.current as (files: File[]) => Promise<boolean>;
+    const empty = new File([], 'empty.wav', { type: 'audio/wav' });
+
+    await expect(upload([empty])).resolves.toBe(false);
+    const { nextUpload } = require('../store');
+    expect(nextUpload).not.toHaveBeenCalled();
+    expect(mockShowMessage).toHaveBeenCalledWith(
+      'No Audio Available!',
+      expect.anything()
+    );
+  });
+
+  it('stores the length of each uploaded file on its mediafile (TT-6545)', async () => {
+    const afterUploadCb = jest.fn().mockResolvedValue(undefined);
+    const { result } = renderUploadHook({
+      artifactId: null,
+      passageId: 'psg-1',
+      afterUploadCb,
+    });
+    const upload = result.current as (files: File[]) => Promise<boolean>;
+    await completeUpload(upload, [makeFile()], 0, true, {
+      stringId: 'media-1',
+    });
+
+    expect(mockStoreUploadedDuration).toHaveBeenCalledWith(
+      mockMemory,
+      'media-1',
+      expect.any(File),
+      mockReporter
+    );
   });
 
   it('settles when afterUploadCb throws', async () => {

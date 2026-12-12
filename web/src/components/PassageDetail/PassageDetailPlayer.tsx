@@ -200,6 +200,7 @@ export function PassageDetailPlayer(props: DetailPlayerProps) {
   const allowSpeed = allowSpeedProp ?? allowZoomAndSpeed ?? false;
 
   const [memory] = useGlobal('memory');
+  const [reporter] = useGlobal('errorReporter');
   const [user] = useGlobal('user');
   const {
     toolChanged,
@@ -357,7 +358,8 @@ export function PassageDetailPlayer(props: DetailPlayerProps) {
       void updateStoredDuration(
         memory,
         mediafileRef.current as MediaFileD,
-        duration
+        duration,
+        reporter
       ).then((updated) => {
         if (updated) forceRefresh?.();
       });

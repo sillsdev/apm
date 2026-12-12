@@ -15,8 +15,7 @@ import {
 import { isAutosaveMedia, isAutosavePending } from '../../crud/autosaveMedia';
 import { usePassageAudioSave } from './usePassageAudioSave';
 import { hasAudio } from '../../utils/hasAudio';
-import { updateStoredDuration } from '../../crud/updateStoredDuration';
-import { findRecord } from '../../crud/tryFindRecord';
+import { useSyncTakeDuration } from './useSyncTakeDuration';
 import { useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useStepTool } from '../../crud/useStepTool';
@@ -122,10 +121,6 @@ export function PassageDetailRecord() {
   const [savedBlob, setSavedBlob] = useState<Blob>();
   // Audio in the player.
   const [currentBlob, setCurrentBlob] = useState<Blob | null>();
-  // Length the player last decoded, and for which audio.
-  const lastDecodedRef = useRef<{ blob?: Blob | null; seconds: number }>(
-    undefined
-  );
   const [speaker, setSpeaker] = useState('');
   const [estimatedSize, setEstimatedSize] = useState<SizePackage>();
   const sizeWarning = sizeMessage(estimatedSize, rt);
@@ -155,19 +150,7 @@ export function PassageDetailRecord() {
     enabled: canRecord && !recording && !busy && !overLimit,
     performedBy: speaker,
     mimeType: saveAsWav ? 'audio/wav' : undefined,
-    onStored: (blob, mediaId) => {
-      setSavedBlob(blob);
-      // A take that decoded before it was saved won't decode again, so
-      // give its new mediafile the length now (offline creation stores 0).
-      const decoded = lastDecodedRef.current;
-      if (decoded?.blob !== blob) return;
-      // Only the uploaded mediafile: the latest one in memory may still be
-      // the previous version.
-      const id = remoteIdGuid('mediafile', mediaId, keyMap) || mediaId;
-      const mediaFile = findRecord(memory, 'mediafile', id);
-      if (mediaFile)
-        void updateStoredDuration(memory, mediaFile, decoded.seconds);
-    },
+    onStored: setSavedBlob,
   });
 
   useEffect(() => {
@@ -348,15 +331,16 @@ export function PassageDetailRecord() {
     });
   };
 
+  const syncTakeDuration = useSyncTakeDuration({
+    passageId,
+    recording,
+    currentBlob,
+    savedBlob,
+  });
+
   const handleReady = (seconds: number) => {
     setBigBusy(false);
-    // While recording, the length is the growing take's, not a version's.
-    if (recording) return;
-    lastDecodedRef.current = { blob: currentBlob, seconds };
-    // Only the stored version's length belongs on its mediafile.
-    if (!currentBlob || currentBlob !== savedBlob) return;
-    const mediaFile = getVernacularMediaRec(passageId, memory);
-    if (mediaFile) void updateStoredDuration(memory, mediaFile, seconds);
+    syncTakeDuration(seconds);
   };
 
   const handleAudioChange = (audio: Blob | null) => {
