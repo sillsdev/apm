@@ -1,5 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import MemorySource from '@orbit/memory';
+import { RecordKeyMap } from '@orbit/records';
+import { schema } from '../../schema';
 
 const mockStrings = {
   goOnline: 'Go Online',
@@ -12,7 +15,10 @@ const mockStrings = {
 const mockGlobals: Record<string, unknown> = {};
 const mockHandleMenu = jest.fn();
 
-jest.mock('../../../api-variable', () => ({ isElectron: true }));
+jest.mock('../../../api-variable', () => ({
+  ...jest.requireActual('../../../api-variable'),
+  isElectron: true,
+}));
 jest.mock('../../context/useGlobal', () => ({
   useGlobal: (key: string) => [mockGlobals[key], jest.fn()],
   useGetGlobal: () => (key: string) => mockGlobals[key],
@@ -33,8 +39,10 @@ jest.mock('../../utils/useCheckOnline', () => ({
 jest.mock('../../hoc/SnackBar', () => ({
   useSnackBar: () => ({ showMessage: jest.fn() }),
 }));
+// Stable reference: HeadStatus has an effect that depends on this array.
+const mockOfflineProjects = [{ attributes: { offlineAvailable: true } }];
 jest.mock('../../hoc/useOrbitData', () => ({
-  useOrbitData: () => [{ attributes: { offlineAvailable: true } }],
+  useOrbitData: () => mockOfflineProjects,
 }));
 jest.mock('../../crud/usePlan', () => ({
   usePlan: () => ({ getPlan: () => undefined }),
@@ -78,8 +86,28 @@ const renderStatus = () =>
     <HeadStatus handleMenu={mockHandleMenu} onUpdateTipOpen={jest.fn()} />
   );
 
+const LAST_SYNC = '2026-12-01T10:00:00.000Z';
+const AFTER_SYNC = '2026-12-02T10:00:00.000Z';
+
+const memoryWith = async (passageUpdated: string) => {
+  const memory = new MemorySource({ schema, keyMap: new RecordKeyMap() });
+  await memory.update((t) => [
+    t.addRecord({
+      type: 'offlineproject',
+      id: 'op1',
+      attributes: { snapshotDate: LAST_SYNC, offlineAvailable: true },
+    }),
+    t.addRecord({
+      type: 'passage',
+      id: 'pa1',
+      attributes: { dateUpdated: passageUpdated },
+    }),
+  ]);
+  return memory;
+};
+
 describe('HeadStatus Go Online', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     mockHandleMenu.mockClear();
     localStorage.setItem('user-id', 'u1');
     Object.assign(mockGlobals, {
@@ -88,7 +116,21 @@ describe('HeadStatus Go Online', () => {
       offlineOnly: false,
       plan: '',
       project: '',
+      memory: await memoryWith(AFTER_SYNC),
     });
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('goes online without a warning when nothing was edited offline', async () => {
+    mockGlobals.memory = await memoryWith(LAST_SYNC);
+    renderStatus();
+    await userEvent.click(screen.getByRole('button', { name: 'Go Online' }));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mockHandleMenu).toHaveBeenCalledWith('Logout', null);
   });
 
   // TT-7693: going online replaces web edits made while offline.
