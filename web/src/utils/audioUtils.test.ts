@@ -172,6 +172,30 @@ describe('spliceAudio', () => {
     const out = await spliceAudio(await wav([samples], rate), 0.02, 0.98);
     expect((await read(out)).channels[0]).toHaveLength(40);
   });
+
+  describe('snapping a cut to the ends (CUT_EDGE_SNAP_SEC)', () => {
+    const rate = 1000;
+    const second = () => Array.from({ length: rate }, () => 0.5);
+    const kept = async (start: number, end: number) =>
+      (await read(await spliceAudio(await wav([second()], rate), start, end)))
+        .channels[0].length;
+
+    it('snaps a start exactly at the edge distance to the beginning', async () => {
+      expect(await kept(0.01, 0.5)).toBe(500);
+    });
+
+    it('keeps the samples before a start just past the edge distance', async () => {
+      expect(await kept(0.011, 0.5)).toBe(511);
+    });
+
+    it('snaps an end exactly at the edge distance to the end', async () => {
+      expect(await kept(0.5, 0.99)).toBe(500);
+    });
+
+    it('keeps the samples after an end just short of the edge distance', async () => {
+      expect(await kept(0.5, 0.989)).toBe(511);
+    });
+  });
 });
 
 describe('clipAudio', () => {
