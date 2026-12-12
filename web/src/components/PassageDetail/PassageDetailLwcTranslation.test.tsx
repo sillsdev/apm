@@ -158,6 +158,12 @@ jest.mock('../../utils/passageDefaultFilename', () => ({
 
 import { PassageDetailLwcTranslation } from './PassageDetailLwcTranslation';
 
+// The reference player reports that the clause was heard to the end.
+const finishReferencePlayback = () =>
+  act(async () => {
+    (referenceProps?.onPlaybackComplete as () => void)();
+  });
+
 describe('PassageDetailLwcTranslation', () => {
   beforeEach(() => {
     mockCarefulSpeechComplete = new Set<number>();
@@ -213,10 +219,25 @@ describe('PassageDetailLwcTranslation — primary Play button (TT-7663)', () => 
   it('stops highlighting Play once the clause has been played', async () => {
     render(<PassageDetailLwcTranslation />);
     await waitFor(() => expect(referenceProps?.highlightPlay).toBe(true));
-    await act(async () => {
-      (referenceProps?.onPlaybackComplete as () => void)();
-    });
+    await finishReferencePlayback();
     await waitFor(() => expect(referenceProps?.highlightPlay).toBe(false));
+  });
+
+  it('highlights Play again after Next Clause moves to an unheard clause', async () => {
+    mockClauseRegions = [
+      { start: 0, end: 5, label: '' },
+      { start: 5, end: 9, label: '' },
+    ];
+    mockCarefulSpeechComplete = new Set([0, 1]);
+    render(<PassageDetailLwcTranslation />);
+    await finishReferencePlayback();
+    await waitFor(() => expect(referenceProps?.highlightPlay).toBe(false));
+
+    await act(async () => {
+      (controlsProps?.onNextClause as () => void)();
+    });
+
+    await waitFor(() => expect(referenceProps?.highlightPlay).toBe(true));
   });
 
   it('does not highlight Play on an already recorded clause', async () => {
@@ -241,9 +262,7 @@ describe('PassageDetailLwcTranslation — rejected save (TT-7583)', () => {
   const openRecorder = async () => {
     render(<PassageDetailLwcTranslation />);
     await waitFor(() => expect(referenceProps).toBeDefined());
-    await act(async () => {
-      (referenceProps?.onPlaybackComplete as () => void)();
-    });
+    await finishReferencePlayback();
     await waitFor(() => expect(controlsProps?.showRecorder).toBe(true));
   };
 
