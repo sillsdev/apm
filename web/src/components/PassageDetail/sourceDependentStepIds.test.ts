@@ -1,4 +1,7 @@
-import { sourceDependentStepIds } from './sourceDependentStepIds';
+import {
+  dependentStepIdsToClear,
+  sourceDependentStepIds,
+} from './sourceDependentStepIds';
 
 const step = (id: string, sequencenum: number, tool: string) => ({
   id,
@@ -43,5 +46,50 @@ describe('sourceDependentStepIds', () => {
 
   it('returns nothing when the record step is last', () => {
     expect(sourceDependentStepIds(boldSteps.slice(0, 2), 'record')).toEqual([]);
+  });
+});
+
+describe('dependentStepIdsToClear', () => {
+  const noTranscribeSetting = () => null;
+
+  it('clears every dependent step when no take survives', () => {
+    expect(
+      dependentStepIdsToClear(boldSteps, 'record', null, noTranscribeSetting)
+    ).toEqual(['careful', 'pbt', 'transcribe']);
+  });
+
+  it('clears every dependent step when the surviving take has no outputs', () => {
+    expect(
+      dependentStepIdsToClear(
+        boldSteps,
+        'record',
+        new Set(),
+        noTranscribeSetting
+      )
+    ).toEqual(['careful', 'pbt', 'transcribe']);
+  });
+
+  it('keeps the steps whose outputs the surviving take still has', () => {
+    expect(
+      dependentStepIdsToClear(
+        boldSteps,
+        'record',
+        new Set(['carefulspeech']),
+        noTranscribeSetting
+      )
+    ).toEqual(['pbt']);
+  });
+
+  it('checks a transcription step against the artifact it transcribes', () => {
+    const transcribesPbt = (s: { id: string }) =>
+      s.id === 'transcribe' ? 'backtranslation' : null;
+    expect(
+      dependentStepIdsToClear(
+        boldSteps,
+        'record',
+        new Set(['carefulspeech']),
+        transcribesPbt
+      )
+    ).toEqual(['pbt', 'transcribe']);
   });
 });

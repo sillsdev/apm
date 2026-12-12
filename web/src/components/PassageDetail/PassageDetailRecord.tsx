@@ -15,7 +15,8 @@ import {
 import { isAutosaveMedia, isAutosavePending } from '../../crud/autosaveMedia';
 import { usePassageAudioSave } from './usePassageAudioSave';
 import { useGlobal } from '../../context/useGlobal';
-import { sourceDependentStepIds } from './sourceDependentStepIds';
+import { dependentStepIdsToClear } from './sourceDependentStepIds';
+import { useSurvivingTakeOutputs } from './useSurvivingTakeOutputs';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useStepTool } from '../../crud/useStepTool';
 import {
@@ -131,6 +132,8 @@ export function PassageDetailRecord() {
     [sharedResource, passage]
   );
   const vernacularVersionCount = usePassageVernacularVersionCount(passageId);
+  const { outputsOfSurvivingTake, transcribeArtifactSlug } =
+    useSurvivingTakeOutputs();
 
   const { canDoVernacular } = useStepPermissions();
   const edited = !!currentBlob && currentBlob !== savedBlob;
@@ -331,13 +334,16 @@ export function PassageDetailRecord() {
       clearPendingUploads(keyMap, plan, passageId, isAutosavePending);
       if (isBoldWorkflow) {
         setStepComplete(currentstep, false);
-        // Later steps are built from the source recording; while an older
-        // version remains they still have one.
-        const sourceRemains = vernacularVersionCount > 1;
-        if (!sourceRemains)
-          sourceDependentStepIds(orgWorkflowSteps, currentstep)
-            .filter((stepId) => stepComplete(stepId))
-            .forEach((stepId) => void setStepComplete(stepId, false));
+        // Later steps are built from the source recording. A step stays
+        // complete only if the take left after the reset has its data.
+        dependentStepIdsToClear(
+          orgWorkflowSteps,
+          currentstep,
+          outputsOfSurvivingTake(passageId, mediafileId),
+          transcribeArtifactSlug
+        )
+          .filter((stepId) => stepComplete(stepId))
+          .forEach((stepId) => void setStepComplete(stepId, false));
         memory.update((tr: RecordTransformBuilder) =>
           tr.removeRecord({ type: 'mediafile', id: mediafileId }).toOperation()
         );

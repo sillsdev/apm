@@ -12,6 +12,8 @@ const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
 const mockVersionCount = jest.fn(() => 1);
+// Output artifact slugs linked to the take that survives a reset; null = none survives.
+const mockSurvivingOutputs = jest.fn((): ReadonlySet<string> | null => null);
 const mockCanDoVernacular = jest.fn(() => true);
 
 const PENDING_WARN_TEXT =
@@ -160,6 +162,12 @@ jest.mock('../SpeakerName', () => {
 const mockVersionCount = jest.fn(() => 1);
 jest.mock('../AudioTab/usePassageVersionAudioRows', () => ({
   usePassageVernacularVersionCount: () => mockVersionCount(),
+}));
+jest.mock('./useSurvivingTakeOutputs', () => ({
+  useSurvivingTakeOutputs: () => ({
+    outputsOfSurvivingTake: () => mockSurvivingOutputs(),
+    transcribeArtifactSlug: () => null,
+  }),
 }));
 jest.mock('../../control', () => ({
   Button: (props: {
@@ -339,6 +347,7 @@ const resetState = () => {
   capturedSaveProps = null;
   mockStepComplete.mockReturnValue(false);
   mockVersionCount.mockReturnValue(1);
+  mockSurvivingOutputs.mockReturnValue(null);
   mockCanDoVernacular.mockReturnValue(true);
   passageDetailCtx.isBoldWorkflow = true;
   passageDetailCtx.mediafileId = 'mf1';
@@ -445,11 +454,27 @@ describe('PassageDetailRecord BOLD step completion', () => {
     expect(mockSetStepComplete).not.toHaveBeenCalledWith('step-done', false);
   });
 
-  it('keeps dependent steps complete when an older source recording remains after the reset', () => {
+  it('clears a dependent step when the surviving older take lacks its data (review A)', () => {
     mockStepComplete.mockImplementation(
       (stepId: string) => stepId !== 'step-done'
     );
     mockVersionCount.mockReturnValue(2);
+    mockSurvivingOutputs.mockReturnValue(new Set<string>());
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).toHaveBeenCalledWith('step-careful', false);
+  });
+
+  it('keeps dependent steps complete when the surviving older take has their data', () => {
+    mockStepComplete.mockImplementation(
+      (stepId: string) => stepId !== 'step-done'
+    );
+    mockVersionCount.mockReturnValue(2);
+    mockSurvivingOutputs.mockReturnValue(new Set(['carefulspeech']));
     renderRecord();
 
     act(() => {
