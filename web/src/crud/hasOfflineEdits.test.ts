@@ -15,6 +15,11 @@ const record = (dateUpdated: string): BaseModel =>
   ({ type: 'passage', attributes: { dateUpdated } }) as BaseModel;
 
 describe('hasOfflineEdits', () => {
+  const tz = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = tz;
+  });
+
   it('is false with no records', () => {
     expect(hasOfflineEdits([offlineProject(SYNC)], [])).toBe(false);
   });
@@ -54,6 +59,14 @@ describe('hasOfflineEdits', () => {
         [offlineProject(SYNC), offlineProject(later)],
         [record('2026-12-03T00:00:00.000Z')]
       )
+    ).toBe(false);
+  });
+
+  it('reads server timestamps without a zone as UTC', () => {
+    // A local-time parse west of UTC would put this hours after the sync.
+    process.env.TZ = 'America/Chicago';
+    expect(
+      hasOfflineEdits([offlineProject(SYNC)], [record('2026-12-01T09:59:59.9')])
     ).toBe(false);
   });
 
