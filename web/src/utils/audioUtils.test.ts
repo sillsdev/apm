@@ -157,6 +157,21 @@ describe('spliceAudio', () => {
       channels: [s(1, 2, 3, 8, 9, 10)],
     });
   });
+
+  // A drag over the whole waveform starts a fraction of a pixel in (TT-6545).
+  it('cuts everything when the selection starts a few samples in and runs to the end', async () => {
+    const rate = 1000;
+    const samples = Array.from({ length: rate }, () => 0.5);
+    const out = await spliceAudio(await wav([samples], rate), 0.004, 1);
+    expect(out.size).toBe(0);
+  });
+
+  it('keeps audio just over the edge distance from either end', async () => {
+    const rate = 1000;
+    const samples = Array.from({ length: rate }, () => 0.5);
+    const out = await spliceAudio(await wav([samples], rate), 0.02, 0.98);
+    expect((await read(out)).channels[0]).toHaveLength(40);
+  });
 });
 
 describe('clipAudio', () => {

@@ -11,6 +11,12 @@ const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
+const mockSetBigBusy = jest.fn();
+const mockShowMessage = jest.fn();
+let mockMediaState: { id: string; status: string; url?: string } = {
+  id: 'mf1',
+  status: 'FETCHED',
+};
 
 const PENDING_WARN_TEXT =
   'A recording for this passage is already pending upload. Recording it again will replace the existing pending recording. Do you want to continue?';
@@ -22,6 +28,7 @@ const REMOTE_IDS: Record<string, string> = { plan1: '101', p1: '201' };
 let capturedPlayerProps: {
   onAudioChange?: (audio: Blob | null) => void;
   onSizeChange?: (size: SizePackage) => void;
+  onReady?: (seconds: number) => void;
 } | null = null;
 
 let capturedSaveProps: { enabled?: boolean } | null = null;
@@ -70,6 +77,7 @@ jest.mock('../AudioPlayer', () => {
       props: {
         onAudioChange?: (audio: Blob | null) => void;
         onSizeChange?: (size: SizePackage) => void;
+        onReady?: (seconds: number) => void;
       },
       ref
     ) => {
@@ -152,12 +160,17 @@ jest.mock('../../control', () => ({
     id?: string;
     children?: React.ReactNode;
     onClick?: () => void;
-  }) =>
-    props.id ? (
-      <button id={props.id} type="button" onClick={props.onClick}>
-        {props.children}
-      </button>
-    ) : null,
+    disabled?: boolean;
+  }) => (
+    <button
+      id={props.id}
+      type="button"
+      onClick={props.onClick}
+      disabled={props.disabled}
+    >
+      {props.children}
+    </button>
+  ),
 }));
 
 jest.mock('../../context/useGlobal', () => ({
@@ -170,7 +183,7 @@ jest.mock('../../context/useGlobal', () => ({
     }
     if (key === 'plan') return ['plan1', jest.fn()];
     if (key === 'errorReporter') return [jest.fn(), jest.fn()];
-    if (key === 'importexportBusy') return [false, jest.fn()];
+    if (key === 'importexportBusy') return [false, mockSetBigBusy];
     return [undefined, jest.fn()];
   },
 }));
@@ -214,7 +227,7 @@ jest.mock('../../crud', () => ({
   MediaSt: { FETCHED: 'FETCHED', ERROR: 'ERROR' },
   useFetchMediaUrl: () => ({
     fetchMediaUrl: jest.fn(),
-    mediaState: { id: 'mf1', status: 'FETCHED' },
+    mediaState: mockMediaState,
   }),
 }));
 
@@ -281,7 +294,7 @@ jest.mock('react-redux', () => ({
 }));
 
 jest.mock('../../hoc/SnackBar', () => ({
-  useSnackBar: () => ({ showMessage: jest.fn() }),
+  useSnackBar: () => ({ showMessage: mockShowMessage }),
 }));
 
 import { UploadType } from '../UploadType';
@@ -289,6 +302,8 @@ import {
   appendPendingMediaUpload,
   type PendingUploadMediaRecord,
 } from '../../store/upload/pendingMediaUploads';
+import { getVernacularMediaRec } from '../../crud';
+import { loadBlobAsync } from '../../utils';
 import { PassageDetailRecord } from './PassageDetailRecord';
 
 const renderRecord = () => render(<PassageDetailRecord />);
@@ -327,6 +342,9 @@ const resetState = () => {
   passageDetailCtx.mediafileId = 'mf1';
   passageDetailCtx.currentstep = 'step-record';
   passageDetailCtx.sharedResource = undefined;
+  mockMediaState = { id: 'mf1', status: 'FETCHED' };
+  (getVernacularMediaRec as jest.Mock).mockReturnValue(undefined);
+  (loadBlobAsync as jest.Mock).mockResolvedValue(undefined);
 };
 
 describe('PassageDetailRecord BOLD step completion', () => {
@@ -579,6 +597,59 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
     expect(mockClearPendingUploads).toHaveBeenCalledWith(...CLEAR_ARGS);
     expect(mockStartRecording).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-testid="uploader-open"]')).toBeNull();
+  });
+});
+
+describe('PassageDetailRecord with all audio cut away (TT-6545)', () => {
+  beforeEach(resetState);
+
+  it('does not offer to save audio that has no length', () => {
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(new Blob([], { type: 'audio/wav' }));
+    });
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', false);
+  });
+
+  it('stops loading and leaves the step ready to record when the latest version is empty', async () => {
+    (getVernacularMediaRec as jest.Mock).mockReturnValue({
+      id: 'mf1',
+      attributes: { performedBy: 'Speaker' },
+    });
+    mockMediaState = { id: 'mf1', status: 'FETCHED', url: 'blob:empty' };
+    (loadBlobAsync as jest.Mock).mockResolvedValue(
+      new Blob([], { type: 'audio/wav' })
+    );
+
+    renderRecord();
+
+    await waitFor(() => expect(mockSetBigBusy).toHaveBeenLastCalledWith(false));
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(mockShowMessage).not.toHaveBeenCalled();
+  });
+
+  it('stores at least 1 second as the duration of a shorter saved version', async () => {
+    const mediaFile = { id: 'mf1', type: 'mediafile', attributes: {} };
+    (getVernacularMediaRec as jest.Mock).mockReturnValue(mediaFile);
+    mockMediaState = { id: 'mf1', status: 'FETCHED', url: 'blob:short' };
+    (loadBlobAsync as jest.Mock).mockResolvedValue(
+      new Blob(['audio'], { type: 'audio/wav' })
+    );
+    renderRecord();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })));
+
+    act(() => capturedPlayerProps!.onReady!(0.4));
+
+    expect(mockMemoryUpdate).toHaveBeenCalledTimes(1);
+    const transform = mockMemoryUpdate.mock.calls[0][0] as (
+      t: RecordTransformBuilder
+    ) => unknown;
+    expect(JSON.stringify(transform(new RecordTransformBuilder()))).toContain(
+      '"value":1'
+    );
   });
 });
 
