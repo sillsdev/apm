@@ -6,6 +6,26 @@ import { isAutosaveMedia } from '../../crud/autosaveMedia';
 import { parseStepSettings } from '../../crud/stepToolSettings';
 import { useOrbitData } from '../../hoc/useOrbitData';
 import { useGlobal } from '../../context/useGlobal';
+import { ActivityStates } from '../../model/activityStates';
+import { VernacularTranscription } from './sourceDependentStepIds';
+
+/** Transcription states reached only once a transcription is submitted. */
+const submittedStates: readonly string[] = [
+  ActivityStates.Transcribed,
+  ActivityStates.Reviewing,
+  ActivityStates.Approved,
+  ActivityStates.Done,
+  ActivityStates.Synced,
+];
+
+/** Whether a take carries a submitted transcription of its own. */
+export function hasSubmittedTranscription(take: MediaFileD): boolean {
+  const attrs = take.attributes;
+  return (
+    Boolean(attrs?.transcription?.trim()) &&
+    submittedStates.includes(attrs?.transcriptionstate ?? '')
+  );
+}
 
 type SlugOf = (artifactTypeId: string | null) => string | null | undefined;
 type IsVernacular = (m: MediaFileD) => boolean;
@@ -38,7 +58,8 @@ export function survivingTake(
 
 /**
  * Artifact slugs of the outputs (clause recordings, translations) built from
- * the take that survives a reset, or null when no take survives (TT-7461).
+ * the take that survives a reset, plus VernacularTranscription when the take
+ * itself is transcribed; null when no take survives (TT-7461).
  */
 export function survivingTakeOutputSlugs(
   mediafiles: MediaFileD[],
@@ -50,6 +71,7 @@ export function survivingTakeOutputSlugs(
   const take = survivingTake(mediafiles, passageId, removedId, isVernacular);
   if (!take) return null;
   const slugs = new Set<string>();
+  if (hasSubmittedTranscription(take)) slugs.add(VernacularTranscription);
   mediafiles
     .filter((m) => related(m, 'sourceMedia') === take.id)
     .forEach((m) => {

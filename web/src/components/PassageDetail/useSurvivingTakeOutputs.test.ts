@@ -32,6 +32,8 @@ const media = (
     artifact?: string;
     source?: string;
     autosave?: boolean;
+    transcription?: string;
+    state?: string;
   } = {}
 ) =>
   ({
@@ -40,6 +42,8 @@ const media = (
     attributes: {
       versionNumber: opts.version ?? 1,
       originalFile: opts.autosave ? `${id}_autosave.wav` : `${id}.wav`,
+      transcription: opts.transcription,
+      transcriptionstate: opts.state,
     },
     relationships: {
       passage: rel(opts.passage),
@@ -111,5 +115,44 @@ describe('survivingTakeOutputSlugs', () => {
     expect(
       survivingTakeOutputSlugs(files, 'p1', 'v2', isVernacular, slugOf)
     ).toEqual(new Set(['carefulspeech', 'backtranslation']));
+  });
+
+  it('marks a surviving take whose transcription was submitted', () => {
+    const files = [
+      media('v1', {
+        passage: 'p1',
+        version: 1,
+        transcription: 'In the beginning',
+        state: 'transcribed',
+      }),
+      media('v2', { passage: 'p1', version: 2 }),
+    ];
+    expect(
+      survivingTakeOutputSlugs(files, 'p1', 'v2', isVernacular, slugOf)
+    ).toEqual(new Set(['vernacularTranscription']));
+  });
+
+  it('does not mark a surviving take with only a draft or empty transcription', () => {
+    const files = [
+      media('v1', {
+        passage: 'p1',
+        version: 1,
+        transcription: 'half done',
+        state: 'transcribing',
+      }),
+      media('v2', {
+        passage: 'p1',
+        version: 2,
+        transcription: '  ',
+        state: 'transcribed',
+      }),
+      media('v3', { passage: 'p1', version: 3 }),
+    ];
+    expect(
+      survivingTakeOutputSlugs(files, 'p1', 'v3', isVernacular, slugOf)
+    ).toEqual(new Set());
+    expect(
+      survivingTakeOutputSlugs(files, 'p1', 'v2', isVernacular, slugOf)
+    ).toEqual(new Set());
   });
 });

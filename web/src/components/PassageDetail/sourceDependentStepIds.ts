@@ -10,6 +10,13 @@ export const sourceDependentTools: readonly string[] = [
   ToolSlug.Transcribe,
 ];
 
+/**
+ * Marker for "the take itself has a submitted transcription". A transcription
+ * step with no artifact type transcribes the vernacular take, not a recording
+ * built from it, so this stands in for its output (TT-7461).
+ */
+export const VernacularTranscription = 'vernacularTranscription';
+
 type StepSource = Pick<OrgWorkflowStepD, 'id'> & {
   attributes: Pick<OrgWorkflowStepD['attributes'], 'sequencenum' | 'tool'>;
 };
@@ -50,8 +57,8 @@ function neededOutput<T extends StepSource>(
     case ToolSlug.PhraseBackTranslate:
       return ArtifactTypeSlug.PhraseBackTranslation;
     case ToolSlug.Transcribe:
-      // A BOLD transcription step transcribes clause recordings.
-      return transcribeArtifactSlug(step) ?? ArtifactTypeSlug.CarefulSpeech;
+      // With no artifact type set, the step transcribes the vernacular take.
+      return transcribeArtifactSlug(step) ?? VernacularTranscription;
     default:
       return null;
   }

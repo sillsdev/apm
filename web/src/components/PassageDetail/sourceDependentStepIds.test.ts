@@ -74,10 +74,34 @@ describe('dependentStepIdsToClear', () => {
       dependentStepIdsToClear(
         boldSteps,
         'record',
-        new Set(['carefulspeech']),
+        new Set(['carefulspeech', 'vernacularTranscription']),
         noTranscribeSetting
       )
     ).toEqual(['pbt']);
+  });
+
+  it('checks an unset transcription step against the vernacular transcription, not clause recordings', () => {
+    // An unset artifact type transcribes the vernacular take itself, so
+    // careful-speech clauses on the surviving take don't keep it complete.
+    expect(
+      dependentStepIdsToClear(
+        boldSteps,
+        'record',
+        new Set(['carefulspeech']),
+        noTranscribeSetting
+      )
+    ).toEqual(['pbt', 'transcribe']);
+  });
+
+  it('keeps an unset transcription step when the surviving take is transcribed', () => {
+    expect(
+      dependentStepIdsToClear(
+        boldSteps,
+        'record',
+        new Set(['vernacularTranscription']),
+        noTranscribeSetting
+      )
+    ).toEqual(['careful', 'pbt']);
   });
 
   it('checks a transcription step against the artifact it transcribes', () => {
