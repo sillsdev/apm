@@ -11,6 +11,8 @@ const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
+const mockVersionCount = jest.fn(() => 1);
+const mockCanDoVernacular = jest.fn(() => true);
 
 const PENDING_WARN_TEXT =
   'A recording for this passage is already pending upload. Recording it again will replace the existing pending recording. Do you want to continue?';
@@ -257,7 +259,7 @@ jest.mock('../../crud/useWavRecorder', () => ({
 
 jest.mock('../../utils/useStepPermission', () => ({
   useStepPermissions: () => ({
-    canDoVernacular: () => true,
+    canDoVernacular: () => mockCanDoVernacular(),
   }),
 }));
 
@@ -337,6 +339,7 @@ const resetState = () => {
   capturedSaveProps = null;
   mockStepComplete.mockReturnValue(false);
   mockVersionCount.mockReturnValue(1);
+  mockCanDoVernacular.mockReturnValue(true);
   passageDetailCtx.isBoldWorkflow = true;
   passageDetailCtx.mediafileId = 'mf1';
   passageDetailCtx.currentstep = 'step-record';
@@ -442,6 +445,21 @@ describe('PassageDetailRecord BOLD step completion', () => {
     expect(mockSetStepComplete).not.toHaveBeenCalledWith('step-done', false);
   });
 
+  it('keeps dependent steps complete when an older source recording remains after the reset', () => {
+    mockStepComplete.mockImplementation(
+      (stepId: string) => stepId !== 'step-done'
+    );
+    mockVersionCount.mockReturnValue(2);
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', false);
+    expect(mockSetStepComplete).not.toHaveBeenCalledWith('step-careful', false);
+  });
+
   it('leaves dependent steps alone when the source recording is cleared outside BOLD', () => {
     passageDetailCtx.isBoldWorkflow = false;
     mockStepComplete.mockReturnValue(true);
@@ -523,6 +541,34 @@ describe('PassageDetailRecord linked note play-only (TT-5873)', () => {
     expect(
       document.querySelector('[data-testid="audio-player"]')
     ).not.toBeNull();
+  });
+});
+
+describe('PassageDetailRecord reset permission', () => {
+  beforeEach(resetState);
+
+  it('offers Reset Audio to a user who can record', () => {
+    renderRecord();
+    expect(capturedPlayerProps!.showTrash).toBe(true);
+  });
+
+  it('does not offer Reset Audio to a user who can only play the recording', () => {
+    mockCanDoVernacular.mockReturnValue(false);
+    renderRecord();
+    expect(capturedPlayerProps!.showTrash).toBe(false);
+  });
+
+  it('changes no step and deletes nothing when a play-only user clears the audio', () => {
+    mockCanDoVernacular.mockReturnValue(false);
+    mockStepComplete.mockReturnValue(true);
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).not.toHaveBeenCalled();
+    expect(mockMemoryUpdate).not.toHaveBeenCalled();
   });
 });
 
