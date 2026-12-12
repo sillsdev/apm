@@ -126,6 +126,8 @@ jest.mock('react-redux', () => ({
     convertVoiceAi: 'Convert',
     playTip: 'Play [{0}]',
     pauseTip: 'Pause [{0}]',
+    clear: 'Clear',
+    resetAudio: 'Reset Audio',
   }),
   shallowEqual: jest.fn(),
 }));
@@ -349,7 +351,7 @@ describe('AudioPlayer', () => {
 
       await userEvent.click(button('passage audio menu'));
       await userEvent.click(
-        screen.getByRole('menuitem', { name: 'passage reset audio' })
+        screen.getByRole('menuitem', { name: 'passage clear audio' })
       );
 
       expect(onSizeChange).toHaveBeenLastCalledWith({
@@ -463,13 +465,23 @@ describe('AudioPlayer', () => {
       expect(onAudioChange).toHaveBeenLastCalledWith(withSilence);
     });
 
+    it('labels the clear menu item Clear (TT-7232)', async () => {
+      renderLoaded({ showTrash: true });
+
+      await userEvent.click(button('passage audio menu'));
+
+      expect(
+        screen.getByRole('menuitem', { name: 'passage clear audio' })
+      ).toHaveTextContent('Clear');
+    });
+
     it('clears the audio from the menu', async () => {
       const onAudioChange = jest.fn();
       renderLoaded({ showTrash: true, onAudioChange });
 
       await userEvent.click(button('passage audio menu'));
       await userEvent.click(
-        screen.getByRole('menuitem', { name: 'passage reset audio' })
+        screen.getByRole('menuitem', { name: 'passage clear audio' })
       );
 
       expect(onAudioChange).toHaveBeenLastCalledWith(null);
