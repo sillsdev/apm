@@ -765,14 +765,6 @@ function WSAudioPlayer(props: IProps) {
     return allowRecord || !allowSegment;
   }, [allowRecord, allowSegment]);
 
-  // Capture phase, so the waveform and region listeners inside never see it: a
-  // boundary added during playback lands at a stale playhead (TT-7969).
-  const handleWaveformDoubleClickCapture = (event: MouseEvent) => {
-    if (singleRegionOnly || !playingRef.current) return;
-    event.stopPropagation();
-    showMessage(t.playingInProgress);
-  };
-
   const calculatedHeight = useMemo(
     () => (keepItSmall && hideToolbar ? height : height - 120),
     [height, keepItSmall, hideToolbar]
@@ -1870,7 +1862,6 @@ function WSAudioPlayer(props: IProps) {
       <div
         id="wsAudioWaveform"
         ref={waveformRef}
-        onDoubleClickCapture={handleWaveformDoubleClickCapture}
         style={{
           width: '100%',
           maxWidth: '100%',
