@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { ICtxState } from '../context/UnsavedContext';
 import { convertToFormat, useMediaUpload } from '../crud';
+import { hasAudio } from '../utils/hasAudio';
 import { AlertSeverity, type useSnackBar } from '../hoc/useSnackBar';
 import { infoMsg, logError, Severity } from '../utils';
 import { toError } from '../utils/toError';
@@ -111,7 +112,11 @@ export function useRecordSave(input: RecordSaveInput) {
 
     if (saveRequested(toolId)) {
       if (!savingRef.current) {
-        if (audioBlob && waveformDuration > 0 && sizeStatus !== 'rejected') {
+        if (
+          hasAudio(audioBlob) &&
+          waveformDuration > 0 &&
+          sizeStatus !== 'rejected'
+        ) {
           onSaving && onSaving();
           submittedBlobRef.current = audioBlob;
           savingRef.current = true;
@@ -174,7 +179,7 @@ export function useRecordSave(input: RecordSaveInput) {
                   });
                   return;
                 }
-                showMessage(`${compressError}  ${err.message}`);
+                showMessage(compressError);
                 await uploadThen(take, 'audio/wav', 'wav', finish);
                 return;
               }

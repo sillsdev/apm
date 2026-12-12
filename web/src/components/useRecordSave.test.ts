@@ -151,7 +151,8 @@ describe('useRecordSave', () => {
     const { ask } = start();
     await ask();
     await waitFor(() => expect(uploadMedia).toHaveBeenCalled());
-    expect(showMessage).toHaveBeenCalledWith('Compress error  encoder died');
+    // The encoder's own message is English detail for the log, not the user.
+    expect(showMessage).toHaveBeenCalledWith('Compress error');
     expect(rejectTake).not.toHaveBeenCalled();
     expect(mockLogError).toHaveBeenCalled();
     const file = uploadMedia.mock.calls[0][0][0] as File;
@@ -219,6 +220,14 @@ describe('useRecordSave', () => {
     expect(setStatusText).toHaveBeenCalledWith('No media');
     expect(uploadMedia).not.toHaveBeenCalled();
     expect(mockConvert).not.toHaveBeenCalled();
+  });
+
+  it('reports an empty save for a take with no audio in it (TT-6545)', async () => {
+    const { ask } = start();
+    await ask({ audioBlob: bytes(0) });
+    expect(onSaveRejected).toHaveBeenCalledTimes(1);
+    expect(showMessage).toHaveBeenCalledWith('No media');
+    expect(uploadMedia).not.toHaveBeenCalled();
   });
 
   it('uses Save failed when the upload rejection has no message', async () => {
