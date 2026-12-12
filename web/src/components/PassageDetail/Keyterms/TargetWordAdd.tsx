@@ -33,6 +33,9 @@ import { IKeyTermRow } from './KeyTermTable';
 import { useSnackBar } from '../../../hoc/SnackBar';
 import { useArtifactType } from '../../../crud';
 
+/** Scroll only as far as needed to show the whole term editor. */
+const EDITOR_SCROLL: ScrollIntoViewOptions = { block: 'nearest' };
+
 const ColumnDiv = styled('div')(() => ({
   display: 'flex',
   flexDirection: 'column',
@@ -125,9 +128,28 @@ export default function TargetWordAdd(props: IProps) {
     }
   };
 
+  const editorRef = useRef<HTMLDivElement>(null);
+
+  const scrollEditorIntoView = () =>
+    editorRef.current?.scrollIntoView(EDITOR_SCROLL);
+
   const onRecording = (r: boolean) => {
     setRecording(r);
+    // Save sits above the recorder; bring it back if the user scrolled.
+    if (!r) scrollEditorIntoView();
   };
+
+  // The editor sits in a scrolling table and the recorder keeps growing after
+  // recording starts, so follow its size to keep Stop on screen (TT-7533).
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!recording || !editor) return;
+    const observer = new ResizeObserver(() =>
+      editor.scrollIntoView(EDITOR_SCROLL)
+    );
+    observer.observe(editor);
+    return () => observer.disconnect();
+  }, [recording]);
 
   const handleTextChange = (e: ChangeEvent<HTMLInputElement>) => {
     if (recording) {
@@ -227,7 +249,7 @@ export default function TargetWordAdd(props: IProps) {
   const hasContent = () => doRecordRef.current || Boolean(curText);
 
   return (
-    <ColumnDiv>
+    <ColumnDiv ref={editorRef}>
       <FormControl sx={{ width: 'max-content' }} variant="outlined">
         <InputLabel htmlFor="outlined-adornment-term">{'\u200B'}</InputLabel>
         <StyledInput

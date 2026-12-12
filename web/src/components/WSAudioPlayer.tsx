@@ -1866,6 +1866,9 @@ function WSAudioPlayer(props: IProps) {
           width: '100%',
           maxWidth: '100%',
           overflow: 'hidden',
+          // wavesurfer's shadow DOM inherits this; an inherited pre/break-spaces
+          // (e.g. a table cell) renders its template whitespace as blank lines.
+          whiteSpace: 'normal',
           visibility:
             waveformLoading || showAiProgressOverlay ? 'hidden' : 'visible',
         }}
