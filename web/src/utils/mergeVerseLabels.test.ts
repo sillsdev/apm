@@ -31,8 +31,9 @@ describe('mergeVerseLabels', () => {
     expect(mergeVerseLabels('1:67', '1:67')).toBe('1:67');
   });
 
-  it('keeps the first label when the labels are not verse references', () => {
-    expect(mergeVerseLabels('Intro', '1:1')).toBe('Intro');
-    expect(mergeVerseLabels('1:1', 'Outro')).toBe('1:1');
+  it('keeps both labels when one is not a verse reference', () => {
+    expect(mergeVerseLabels('Intro', '1:1')).toBe('Intro, 1:1');
+    expect(mergeVerseLabels('1:1', 'Outro')).toBe('1:1, Outro');
+    expect(mergeVerseLabels('1:1-2-3', '1:4')).toBe('1:1-2-3, 1:4');
   });
 });

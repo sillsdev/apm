@@ -10,12 +10,7 @@ const parseVerseRef = (text: string): VerseRef | undefined => {
   return match ? { chapter: match[1], verse: match[2] } : undefined;
 };
 
-/**
- * Label for two adjacent segments merged into one: the range from the first
- * segment's first verse to the second's last (`1:67` + `1:68` → `1:67-68`),
- * so the merged segment doesn't look like a verse went missing (TT-7786).
- * Labels that aren't verse references keep the first segment's label.
- */
+/** Label for two merged segments: `1:67` + `1:68` → `1:67-68` (TT-7786). */
 export function mergeVerseLabels(first: string, second: string): string {
   const firstLabel = first.trim();
   const secondLabel = second.trim();
@@ -28,8 +23,9 @@ export function mergeVerseLabels(first: string, second: string): string {
   const secondStart = parseVerseRef(secondParts[0]);
   const end = parseVerseRef(secondParts[secondParts.length - 1]);
   const firstIsRef = firstRest.length <= 1 && start;
+  // Not a verse pair to join into a range, so keep both rather than lose one.
   if (!firstIsRef || !secondStart || !end || secondParts.length > 2) {
-    return firstLabel;
+    return `${firstLabel}, ${secondLabel}`;
   }
 
   const startChapter = start.chapter;
