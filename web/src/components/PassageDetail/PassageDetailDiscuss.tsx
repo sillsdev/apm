@@ -12,34 +12,37 @@ interface IProps {
   currentStep?: string;
 }
 
+const StepInstructions = ({ value }: { value: string }) => (
+  <Box sx={{ maxWidth: '100%', whiteSpace: 'normal', overflow: 'auto' }}>
+    <MarkDownView value={value} />
+  </Box>
+);
+
 export const PassageDetailDiscuss = ({ currentStep }: IProps) => {
   const orgSteps = useOrbitData<OrgWorkflowStepD[]>('orgworkflowstep');
   const t = useSelector(discussSelector, shallowEqual) as IDiscussStrings;
   const step = orgSteps?.find((s) => s.id === currentStep);
   const markDown = stepToolMarkDown(step?.attributes?.tool);
   const tool = getTool(step?.attributes?.tool);
-  // An empty Discuss step shows the hint as text; an empty Done step keeps the
-  // page clear and only shows an info icon pointing to the workflow settings.
-  const value =
-    markDown || (tool === ToolSlug.Discuss ? t.howToChange : undefined);
 
-  if (!value) {
-    if (tool !== ToolSlug.Done) return null;
-    return (
-      <LightTooltip title={t.howToChange}>
-        <InfoIcon
-          color="info"
-          titleAccess={t.howToChange}
-          tabIndex={0}
-          sx={{ m: 1 }}
-        />
-      </LightTooltip>
-    );
+  if (markDown) return <StepInstructions value={markDown} />;
+  switch (tool) {
+    case ToolSlug.Discuss:
+      return <StepInstructions value={t.howToChange} />;
+    case ToolSlug.Done:
+      return (
+        <LightTooltip title={t.howToChange}>
+          <InfoIcon
+            color="info"
+            role="img"
+            aria-hidden={false}
+            aria-label={t.howToChange}
+            tabIndex={0}
+            sx={{ m: 1 }}
+          />
+        </LightTooltip>
+      );
+    default:
+      return null;
   }
-
-  return (
-    <Box sx={{ maxWidth: '100%', whiteSpace: 'normal', overflow: 'auto' }}>
-      <MarkDownView value={value} />
-    </Box>
-  );
 };
