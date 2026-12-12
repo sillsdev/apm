@@ -87,6 +87,21 @@ jest.mock('../utils/useRecorder', () => ({
 }));
 jest.mock('../crud/useUserMedia', () => ({
   useUserMedia: () => mockGetMic,
+  CaptureAcquireSupersededError: jest.requireActual<
+    typeof import('../crud/useUserMedia')
+  >('../crud/useUserMedia').CaptureAcquireSupersededError,
+}));
+const mockShowMessage = jest.fn();
+jest.mock('../hoc/SnackBar', () => ({
+  AlertSeverity: { Error: 'error' },
+  useSnackBar: () => ({ showMessage: mockShowMessage }),
+}));
+const mockLogError = jest.fn();
+jest.mock('../utils/logErrorService', () => ({
+  __esModule: true,
+  Severity: { error: 'error', info: 'info' },
+  logError: (...args: unknown[]) => mockLogError(...args),
+  default: (...args: unknown[]) => mockLogError(...args),
 }));
 const mockPassage = { isBoldWorkflow: false, recording: false };
 jest.mock('../context/usePassageDetailContext', () => ({
@@ -126,6 +141,7 @@ jest.mock('react-redux', () => ({
     convertVoiceAi: 'Convert',
     playTip: 'Play [{0}]',
     pauseTip: 'Pause [{0}]',
+    recordStartFailed: 'Recording could not start: {0}',
   }),
   shallowEqual: jest.fn(),
 }));
@@ -168,6 +184,7 @@ import {
   estimatedLiveWavBytes,
   estimatedOpusBytes,
 } from '../utils/mediaRecordSize';
+import { CaptureAcquireSupersededError } from '../crud/useUserMedia';
 
 const AUDIO = new Blob(['audio']);
 const DURATION = 10;
@@ -305,6 +322,39 @@ describe('AudioPlayer', () => {
       onDecode(DURATION + 2);
 
       expect(mockWs.setTime).toHaveBeenLastCalledWith(5);
+    });
+  });
+
+  describe('microphone (TT-7901)', () => {
+    beforeEach(() => {
+      mockShowMessage.mockClear();
+      mockLogError.mockClear();
+    });
+
+    it('stays quiet when a newer request takes over the microphone', async () => {
+      mockGetMic.mockImplementationOnce(() =>
+        Promise.reject(new CaptureAcquireSupersededError())
+      );
+
+      renderPlayer({ allowRecord: true });
+      await act(async () => {});
+
+      expect(mockShowMessage).not.toHaveBeenCalled();
+      expect(mockLogError).not.toHaveBeenCalled();
+    });
+
+    it('reports a real microphone failure to the user and to Bugsnag', async () => {
+      const failure = new Error('NotAllowedError');
+      mockGetMic.mockImplementationOnce(() => Promise.reject(failure));
+
+      renderPlayer({ allowRecord: true });
+      await act(async () => {});
+
+      expect(mockShowMessage).toHaveBeenCalledWith(
+        'Recording could not start: NotAllowedError',
+        'error'
+      );
+      expect(mockLogError).toHaveBeenCalledWith('error', undefined, failure);
     });
   });
 

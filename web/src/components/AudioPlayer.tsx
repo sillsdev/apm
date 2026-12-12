@@ -43,7 +43,11 @@ import {
   insertSilenceAudio,
 } from '../utils/audioUtils';
 import { useRecorder } from '../utils/useRecorder';
-import { useUserMedia } from '../crud/useUserMedia';
+import {
+  CaptureAcquireSupersededError,
+  useUserMedia,
+} from '../crud/useUserMedia';
+import { logError, Severity } from '../utils/logErrorService';
 import { AlertSeverity, useSnackBar } from '../hoc/SnackBar';
 import { buildCaptureConstraints } from '../crud/captureConstraints';
 import {
@@ -373,6 +377,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     const saveAsWav = parseRecordSaveAsWav(toolSettings);
     const limitMb = typeLimit(UploadType.Media);
     const [offline] = useGlobal('offline');
+    const [reporter] = useGlobal('errorReporter');
     const {
       progress: conversionProcessing,
       suppressNoise,
@@ -402,18 +407,33 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       )
     );
     const [micStream, setMicStream] = useState<MediaStream>();
+    // A superseded acquire means a newer one is already getting the mic
+    // (e.g. StrictMode's second mount), so only real failures are reported.
+    const reportRecordStartFailed = (err: unknown) => {
+      if (err instanceof CaptureAcquireSupersededError) return;
+      const error = err instanceof Error ? err : new Error(String(err));
+      logError(Severity.error, reporter, error);
+      showMessage(
+        t.recordStartFailed.replace('{0}', error.message),
+        AlertSeverity.Error
+      );
+    };
     useEffect(() => {
-      if (allowRecord)
-        getMic(true).then(
-          ({ stream }) => setMicStream(stream),
-          (err) => {
-            const error = err instanceof Error ? err : new Error(String(err));
-            showMessage(
-              t.recordStartFailed.replace('{0}', error.message),
-              AlertSeverity.Error
-            );
-          }
-        );
+      if (!allowRecord) return;
+      let cancelled = false;
+      getMic(true).then(
+        ({ stream }) => {
+          if (!cancelled) setMicStream(stream);
+        },
+        (err: unknown) => {
+          if (!cancelled) reportRecordStartFailed(err);
+        }
+      );
+      return () => {
+        cancelled = true;
+      };
+      // reportRecordStartFailed changes every render; it is not a new request.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [allowRecord, getMic, microphoneId]);
 
     // Recording and paste both insert audio at the cursor (or it becomes the audio when there is none).
@@ -442,11 +462,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
           }
         );
       } catch (err) {
-        const error = err instanceof Error ? err : new Error(String(err));
-        showMessage(
-          t.recordStartFailed.replace('{0}', error.message),
-          AlertSeverity.Error
-        );
+        reportRecordStartFailed(err);
         return;
       }
       setRecording(true);
