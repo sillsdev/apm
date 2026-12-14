@@ -928,6 +928,7 @@ const initialState = {
 			"genHierarchicalSample": "General hierarchical sample spreadsheet",
 			"goOffline": "Go Offline",
 			"goOnline": "Go Online",
+			"goOnlineReplaces": "Going online sends the work you did offline to the server. If the same transcriptions or passages were changed on the web while you were offline, those web changes will be replaced.",
 			"googleSamples": "Sample Google spreadsheets",
 			"helpCenter": "Help Center",
 			"helpSpreadsheet": "View spreadsheet convention",
