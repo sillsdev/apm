@@ -1,0 +1,6 @@
+// Local only (not committed): web/node_modules is a junction to the main repo,
+// so give each worktree its own dependency cache instead of node_modules/.vite.
+import { defineConfig, mergeConfig } from 'vite';
+import base from './vite.config';
+
+export default mergeConfig(base, defineConfig({ cacheDir: '.vite-wt' }));
