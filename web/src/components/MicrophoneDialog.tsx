@@ -13,6 +13,9 @@ import { shallowEqual, useSelector } from 'react-redux';
 import { ISharedStrings, IWsAudioPlayerStrings } from '../model';
 import { sharedSelector, wsAudioPlayerSelector } from '../selector';
 import { AlertSeverity, useSnackBar } from '../hoc/SnackBar';
+import { useGlobal } from '../context/useGlobal';
+import { logError, Severity } from '../utils/logErrorService';
+import { toError } from '../utils/toError';
 
 export interface MicrophoneDialogProps {
   microphoneId: string;
@@ -32,6 +35,7 @@ export function MicrophoneDialog({
   );
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const { showMessage } = useSnackBar();
+  const [reporter] = useGlobal('errorReporter');
   const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
   const [pickedId, setPickedId] = useState(microphoneId);
   // The pick if present, else the OS default, else the first mic.
@@ -44,7 +48,10 @@ export function MicrophoneDialog({
   useEffect(() => {
     navigator.mediaDevices.enumerateDevices().then(
       (devices) => setInputs(devices.filter((d) => d.kind === 'audioinput')),
-      () => showMessage(t.microphoneListFailed, AlertSeverity.Error)
+      (err: unknown) => {
+        logError(Severity.error, reporter, toError(err));
+        showMessage(t.microphoneListFailed, AlertSeverity.Error);
+      }
     );
   }, []);
 
