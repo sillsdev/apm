@@ -45,9 +45,6 @@ export default function PassageDetailLayout({
               minHeight: 0,
               overflowX: 'hidden',
               overflowY: 'auto',
-              // Reserve the scrollbar's space so content doesn't shift sideways
-              // when it starts or stops scrolling.
-              scrollbarGutter: 'stable',
               display: 'flex',
               flexDirection: 'column',
             },

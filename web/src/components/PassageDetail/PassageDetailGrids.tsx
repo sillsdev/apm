@@ -103,6 +103,7 @@ const PassageDetailGrids = () => {
     section,
     passage,
     allBookData,
+    hideOverlay,
   } = ctx.state;
 
   const { tool, settings } = useStepTool(currentstep);
@@ -175,12 +176,14 @@ const PassageDetailGrids = () => {
     tool === ToolSlug.Discuss ||
     tool === ToolSlug.TeamCheck ||
     (tool === ToolSlug.KeyTerm && Boolean(mediafileId));
-  const showHeader = !(
-    isMobile &&
-    (tool === ToolSlug.PhraseBackTranslate ||
-      tool === ToolSlug.CarefulSpeech ||
-      boldClauseTranscription)
-  );
+  const showHeader =
+    !hideOverlay &&
+    !(
+      isMobile &&
+      (tool === ToolSlug.PhraseBackTranslate ||
+        tool === ToolSlug.CarefulSpeech ||
+        boldClauseTranscription)
+    );
   const headerContent = (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Stack
@@ -277,7 +280,7 @@ const PassageDetailGrids = () => {
               ...(fillsPane ? { flex: '1 1 0', minHeight: 0 } : {}),
             }}
           >
-            <PassageDetailChooser />
+            {!hideOverlay && <PassageDetailChooser />}
             {showsStepPlayer && (
               <PassageDetailPlayer allowZoomAndSpeed={true} />
             )}

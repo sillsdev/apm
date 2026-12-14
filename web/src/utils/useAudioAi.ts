@@ -1,12 +1,7 @@
 import { useGlobal, useGetGlobal } from '../context/useGlobal';
 
 import logError, { Severity } from './logErrorService';
-import {
-  axiosDelete,
-  axiosGet,
-  axiosPostFile,
-  axiosSendSignedUrl,
-} from './axios';
+import { axiosDelete, axiosGet, axiosPost, axiosPostFile } from './axios';
 import { AxiosResponse, HttpStatusCode } from 'axios';
 import { uploadFile } from '../store/upload/actions';
 import { useContext, useRef } from 'react';
@@ -39,12 +34,14 @@ export const S3_POLL_MAX_WAIT_MS = 10 * 60 * 1000;
 export enum AudioAiFunc {
   noiseRemoval = 'noiseremoval',
   voiceConversion = 'voiceconversion',
+  infillingReplace = 'infilling',
 }
 export interface IRequestAudio {
   func: AudioAiFunc;
   cancelRef: React.RefObject<boolean>;
   file: File;
-  targetVoice?: string;
+  /** Body posted to `aero/{func}/fromfile`; the upload is stored as `file.name`. */
+  payload: Record<string, unknown>;
   cb: (file: File | Error) => void;
 }
 
@@ -121,7 +118,7 @@ export const useAudioAi = (): AudioAIResult => {
           const filename = audioBase.split('/').pop() as string;
           deleteS3File(filename);
         }
-        return new File([b], task.taskId + '.wav');
+        return new File([b], task.taskId + '.wav', { type: 'audio/wav' });
       } finally {
         if (returnAsS3List.current.indexOf(task) >= 0) task.validating = false;
       }
@@ -175,7 +172,7 @@ export const useAudioAi = (): AudioAIResult => {
     func: AudioAiFunc,
     cancelRef: React.RefObject<boolean>,
     file: File,
-    targetVoice: string | undefined,
+    payload: Record<string, unknown>,
     cb: (file: File | Error) => void
   ): Promise<void> => {
     if (getGlobal('offline') || !getGlobal('connected') || !token) {
@@ -208,7 +205,7 @@ export const useAudioAi = (): AudioAIResult => {
     })
       .then(() => {
         if (!cancelRef.current)
-          axiosSendSignedUrl(`aero/${func}/fromfile`, file.name, targetVoice)
+          axiosPost(`aero/${func}/fromfile`, payload)
             .then((nrresponse) => {
               const response = nrresponse as AxiosResponse;
               if (response.status === HttpStatusCode.Ok) {
@@ -241,7 +238,7 @@ export const useAudioAi = (): AudioAIResult => {
     func,
     cancelRef,
     file,
-    targetVoice,
+    payload,
     cb,
   }: IRequestAudio): Promise<void> => {
     if (getGlobal('offline') || !getGlobal('connected')) {
@@ -251,7 +248,7 @@ export const useAudioAi = (): AudioAIResult => {
     const useS3 = true; // file.size > 6000000 || Boolean(targetVoice);  V2 doesn't work with data in request
     // larger sizes give Network Error
     if (useS3)
-      s3request(func, cancelRef, file, targetVoice, cb).catch((err) =>
+      s3request(func, cancelRef, file, payload, cb).catch((err) =>
         cb(err as Error)
       );
     else
@@ -270,7 +267,7 @@ export const useAudioAi = (): AudioAIResult => {
             });
             if (!taskTimer.current) launchTimer(func);
           } else if (response.status === HttpStatusCode.PayloadTooLarge) {
-            s3request(func, cancelRef, file, targetVoice, cb).catch((err) =>
+            s3request(func, cancelRef, file, payload, cb).catch((err) =>
               cb(err as Error)
             );
           } else cb(new Error(response.statusText));
@@ -283,8 +280,8 @@ export const useAudioAi = (): AudioAIResult => {
             const msg = `payload too large: ${file.size} ... retrying`;
             logError(Severity.info, errorReporter, msg);
 
-            return s3request(func, cancelRef, file, targetVoice, cb).catch(
-              (err) => cb(err as Error)
+            return s3request(func, cancelRef, file, payload, cb).catch((err) =>
+              cb(err as Error)
             );
           } else if (
             err.code === 'ERR_NETWORK' ||
@@ -293,8 +290,8 @@ export const useAudioAi = (): AudioAIResult => {
             const msg = `network error (size: ${file.size}) ... retrying `;
             logError(Severity.info, errorReporter, msg);
 
-            return s3request(func, cancelRef, file, targetVoice, cb).catch(
-              (err) => cb(err as Error)
+            return s3request(func, cancelRef, file, payload, cb).catch((err) =>
+              cb(err as Error)
             );
           } else cb(err as Error);
         });
