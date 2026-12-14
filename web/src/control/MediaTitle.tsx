@@ -39,6 +39,7 @@ import { LangTag, LanguagePicker } from 'mui-language-picker';
 import { ILanguage } from './Language';
 import { UnsavedContext } from '../context/UnsavedContext';
 import TitleTabs from '../components/TitleTabs';
+import { useTitleRecorderLock } from '../components/useTitleRecorderLock';
 import BigDialog from '../hoc/BigDialog';
 import { useGlobal } from '../context/useGlobal';
 
@@ -230,6 +231,8 @@ export default function MediaTitle(props: IProps) {
     () => mediaTitleToolIds(titlekey),
     [titlekey]
   );
+  const { saving: recorderSaving, setAttachingTitle } =
+    useTitleRecorderLock(recToolId);
 
   useEffect(() => {
     if (prevTitleKeyRef.current !== titlekey) {
@@ -460,7 +463,8 @@ export default function MediaTitle(props: IProps) {
   };
 
   const handleNoClose = () => {
-    if (canSaveRecording) showMessage(t.unsavedChanges);
+    if (recorderSaving) showMessage(t.saving);
+    else if (canSaveRecording) showMessage(t.unsavedChanges);
     else setShowRecorder(false);
   };
 
@@ -499,6 +503,7 @@ export default function MediaTitle(props: IProps) {
           title={t.provideAudio.replace('{0}', curText)}
           isOpen={showRecorder}
           onOpen={handleNoClose}
+          showTopCloseButton={!recorderSaving}
         >
           <TitleTabs
             onRecording={onMyRecording}
@@ -511,6 +516,8 @@ export default function MediaTitle(props: IProps) {
             passageId={passageId}
             sectionId={sectionId}
             playing={playing}
+            saving={recorderSaving}
+            onAttachingTitle={setAttachingTitle}
           />
         </BigDialog>
       )}
