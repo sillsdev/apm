@@ -6,7 +6,7 @@ import { TokenContext } from '../context/TokenProvider';
 import { tryDownload } from '../utils/tryDownload';
 import { isUnauthorized } from '../utils/httpError';
 import { useSelector, shallowEqual } from 'react-redux';
-import { ISharedStrings, MediaFile } from '../model';
+import { ISharedStrings, MediaFileD } from '../model';
 import { useGlobal } from '../context/useGlobal';
 import { RecordKeyMap } from '@orbit/records';
 import { remoteIdGuid } from './remoteId';
@@ -45,7 +45,7 @@ export const useFetchUrlNow = () => {
               memory,
               'mediafile',
               remoteIdGuid('mediafile', id, memory.keyMap as RecordKeyMap) ?? id
-            ) as MediaFile | undefined) // findRecord is untyped; the table is mediafile
+            ) as MediaFileD | undefined) // findRecord is untyped; the table is mediafile
           : undefined;
         const downloaded = await tryDownload(
           audioUrl,
