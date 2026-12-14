@@ -807,6 +807,202 @@
                <context context-type="sourcefile">AudioDownload.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="audioReplace.addReplacement">
+            <source>Add Replacement</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.discardAndExit">
+            <source>Discard and Exit</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.discardWarning">
+            <source>All your progress will be permanently deleted. Replacement markings and rendered audio not selected for “{0}” will be removed.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.dragToMark">
+            <source>Drag to mark the parts you want to replace</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.editReplacement">
+            <source>Edit Replacement</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AddReplacementDialog.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.exitWarning">
+            <source>You have made changes to the replacements on this page. If you leave without rendering, those changes will be lost.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.keepRecordings">
+            <source>Keep replacement recordings</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.name">
+            <source>Name</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AddReplacementDialog.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.note">
+            <source>Note</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AddReplacementDialog.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.notePlaceholder">
+            <source>Add an optional note for this version...</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.previousReplacements">
+            <source>Previous Replacements</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AddReplacementDialog.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.renderOverwrite">
+            <source>Rendering will overwrite your existing rendered audio.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.renderReplacements">
+            <source>Render Replacements</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.renderWait">
+            <source>Rendering may take a couple minutes. Please stay on this page.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.replaceAi">
+            <source>Replace (AI)</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">PassageDetailRecord.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.reset">
+            <source>Reset</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.resetToLoaded">
+            <source>Reset will discard your changes and reset to when this page loaded.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.resetToRendering">
+            <source>Reset will discard your changes and restore the replacements to the last rendering.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.resumeReplaceAi">
+            <source>Resume Replace (AI)</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">PassageDetailRecord.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.reviewRendered">
+            <source>Review and click {0} when ready.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.saved">
+            <source>Saved</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.saveFirst">
+            <source>You must save before using the Replace tool. Save now?</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">PassageDetailRecord.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.seeRendered">
+            <source>See Rendered Audio</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.selectionOverlaps">
+            <source>Your selection overlaps an existing replacement and can't be applied.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.setAsReplacement">
+            <source>Set as Replacement</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AddReplacementDialog.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.tapToAdd">
+            <source>Tap + to add replacement here</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.title">
+            <source>Title</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AddReplacementDialog.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.toggleToEdit">
+            <source>Toggle {0} if you need to go back to editing.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="burrito.apmData">
             <source>APM Data</source>
             <target/>
@@ -7201,6 +7397,13 @@
             </context-group>
          </trans-unit>
 
+         <trans-unit id="passageRecord.aiRendered">
+            <source>AI-Rendered</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">PassageDetailRecord.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="passageRecord.cancel">
             <source>Cancel</source>
             <target/>

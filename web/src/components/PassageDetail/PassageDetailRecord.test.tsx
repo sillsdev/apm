@@ -235,6 +235,7 @@ jest.mock('../../context/useGlobal', () => ({
     if (key === 'importexportBusy') return [false, jest.fn()];
     return [undefined, jest.fn()];
   },
+  useGetGlobal: () => () => undefined,
 }));
 
 jest.mock('../../context/UnsavedContext', () => {
@@ -273,6 +274,10 @@ jest.mock('../../crud', () => ({
     }
   ),
   remoteIdGuid: jest.fn((_t: string, id: string) => id),
+  unversionedReplacementRecords: jest.fn(() => []),
+  useDeleteUnversionedReplacements: () =>
+    jest.fn().mockResolvedValue(undefined),
+  useDiscardUnversionedRendering: () => jest.fn().mockResolvedValue(undefined),
   MediaSt: { FETCHED: 'FETCHED', ERROR: 'ERROR' },
   useFetchMediaUrl: () => ({
     fetchMediaUrl: jest.fn(),
@@ -334,7 +339,20 @@ jest.mock('../../selector', () => ({
     toobig: 'Too big {0}MB/{1}MB',
     toobigwarn: 'Near {0}/{1}MB',
   })),
+  audioReplaceSelector: jest.fn(() => ({
+    replaceAi: 'Replace (AI)',
+    resumeReplaceAi: 'Resume Replace (AI)',
+    saveFirst: 'Save first?',
+  })),
 }));
+
+jest.mock('../../hoc/useOrbitData', () => {
+  const empty: unknown[] = [];
+  return { useOrbitData: () => empty };
+});
+
+// Replace (AI) pulls in the audio AI client; these tests never open it.
+jest.mock('./ReplaceAudio', () => () => null);
 
 jest.mock('react-redux', () => ({
   useSelector: jest.fn((sel: (s: unknown) => unknown) =>

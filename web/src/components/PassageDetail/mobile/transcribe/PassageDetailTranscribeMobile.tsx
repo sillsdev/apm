@@ -92,7 +92,7 @@ export function PassageDetailTranscribeMobileContent() {
     passage,
     sharedResource,
     playing,
-    setHideMobileHeader,
+    setHideOverlay: setHideMobileHeader,
     forceRefresh,
     playerMediafile,
     setSelected,

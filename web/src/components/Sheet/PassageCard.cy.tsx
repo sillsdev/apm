@@ -12,6 +12,7 @@ import Memory from '@orbit/memory';
 import bugsnagClient from '../../auth/bugsnagClient';
 import localizationReducer from '../../store/localization/reducers';
 import LocalizedStrings from 'react-localization';
+import { createMinimalWavBlob } from '../../../cypress/support/recordingMocks';
 
 // Mock dependencies
 // Create a mock liveQuery object with subscribe and query methods
@@ -83,17 +84,25 @@ const mockStore = createStore(
   })
 );
 
+// Where the server says a passage's audio is stored
+const audioUrl = 'https://media.invalid/passage.wav';
+
 describe('PassageCard', { tags: '@smoke' }, () => {
   let mockHandleViewStep: ReturnType<typeof cy.stub>;
 
   beforeEach(() => {
     // Create stubs for each test
     mockHandleViewStep = cy.stub().as('handleViewStep');
-    // Hold the media url request open so the button stays in its playing state
     cy.intercept('GET', '**/mediafiles/*/fileurl', {
-      delay: 30000,
-      body: { data: { attributes: { 'audio-url': '' } } },
+      body: { data: { attributes: { 'audio-url': audioUrl } } },
     }).as('fileUrl');
+    // A recording long enough to still be playing when a test checks on it
+    cy.intercept('GET', audioUrl, async (req) => {
+      req.reply({
+        headers: { 'content-type': 'audio/wav' },
+        body: await createMinimalWavBlob(10, 8000).arrayBuffer(),
+      });
+    });
   });
 
   const createInitialState = (
@@ -500,8 +509,7 @@ describe('PassageCard', { tags: '@smoke' }, () => {
     });
 
     cy.get('[data-testid="play-button"]').click();
-    // The response is held open, so check the request rather than wait on it
-    cy.get('@fileUrl.all').should('have.length', 1);
+    cy.wait('@fileUrl');
     cy.get('svg[data-testid="PauseIcon"]').should('exist');
     cy.get('svg[data-testid="PlayArrowIcon"]').should('not.exist');
   });

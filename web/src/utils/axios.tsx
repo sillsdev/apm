@@ -80,32 +80,6 @@ export const axiosPatch = async (
   });
 };
 
-export const axiosSendSignedUrl = async (
-  api: string,
-  signedUrl: string,
-  targetVoice?: string,
-  token?: string
-): Promise<AxiosResponse | undefined> => {
-  return await Axios.post(
-    API_CONFIG.host + '/api/' + api,
-    targetVoice
-      ? {
-          sourceUrl: signedUrl,
-          targetUrl: targetVoice,
-        }
-      : {
-          fileUrl: signedUrl,
-        },
-    {
-      headers: token
-        ? {
-            Authorization: 'Bearer ' + token,
-          }
-        : {},
-    }
-  );
-};
-
 const toBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

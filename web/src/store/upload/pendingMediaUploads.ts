@@ -72,6 +72,19 @@ export type PendingUploadRestore =
       termIndex: number;
       target: string;
       organizationId: string;
+    }
+  | {
+      /** Replacement audio: add the mediareplacement that links it, or relink an existing one. */
+      kind: 'replacement';
+      passageId: string;
+      /** The replacement getting this new audio. Left out when the upload adds a new replacement. */
+      replacementId?: string;
+      selectionStart?: number;
+      selectionEnd?: number;
+      title?: string;
+      name?: string;
+      note?: string;
+      outputMediafileId?: string;
     };
 
 export type PendingRestoreInput =

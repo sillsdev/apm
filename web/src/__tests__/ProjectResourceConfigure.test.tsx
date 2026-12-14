@@ -3,7 +3,8 @@
 import { schemaMock } from '../test-helpers/schemaMock';
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { MediaFile, MediaFileD, SectionResource } from '../model';
+import ProjectResourceConfigure from '../components/PassageDetail/Internalization/ProjectResourceConfigure';
+import { MediaFile, SectionResource } from '../model';
 import { UnsavedProvider } from '../context/UnsavedContext';
 import { PropsWithChildren } from 'react';
 import { InitializedRecord } from '@orbit/records';
@@ -25,8 +26,6 @@ jest.mock('../utils', () => ({
   logError: jest.fn(),
   Severity: { info: 0, error: 1, retry: 2 },
 }));
-
-import ProjectResourceConfigure from '../components/PassageDetail/Internalization/ProjectResourceConfigure';
 
 // Mock GlobalContext to avoid context errors
 jest.mock('../context/useGlobal', () => ({

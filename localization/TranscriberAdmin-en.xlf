@@ -694,6 +694,174 @@
             <target/>
          </segment>
       </unit>
+      <unit id="audioReplace.addReplacement">
+         <segment>
+            <source>Add Replacement</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.discardAndExit">
+         <segment>
+            <source>Discard and Exit</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.discardWarning">
+         <segment>
+            <source>All your progress will be permanently deleted. Replacement markings and rendered audio not selected for “{0}” will be removed.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.dragToMark">
+         <segment>
+            <source>Drag to mark the parts you want to replace</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.editReplacement">
+         <segment>
+            <source>Edit Replacement</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.exitWarning">
+         <segment>
+            <source>You have made changes to the replacements on this page. If you leave without rendering, those changes will be lost.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.keepRecordings">
+         <segment>
+            <source>Keep replacement recordings</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.name">
+         <segment>
+            <source>Name</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.note">
+         <segment>
+            <source>Note</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.notePlaceholder">
+         <segment>
+            <source>Add an optional note for this version...</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.previousReplacements">
+         <segment>
+            <source>Previous Replacements</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.renderOverwrite">
+         <segment>
+            <source>Rendering will overwrite your existing rendered audio.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.renderReplacements">
+         <segment>
+            <source>Render Replacements</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.renderWait">
+         <segment>
+            <source>Rendering may take a couple minutes. Please stay on this page.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.replaceAi">
+         <segment>
+            <source>Replace (AI)</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.reset">
+         <segment>
+            <source>Reset</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.resetToLoaded">
+         <segment>
+            <source>Reset will discard your changes and reset to when this page loaded.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.resetToRendering">
+         <segment>
+            <source>Reset will discard your changes and restore the replacements to the last rendering.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.resumeReplaceAi">
+         <segment>
+            <source>Resume Replace (AI)</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.reviewRendered">
+         <segment>
+            <source>Review and click {0} when ready.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.saved">
+         <segment>
+            <source>Saved</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.saveFirst">
+         <segment>
+            <source>You must save before using the Replace tool. Save now?</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.seeRendered">
+         <segment>
+            <source>See Rendered Audio</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.selectionOverlaps">
+         <segment>
+            <source>Your selection overlaps an existing replacement and can't be applied.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.setAsReplacement">
+         <segment>
+            <source>Set as Replacement</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.tapToAdd">
+         <segment>
+            <source>Tap + to add replacement here</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.title">
+         <segment>
+            <source>Title</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.toggleToEdit">
+         <segment>
+            <source>Toggle {0} if you need to go back to editing.</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="burrito.apmData">
          <segment>
             <source>APM Data</source>
@@ -6169,6 +6337,12 @@
       <unit id="passageDetailStepComplete.title">
          <segment>
             <source>Step Complete</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="passageRecord.aiRendered">
+         <segment>
+            <source>AI-Rendered</source>
             <target/>
          </segment>
       </unit>

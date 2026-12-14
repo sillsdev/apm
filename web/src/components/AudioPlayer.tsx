@@ -94,6 +94,8 @@ export interface AudioPlayerHandle {
   stopRecording: () => void;
   /** Push current audio + selection onto the undo stack, with an optional payload returned to onAudioChange when this entry is restored */
   pushUndo: (payload?: unknown) => void;
+  /** Empty the undo stack */
+  clearUndo: () => void;
   /** Programmatically set the waveform selection */
   updateSelection: (sel: TimeRange | null) => void;
   /** Reset zoom to the default */
@@ -347,7 +349,6 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
 
     useEffect(() => {
       if (audioSource && audioSource !== internalAudio) {
-        setUndoStack([]);
         applySelection(stickySelection ?? null);
         setInternalAudio(audioSource);
       }
@@ -507,6 +508,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       startRecording,
       stopRecording,
       pushUndo,
+      clearUndo: () => setUndoStack([]),
       updateSelection: applySelection,
       resetZoom: () => {
         const ws = wsRef.current;
@@ -646,54 +648,11 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
         });
       });
 
-      // --- Region events (drag-selection) ---
-      wsRegions.on('region-created', (region) => {
-        if (region.start === region.end) return; // marker, ignore
-        if (programmaticRef.current) return;
-
-        // Remove other non-marker regions (single-selection mode)
-        wsRegions.getRegions().forEach((r) => {
-          if (r.id !== region.id && r.start !== r.end) r.remove();
-        });
-        const sel = { start: region.start, end: region.end };
-        setSelection(sel);
-        fireSelectionChange(sel, 'user');
-        ws.setTime(region.start);
-      });
-
-      wsRegions.on('region-updated', (region) => {
-        const sel = { start: region.start, end: region.end };
-        setSelection(sel);
-        fireSelectionChange(sel, 'user');
-        ws.setTime(region.start);
-      });
-
       wsRegions.on('region-clicked', (region, e) => {
         if (region.start !== region.end) {
           e.stopPropagation();
         }
       });
-
-      // --- Waveform click ---
-      ws.on('click', () => {
-        if (!isSelectionSticky) {
-          // Clear selection regions (but not when initialSelection is set)
-          wsRegions.getRegions().forEach((r) => {
-            if (r.start !== r.end) r.remove();
-          });
-          setSelection(null);
-          fireSelectionChange(null, 'user');
-        }
-      });
-
-      // --- Waveform double-click: select the entire clip ---
-      if (selectAllOnDoubleClick) {
-        ws.on('dblclick', () => {
-          const dur = ws.getDuration();
-          if (!dur) return;
-          applySelection({ start: 0, end: dur });
-        });
-      }
 
       // --- Playback events ---
       let playStartTime = 0;
@@ -707,7 +666,6 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       });
       ws.on('timeupdate', (time) => {
         setCurrentTime(time);
-        onTimeUpdate?.(time);
         // Stop playback at sticky/regular selection end and seek back to start.
         const sel =
           shouldStopAfterStickySelectionRef.current &&
@@ -727,9 +685,6 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
           setCurrentTime(sel.start);
         }
       });
-      ws.on('finish', () => {
-        onFinish?.();
-      });
 
       return () => {
         dragCleanup?.();
@@ -740,6 +695,75 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    useEffect(() => {
+      const ws = wsRef.current;
+      const wsRegions = regionsRef.current;
+      if (!ws || !wsRegions) return;
+
+      const offs = [
+        // --- Region events (drag-selection) ---
+        wsRegions.on('region-created', (region) => {
+          if (region.start === region.end) return; // marker, ignore
+          if (programmaticRef.current) return;
+
+          // Remove other non-marker regions (single-selection mode)
+          wsRegions.getRegions().forEach((r) => {
+            if (r.id !== region.id && r.start !== r.end) r.remove();
+          });
+          const sel = { start: region.start, end: region.end };
+          setSelection(sel);
+          fireSelectionChange(sel, 'user');
+          ws.setTime(region.start);
+        }),
+        wsRegions.on('region-updated', (region) => {
+          const sel = { start: region.start, end: region.end };
+          setSelection(sel);
+          fireSelectionChange(sel, 'user');
+          ws.setTime(region.start);
+        }),
+        // --- Waveform click ---
+        ws.on('click', () => {
+          if (!isSelectionSticky) {
+            // Clear selection regions (but not when initialSelection is set)
+            wsRegions.getRegions().forEach((r) => {
+              if (r.start !== r.end) r.remove();
+            });
+            setSelection(null);
+            fireSelectionChange(null, 'user');
+          }
+        }),
+      ];
+      // --- Waveform double-click: select the entire clip ---
+      if (selectAllOnDoubleClick) {
+        offs.push(
+          ws.on('dblclick', () => {
+            const dur = ws.getDuration();
+            if (!dur) return;
+            applySelection({ start: 0, end: dur });
+          })
+        );
+      }
+      return () => offs.forEach((off) => off());
+      // Only onSelectionChange changes what fireSelectionChange and applySelection do.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [onSelectionChange]);
+
+    /* ----- Playback position: resubscribed so it calls the current onTimeUpdate ----- */
+    useEffect(() => {
+      const ws = wsRef.current;
+      if (!ws || !onTimeUpdate) return;
+      // Report the player's position, not the event's: stopping at the
+      // selection end may already have moved it back to the selection start.
+      return ws.on('timeupdate', () => onTimeUpdate(ws.getCurrentTime()));
+    }, [onTimeUpdate]);
+
+    /* ----- End of clip: resubscribed so it calls the current onFinish ----- */
+    useEffect(() => {
+      const ws = wsRef.current;
+      if (!ws || !onFinish) return;
+      return ws.on('finish', onFinish);
+    }, [onFinish]);
 
     useEffect(() => {
       const ws = wsRef.current;
@@ -1208,6 +1232,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                   <ListItemText>{ta.downloadMedia}</ListItemText>
                 </MenuItem>
               )}
+              {menuItemsProp}
               {showTrash && (
                 <MenuItem
                   aria-label={`${label} reset audio`}
@@ -1223,7 +1248,6 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                   <ListItemText>{t.resetAudio}</ListItemText>
                 </MenuItem>
               )}
-              {menuItemsProp}
             </Menu>
           )}
           {micDialogOpen && (

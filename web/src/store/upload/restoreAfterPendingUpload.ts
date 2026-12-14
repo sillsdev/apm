@@ -4,6 +4,10 @@ import {
   RecordOperation,
   RecordTransformBuilder,
 } from '@orbit/records';
+import {
+  addMediaReplacement,
+  relinkMediaReplacement,
+} from '../../crud/addMediaReplacement';
 import { findRecords, findRecord } from '../../crud/tryFindRecord';
 import { related } from '../../crud/related';
 import { remoteIdGuid } from '../../crud/remoteId';
@@ -97,6 +101,18 @@ export async function restoreAfterPendingUpload({
         user,
       });
       return;
+    case 'replacement': {
+      const args = {
+        mediaId: localMediaId,
+        replacement: restore,
+        memory,
+        user,
+      };
+      // New audio for an existing replacement relinks it instead of adding one.
+      if (restore.replacementId) await relinkMediaReplacement(args);
+      else await addMediaReplacement(args);
+      return;
+    }
     default:
       return;
   }
