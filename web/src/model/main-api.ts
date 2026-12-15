@@ -103,7 +103,11 @@ export interface MainAPI {
     replace?: boolean
   ) => Promise<boolean>;
   zipClose: (zip: string) => Promise<void>;
-  zipStreamExtract: (zip: string, folder: string) => Promise<boolean>;
+  zipStreamExtract: (
+    zip: string,
+    folder: string,
+    rename?: Record<string, string>
+  ) => Promise<boolean>;
   zipStreamOpen: (fullPath: string) => Promise<string>;
   zipStreamEntries: (zip: string) => Promise<string>;
   zipStreamEntry: (zip: string, name: string) => Promise<string>;

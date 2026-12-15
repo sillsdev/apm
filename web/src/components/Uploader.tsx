@@ -409,6 +409,7 @@ export const Uploader = (props: IProps) => {
     //       ? 'Project'
     //       : files[0]?.name.split('.')[0];
     //    if (createProject) planIdRef.current = await createProject(name);
+    if (!planIdRef.current) return;
     const suffix = passageDefaultSuffix(
       planIdRef.current,
       memory,
@@ -447,13 +448,13 @@ export const Uploader = (props: IProps) => {
     // Commit any deferred metaData edits (e.g. create a newly typed artifact
     // category) before media records are created so `finish` sees final ids.
     if (beforeUpload) await beforeUpload();
+    // UploadType.Media is 0, so test the type with ?? rather than truthiness
     if (
-      uploadType &&
       ![
         UploadType.Link,
         UploadType.MarkDown,
         UploadType.FaithbridgeLink,
-      ].includes(uploadType)
+      ].includes(uploadType ?? UploadType.Media)
     ) {
       preUpload(files);
       uploadFiles(files);

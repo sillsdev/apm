@@ -71,6 +71,8 @@ import {
 } from '@orbit/records';
 import { requestedSchema } from '../../schema';
 import { MainAPI } from '@model/main-api';
+import { MediaRename } from '../../utils/extractPtf';
+import { mediaRenameOps } from '../../crud/mediaRenameOps';
 const ipc = window?.api as MainAPI;
 
 const MULTIPART_THRESHOLD = 100 * 1024 * 1024; // 100 MB
@@ -1217,6 +1219,8 @@ export interface ImportProjectToElectronProps {
   user: string;
   errorReporter: any;
   offlineSetup: () => Promise<void>;
+  /** the media renames extractPtf applied, so records can follow their files */
+  mediaRenames?: MediaRename[];
 }
 
 export const importProjectToElectron =
@@ -1235,6 +1239,7 @@ export const importProjectToElectron =
     user,
     errorReporter,
     offlineSetup,
+    mediaRenames = [],
   }: ImportProjectToElectronProps) =>
   async (dispatch: any) => {
     const tb = new RecordTransformBuilder();
@@ -1596,6 +1601,8 @@ export const importProjectToElectron =
         if (version < 4 && project) {
           syncPassageState(project, tb, oparray);
         }
+        // point the imported records at their renamed media files
+        oparray.push(...mediaRenameOps(memory, mediaRenames));
         dispatch({
           payload: pendingmsg.replace('{0}', '90'),
           type: IMPORT_PENDING,
