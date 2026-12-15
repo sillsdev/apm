@@ -77,13 +77,6 @@ export const isRefInVersification = (ref: string, book: string): boolean => {
   );
 };
 
-/** Well-formatted AND in verses exist in chapters */
-export const isValidMarkVersesReference = (
-  ref: string,
-  book: string
-): boolean =>
-  isWellFormedMarkVersesReference(ref) && isRefInVersification(ref, book);
-
 /**
  * True when `nextRef`'s start consecutively follows `prevRef`'s end with no gap,
  * duplicate, or overlap.

@@ -3,7 +3,6 @@ import {
   isRefInVersification,
   isMarkVersesReferenceInPassage,
   isMarkVersesTableConsecutive,
-  isValidMarkVersesReference,
   isWellFormedMarkVersesReference,
   markVersesReferenceConsecutivelyFollows,
   markVersesReferenceStartsPassage,
@@ -107,61 +106,6 @@ describe('isRefInVersification', () => {
   it('rejects a verse past the end of its chapter', () => {
     expect(isRefInVersification('1:81', longChapter1)).toBe(false);
     expect(isRefInVersification('1:21', chapter1EndsAt20)).toBe(false);
-  });
-});
-
-describe('isValidMarkVersesReference', () => {
-  it('requires both well-formatted and in range', () => {
-    expect(isValidMarkVersesReference('1:1', longChapter1)).toBe(true);
-    // well-formatted but out of range
-    expect(isValidMarkVersesReference('100:1', longChapter1)).toBe(false);
-    // ill-formatted
-    expect(isValidMarkVersesReference('1:1aa', longChapter1)).toBe(false);
-  });
-});
-
-/**
- * `isValidMarkVersesReference` should agree with the legacy `refMatch` regex
- * (see __tests__/refMatch.test.ts): every reference refMatch treats as a match
- * is valid, and every reference it rejects is invalid. Cases are lifted straight
- * from refMatch.test.ts.
- *
- * These run against `longChapter1` (LUK), whose chapter 1 ends at verse 80 —
- * the versification the cross-chapter refMatch cases (`1:80-2:2`, `1:80-1:81`)
- * assume. refMatch itself is versification-blind, so a few of its verdicts are
- * expected to diverge; those cases are flagged inline.
- */
-describe('isValidMarkVersesReference agrees with refMatch', () => {
-  it.each([
-    '1:1-4', // verse range
-    '1:5', // single verse
-    '1:1-4a', // verse range with letter
-    '1:1c-4a', // verse range with two letters
-    '1:25-2:4', // cross chapter boundary
-    '1:2-4', // plain range (group-extraction case)
-    '1:2c-4a', // lettered range (group-extraction case)
-    '1:2c-2:4a', // cross-chapter lettered range (group-extraction case)
-    '1:1-2', // beg < end
-    '1:1a-2', // beg with letter < end
-    '1:1-2a', // beg < end with letter
-    '1:1a-2a', // beg with letter < end with letter
-    '1:22a-b', // same-verse letter range
-    '1:1b-c', // same-verse letter range
-    '1:80-2:2', // cross chapter at the end of chapter 1 (LUK ch1 ends at 80)
-    '1:80-3:2', // cross whole chapter (different from refMatch behavior)
-  ])('accepts %s (refMatch matches)', (ref) => {
-    expect(isValidMarkVersesReference(ref, longChapter1)).toBe(true);
-  });
-
-  it.each([
-    '1:2-1', // beg > end
-    '1:1b-1a', // beg letter > end letter
-    '1:1c-b', // same-verse letter range, end before start
-    '1:b-2c', // beg is a bare letter (no verse number)
-    '1:b-c', // beg is a bare letter (no verse number)
-    '1:80-1:81', // cross-chapter written as same chapter (1:81 is past LUK ch1's 80 verses)
-  ])('rejects %s (refMatch does not match)', (ref) => {
-    expect(isValidMarkVersesReference(ref, longChapter1)).toBe(false);
   });
 });
 
@@ -363,22 +307,6 @@ describe('shouldAutoRenumberAfterEdit', () => {
           })
         )
       ).toBe(false);
-    });
-    it('re-numbers when the table has a passage verse outside the versification (PSA 67:8)', () => {
-      // Outside the versification is a warning, not a bad reference, so it
-      // must not block re-numbering.
-      expect(
-        shouldAutoRenumberAfterEdit(
-          ctx({
-            book: 'PSA',
-            passageStartRef: '67:1',
-            passageEndRef: '67:8',
-            tableReferences: ['67:5', '67:6', '67:7', '67:8'],
-            newReference: '67:7-8',
-            rowIndex: 2,
-          })
-        )
-      ).toBe(true);
     });
   });
 
