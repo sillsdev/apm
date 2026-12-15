@@ -69,10 +69,18 @@ jest.mock('../context/GlobalContext', () => ({
 const mockMediafile: MediaFile[] = [];
 const mockSectionResource: SectionResource[] = [];
 
+// When set, the player mock reports these segments on mount, the way the real
+// player loads a media file's saved segments.
+let mockMountSegments: string | undefined;
+
 jest.mock('../components/PassageDetail/PassageDetailPlayer', () => ({
-  PassageDetailPlayer: (props: any) => (
-    <div>PassageDetailPlayer {JSON.stringify(props)}</div>
-  ),
+  PassageDetailPlayer: (props: any) => {
+    React.useEffect(() => {
+      if (mockMountSegments) props.onSegment(mockMountSegments, true);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return <div>PassageDetailPlayer {JSON.stringify(props)}</div>;
+  },
 }));
 jest.mock(
   '../components/PassageDetail/Internalization/useProjectResourceSave',
@@ -424,5 +432,42 @@ describe('ProjectResourceConfigure', () => {
 
     // Since the mock data might not be fully populated, just verify the structure exists
     expect(tbody?.children[1].children.length).toBe(3);
+  });
+
+  it('fills the grid from segments the player reports on mount', () => {
+    const recs = new Map(
+      passages.concat(sections).map((r) => [`${r.type}:${r.id}`, r])
+    );
+    mockMemory.cache.query.mockImplementation(((fn: any) =>
+      fn({
+        findRecord: ({ type, id }: { type: string; id: string }) =>
+          recs.get(`${type}:${id}`),
+        findRecords: () => [],
+      })) as any);
+    mockMountSegments = JSON.stringify({
+      regions: JSON.stringify([
+        { start: 0, end: 5 },
+        { start: 5, end: 10 },
+      ]),
+    });
+    try {
+      runTest({
+        media: defMedia,
+        items: [
+          { type: 'passage', id: 'pa2' },
+          { type: 'passage', id: 'pa5' },
+        ],
+        bookData: [{ code: 'LUK', abbr: 'Lk' }],
+      });
+      const rows = screen
+        .getByTestId('proj-res-sheet')
+        .querySelectorAll('tbody tr');
+      expect(rows[1].children[0].textContent).toMatch(/^0(\.0)?-5(\.0)?/);
+      expect(rows[2].children[0].textContent).toMatch(/^5(\.0)?-10(\.0)?/);
+      expect(screen.getByText('Create 2 resources')).toBeInTheDocument();
+    } finally {
+      mockMountSegments = undefined;
+      mockMemory.cache.query.mockImplementation(() => []);
+    }
   });
 });
