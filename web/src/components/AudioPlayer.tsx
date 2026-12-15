@@ -377,6 +377,8 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
 
     const { recording, setRecording, isBoldWorkflow, currentstep } =
       usePassageDetailContext();
+    // Bold workflow keeps recording simple: no copy/paste or audio processing tools
+    const showAdvancedRecord = allowRecord && !isBoldWorkflow;
     const { settings: toolSettings } = useStepTool(currentstep);
     const saveAsWav = parseRecordSaveAsWav(toolSettings);
     const limitMb = typeLimit(UploadType.Media);
@@ -1082,7 +1084,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                 <ContentCutIcon fontSize="small" />
               </IconButton>
             )}
-            {offline && allowRecord && !showRecordButton && !isBoldWorkflow && (
+            {offline && showAdvancedRecord && !showRecordButton && (
               <AudioCopyPaste
                 audio={internalAudio}
                 selection={selection}
@@ -1134,8 +1136,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                   <ListItemText>{t.selectMicrophoneMenu}</ListItemText>
                 </MenuItem>
               )}
-              {allowRecord &&
-                !isBoldWorkflow &&
+              {showAdvancedRecord &&
                 features?.[FeatureSlug.NoNoise] &&
                 !offline && (
                   <MenuItem
@@ -1152,8 +1153,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                     <ListItemText>{t.reduceNoiseAi}</ListItemText>
                   </MenuItem>
                 )}
-              {allowRecord &&
-                !isBoldWorkflow &&
+              {showAdvancedRecord &&
                 features?.[FeatureSlug.DeltaVoice] &&
                 !offline && (
                   <MenuItem
@@ -1173,27 +1173,25 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                     <ListItemText>{t.convertVoiceAi}</ListItemText>
                   </MenuItem>
                 )}
-              {allowRecord &&
-                !isBoldWorkflow &&
-                features?.[FeatureSlug.Normalize] && (
-                  <MenuItem
-                    aria-label={`${label} normalize`}
-                    disabled={!hasLoadedAudio}
-                    onClick={() => {
-                      handleMenuClose();
-                      void apply(normalize);
-                    }}
-                  >
-                    <ListItemIcon>
-                      <NormalizeIcon
-                        width="14pt"
-                        height="14pt"
-                        disabled={false}
-                      />
-                    </ListItemIcon>
-                    <ListItemText>{t.normalize}</ListItemText>
-                  </MenuItem>
-                )}
+              {showAdvancedRecord && features?.[FeatureSlug.Normalize] && (
+                <MenuItem
+                  aria-label={`${label} normalize`}
+                  disabled={!hasLoadedAudio}
+                  onClick={() => {
+                    handleMenuClose();
+                    void apply(normalize);
+                  }}
+                >
+                  <ListItemIcon>
+                    <NormalizeIcon
+                      width="14pt"
+                      height="14pt"
+                      disabled={false}
+                    />
+                  </ListItemIcon>
+                  <ListItemText>{t.normalize}</ListItemText>
+                </MenuItem>
+              )}
               {showDownload && (
                 <MenuItem
                   aria-label={`${label} download audio`}
