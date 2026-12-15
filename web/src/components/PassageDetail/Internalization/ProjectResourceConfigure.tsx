@@ -41,8 +41,8 @@ import { NamedRegions, updateSegments } from '../../../utils/namedSegments';
 import { findRecord } from '../../../crud/tryFindRecord';
 import { related } from '../../../crud/related';
 import { useOrganizedBy } from '../../../crud/useOrganizedBy';
-import { flatSectionLabel, passageLabel } from './internalizeLabels';
-import { passageCompare } from '../../../crud/passage';
+import { sectionLabel } from '../../../crud/section';
+import { passageCompare, passageRefText } from '../../../crud/passage';
 import {
   resourceSelector,
   sharedSelector,
@@ -299,7 +299,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
     const ids = (related(info.section, 'passages') ?? []) as RecordIdentity[];
     return ids
       .map((p) => findRecord(memory, 'passage', p.id) as Passage | undefined)
-      .filter((p): p is Passage => Boolean(p))
+      .filter((p): p is Passage => Boolean(p?.attributes?.reference))
       .sort(passageCompare)[0];
   };
 
@@ -651,14 +651,10 @@ export const ProjectResourceConfigure = (props: IProps) => {
   // the saved topic) so a row with missing info never shows a blank cell.
   const handleValueRenderer = (cell: ICell) => {
     if (!cell.info) return cell.value;
-    const label = cell.info.passage
-      ? passageLabel(cell.info.passage, labelBookData)
-      : flatSectionLabel(
-          cell.info.section,
-          cell.refPassage,
-          labelBookData,
-          organizedBy
-        );
+    const refPassage = cell.info.passage ?? cell.refPassage;
+    const label = refPassage
+      ? passageRefText(refPassage, labelBookData)
+      : sectionLabel(cell.info.section, organizedBy);
     return label || cell.value;
   };
 

@@ -1,14 +1,9 @@
 import { BookName, PassageD, SectionD } from '../../../model';
 import { related } from '../../../crud/related';
-import { sectionCompare } from '../../../crud/section';
-import { passageCompare } from '../../../crud/passage';
+import { sectionCompare, sectionLabel } from '../../../crud/section';
+import { passageCompare, passageRefText } from '../../../crud/passage';
 import { passageTypeFromRef } from '../../../control/passageTypeFromRef';
 import { PassageTypeEnum } from '../../../model/passageType';
-import {
-  sectionLabel,
-  passageLabel,
-  flatSectionLabel,
-} from './internalizeLabels';
 
 export type SelectSectionRowKind = 'section' | 'passage';
 
@@ -51,9 +46,11 @@ export function buildSelectSectionRows(opts: {
         // defined string — no `?? ''` fallback (which could seed duplicate
         // empty-string keys and break selection mapping).
         recId: section.id,
-        name: isFlat
-          ? flatSectionLabel(section, sectionPassages[0], bookData, organizedBy)
-          : sectionLabel(section, organizedBy),
+        // A flat section's book/reference live on its single passage.
+        name:
+          isFlat && sectionPassages[0]?.attributes?.reference
+            ? passageRefText(sectionPassages[0], bookData)
+            : sectionLabel(section, organizedBy),
         passages: passageCount.toString(),
         parentId: '',
         kind: 'section',
@@ -65,7 +62,7 @@ export function buildSelectSectionRows(opts: {
         rowData.push({
           id: id++,
           recId: passage.id,
-          name: passageLabel(passage, bookData),
+          name: passageRefText(passage, bookData),
           passages: '',
           parentId: section.id,
           kind: 'passage',
