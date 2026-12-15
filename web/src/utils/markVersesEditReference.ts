@@ -705,7 +705,7 @@ export const shouldAutoRenumberAfterEdit = (
   const anyBadReferences = editedTable.some(
     (ref) =>
       isNonEmptyRef(ref) &&
-      (!isValidMarkVersesReference(ref, passage.attributes.book) ||
+      (!isWellFormedMarkVersesReference(ref) ||
         !isMarkVersesReferenceInPassage(ref, passage))
   );
   if (anyBadReferences) return false;
