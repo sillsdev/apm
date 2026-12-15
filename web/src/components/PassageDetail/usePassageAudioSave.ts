@@ -3,13 +3,18 @@ import { flushSync } from 'react-dom';
 import { useSelector } from 'react-redux';
 import { useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
-import { useMediaUpload, useSharedResRead, VernacularTag } from '../../crud';
+import {
+  getVernacularMediaRec,
+  useMediaUpload,
+  useSharedResRead,
+  VernacularTag,
+} from '../../crud';
 import {
   AutosaveSuffix,
+  isAutosaveMedia,
   promoteAutosave,
-  removeAllAutosaves,
-  removeOldAutosaves,
 } from '../../crud/autosaveMedia';
+import { useMediaUpdate } from '../../crud/useMediaUpdate';
 import { useStepTool } from '../../crud/useStepTool';
 import { IState } from '../../model';
 import { extensionFromAudioContentType } from '../../utils/mimeTypes';
@@ -29,7 +34,8 @@ interface IProps {
 
 /**
  * Stores the passage's audio. `save()` makes it a permanent version; while
- * `enabled`, edits are also autosaved AutosaveIntervalMs after they stop.
+ * `enabled`, edits are also autosaved AutosaveIntervalMs after they stop, into
+ * one autosave whose audio each later autosave replaces.
  */
 export const usePassageAudioSave = ({
   passageId,
@@ -45,7 +51,6 @@ export const usePassageAudioSave = ({
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
   const [plan] = useGlobal('plan');
-  const [reporter] = useGlobal('errorReporter');
   const { passage, currentstep } = usePassageDetailContext();
   const { settings: toolSettings } = useStepTool(currentstep);
   const allBookData = useSelector((state: IState) => state.books.bookData);
@@ -69,25 +74,43 @@ export const usePassageAudioSave = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [getSharedResource, passage, plan, offline, toolSettings, allBookData]);
 
-  const autosaveProps = { memory, passageId, planId: plan, offline, reporter };
-
   const upload = useMediaUpload({
     fields: { artifactId: VernacularTag, passageId, performedBy },
     mimeType,
     noBusy: true,
     skipImportExportWait: true,
     afterUploadCb: async (mediaId) => {
-      if (!mediaId || !currentBlob) return;
-      onStored(currentBlob);
-      await removeOldAutosaves(autosaveProps);
+      if (mediaId && currentBlob) onStored(currentBlob);
     },
   });
+  const updateMedia = useMediaUpdate(mimeType);
 
-  const saveAs = async (blob: Blob, suffix = '') => {
+  const audioFile = (blob: Blob, suffix = '') => {
     const ext = extensionFromAudioContentType(blob.type);
-    const name = `${fileBase}${suffix}.${ext}`;
-    const silent = suffix === AutosaveSuffix;
-    await upload([new File([blob], name, { type: blob.type })], silent);
+    return new File([blob], `${fileBase}${suffix}.${ext}`, { type: blob.type });
+  };
+
+  /** Create a new version: an autosave, or a permanent one without a suffix. */
+  const saveAs = async (blob: Blob, suffix = '') => {
+    await upload([audioFile(blob, suffix)], suffix === AutosaveSuffix);
+    return blob;
+  };
+
+  /** Put the audio in the newest version when that's an autosave this can
+   * update: one on the server when online, a local one under Work Offline. */
+  const updateAutosave = async (blob: Blob) => {
+    const latest = getVernacularMediaRec(passageId, memory);
+    if (!latest || !isAutosaveMedia(latest)) return false;
+    const onServer = Boolean(latest.keys?.remoteId);
+    if (onServer === offline) return false;
+    if (!(await updateMedia(latest, audioFile(blob, AutosaveSuffix))))
+      return false;
+    onStored(blob);
+    return true;
+  };
+
+  const autosave = async (blob: Blob) => {
+    if (!(await updateAutosave(blob))) await saveAs(blob, AutosaveSuffix);
     return blob;
   };
 
@@ -104,12 +127,11 @@ export const usePassageAudioSave = ({
     if (!currentBlob) return currentBlob;
     // A running autosave becomes the latest version, unless it fails.
     const latest = (await saving) ?? savedBlob;
-    if (latest === currentBlob) {
+    // The autosave holds this audio already, or is updated with it
+    if (latest === currentBlob || (await updateAutosave(currentBlob)))
       await promoteAutosave(memory, passageId, user);
-    } else {
-      await saveAs(currentBlob);
-      await removeAllAutosaves(autosaveProps);
-    }
+    else await saveAs(currentBlob);
+
     return currentBlob;
   };
 
@@ -119,7 +141,7 @@ export const usePassageAudioSave = ({
     if (!offline && !connected) return;
     // flushSync renders the running autosave right away, so save() can never miss it
     const timer = setTimeout(
-      () => flushSync(() => void track(saveAs(currentBlob, AutosaveSuffix))),
+      () => flushSync(() => void track(autosave(currentBlob))),
       AutosaveIntervalMs
     );
     return () => clearTimeout(timer);
