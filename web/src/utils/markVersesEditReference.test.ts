@@ -585,6 +585,30 @@ describe('evaluateMarkVersesReferenceStatus (per-row warning reason)', () => {
     });
   });
 
+  it('reports outsideVersification for an in-passage verse the versification lacks (PSA 67:8)', () => {
+    // English versification gives Psalm 67 seven verses, but the passage was
+    // entered as 67:1-8, so 67:8 is well-formed and in the passage.
+    expect(
+      evaluateMarkVersesReferenceStatus({
+        newReference: '67:8',
+        tableReferences: ['67:6', '67:7', '67:8'],
+        rowIndex: 2,
+        passage: passageStub('PSA', '67:1', '67:8'),
+      })
+    ).toEqual({ reason: MarkVersesWarningReason.OutsideVersification });
+  });
+
+  it('reports illFormatted, not outsideVersification, for a malformed reference', () => {
+    expect(
+      evaluateMarkVersesReferenceStatus({
+        newReference: '67:9-8',
+        tableReferences: ['67:7', '67:9-8'],
+        rowIndex: 1,
+        passage: passageStub('PSA', '67:1', '67:9'),
+      })
+    ).toEqual({ reason: MarkVersesWarningReason.IllFormatted });
+  });
+
   describe('passage that starts and ends mid-verse (7:2b-4b)', () => {
     // Must not flag its first row (`7:2b`) as skipping the earlier part (`7:2a`) — that part
     // is outside the passage, not missing. The end verse's parts before the end
