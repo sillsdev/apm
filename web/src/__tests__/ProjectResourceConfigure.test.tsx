@@ -2,7 +2,7 @@
 
 import { schemaMock } from '../test-helpers/schemaMock';
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import ProjectResourceConfigure from '../components/PassageDetail/Internalization/ProjectResourceConfigure';
 import { MediaFile, MediaFileD, SectionResource } from '../model';
 import { UnsavedProvider } from '../context/UnsavedContext';
@@ -478,18 +478,18 @@ describe('ProjectResourceConfigure', () => {
           })
         );
       });
-      const tbody = screen.getByTestId('proj-res-sheet').querySelector('tbody');
       // header + one row per section; no extra "unused segment" rows
-      expect(tbody?.children.length).toBe(4);
-      const limits = Array.from(tbody?.children ?? [])
-        .slice(1)
-        .map((r) => r.children[0].textContent?.trim());
-      expect(limits).toEqual(['0.0-9.5', '9.5-19.5', '19.5-29.0']);
+      const rows = within(screen.getByTestId('proj-res-sheet')).getAllByRole(
+        'row'
+      );
+      expect(rows).toHaveLength(4);
+      const cellText = (col: number) =>
+        rows
+          .slice(1)
+          .map((r) => within(r).getAllByRole('cell')[col].textContent?.trim());
+      expect(cellText(0)).toEqual(['0.0-9.5', '9.5-19.5', '19.5-29.0']);
       // Reference column shows each flat section's passage reference
-      const refs = Array.from(tbody?.children ?? [])
-        .slice(1)
-        .map((r) => r.children[1].textContent?.trim());
-      expect(refs).toEqual(['Lk 4:10-19', 'Lk 4:20-29', 'Lk 4:30-39']);
+      expect(cellText(1)).toEqual(['Lk 4:10-19', 'Lk 4:20-29', 'Lk 4:30-39']);
       expect(screen.getByText(/Create 3 resources/)).toBeInTheDocument();
     } finally {
       mockRecords.clear();

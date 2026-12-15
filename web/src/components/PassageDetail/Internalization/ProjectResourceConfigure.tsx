@@ -292,12 +292,6 @@ export const ProjectResourceConfigure = (props: IProps) => {
     dataRef.current = newData;
   };
 
-  // A row takes its own audio segment when it is a passage, or a section with
-  // none of its passages selected (always the case in a flat plan, whose
-  // selection lists sections only). A section followed by its passages is a
-  // header whose limits span its passages' segments.
-  // In a flat plan a section's book/reference live on its single passage;
-  // return it so the row can be labelled by reference. Undefined otherwise.
   const flatRefPassage = (info: IInfo) => {
     const plan = findRecord(memory, 'plan', related(info.section, 'plan')) as
       Plan | undefined;
@@ -653,8 +647,8 @@ export const ProjectResourceConfigure = (props: IProps) => {
 
   // Reference cells carry their row's `info`; derive the localized label here so
   // it recomputes on each render and follows a runtime language change. Fall
-  // back to the stored reference text if the label can't be resolved, so a row
-  // with missing info never shows a blank/"undefined" cell.
+  // back to the stored description (`cell.value`, also used for copy/paste and
+  // the saved topic) so a row with missing info never shows a blank cell.
   const handleValueRenderer = (cell: ICell) => {
     if (!cell.info) return cell.value;
     const label = cell.info.passage
