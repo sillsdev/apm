@@ -595,6 +595,11 @@ export const markVersesSkippedPassageRefs = (
 export enum MarkVersesWarningReason {
   /** Fails `refMatch`. */
   IllFormatted = 'illFormatted',
+  /**
+   * Well-formed and in the passage, but a verse the English versification
+   * lacks (e.g. Psalm 67:8, where the translation numbers the title as verse 1).
+   */
+  OutsideVersification = 'outsideVersification',
   /** Well-formed but the verse is outside the book / passage. */
   OutOfRange = 'outOfRange',
   /**
@@ -618,15 +623,16 @@ export enum MarkVersesWarningReason {
  * `tableReferences` is every data-row reference in order; `rowIndex` is this
  * reference's position within it. Ladder (first match wins): illFormatted ->
  * outOfRange -> overlap (intersects a row above) -> skipsAhead (start jumps past
- * the expected next verse). A reference that consecutively follows the row
- * above, or merely backfills an earlier gap, yields no reason.
+ * the expected next verse) -> outsideVersification. A reference that
+ * consecutively follows the row above, or merely backfills an earlier gap,
+ * yields no reason.
  */
 export const evaluateMarkVersesReferenceStatus = (
   ctx: MarkVersesEditReferenceContext
 ): { reason?: MarkVersesWarningReason } => {
   const { newReference, tableReferences, rowIndex, passage } = ctx;
   if (!isNonEmptyRef(newReference)) return {};
-  if (!isValidMarkVersesReference(newReference, passage.attributes.book)) {
+  if (!isWellFormedMarkVersesReference(newReference)) {
     return { reason: MarkVersesWarningReason.IllFormatted };
   }
   if (!isMarkVersesReferenceInPassage(newReference, passage)) {
@@ -641,6 +647,9 @@ export const evaluateMarkVersesReferenceStatus = (
     markVersesReferenceSkipsAhead(precedingReference, newReference, passage)
   ) {
     return { reason: MarkVersesWarningReason.SkipsAhead };
+  }
+  if (!isRefInVersification(newReference, passage.attributes.book)) {
+    return { reason: MarkVersesWarningReason.OutsideVersification };
   }
   return {};
 };
