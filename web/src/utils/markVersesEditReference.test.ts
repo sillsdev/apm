@@ -364,6 +364,22 @@ describe('shouldAutoRenumberAfterEdit', () => {
         )
       ).toBe(false);
     });
+    it('re-numbers when the table has a passage verse outside the versification (PSA 67:8)', () => {
+      // Outside the versification is a warning, not a bad reference, so it
+      // must not block re-numbering.
+      expect(
+        shouldAutoRenumberAfterEdit(
+          ctx({
+            book: 'PSA',
+            passageStartRef: '67:1',
+            passageEndRef: '67:8',
+            tableReferences: ['67:5', '67:6', '67:7', '67:8'],
+            newReference: '67:7-8',
+            rowIndex: 2,
+          })
+        )
+      ).toBe(true);
+    });
   });
 
   // Rule 2: the new start must consecutively follow the end of the row above.
