@@ -49,6 +49,9 @@ import { related } from '../crud/related';
 import { RemoveUserFromOrg } from '../crud/user';
 import { useAddToOrgAndGroup } from '../crud/useAddToOrgAndGroup';
 import { useRole } from '../crud/useRole';
+import { memberRoleToSave } from '../crud/memberRoleToSave';
+import { canEditMemberRole } from '../crud/canEditMemberRole';
+import { useMemberRole } from '../crud/useMemberRole';
 import { useTeamDelete } from '../crud/useTeamDelete';
 import { useOfflnProjDelete } from '../crud/useOfflnProjDelete';
 import { useUser } from '../crud/useUser';
@@ -63,7 +66,6 @@ import ExtendableDeleteExpansion from './ExtendableDeleteExpansion';
 import { AltActionBar } from './AltActionBar';
 import { StyledDialogTitle } from './StyledDialogTitle';
 import { Button } from '../control/Button';
-import { findRecords } from '../crud/tryFindRecord';
 
 const Caption = styled(Typography)<TypographyProps>(() => ({
   width: 150,
@@ -280,12 +282,17 @@ export function ProfileDialog(props: Readonly<ProfileDialogProps>) {
   const [given, setGiven] = useState<string | null>(null);
   const [family, setFamily] = useState<string | null>(null);
   const [email, setEmail] = useState('');
+  const isAddingMember = /Add/i.test(editId ?? '');
+  const { role, chooseRole } = useMemberRole(
+    isAddingMember ? undefined : editId || user,
+    organization
+  );
+  const roleEditable = canEditMemberRole({ userIsAdmin, editId, email });
   const [timezone, setTimezone] = useState<string>(
     DateTime.local().zoneName || ''
   );
   const [sync, setSync] = useState(true);
   const [syncFreq, setSyncFreq] = useState(2);
-  const [role, setRole] = useState('');
   const [locale, setLocale] = useState<string>(localeDefault(isDeveloper));
   const [news, setNews] = useState<boolean | null>(null);
   const [sharedContent, setSharedContent] = useState(false);
@@ -398,7 +405,7 @@ export function ProfileDialog(props: Readonly<ProfileDialogProps>) {
 
   const handleRoleChange = (e: string) => {
     toolChanged(toolId, true);
-    setRole(e);
+    chooseRole(e);
   };
 
   const handleLocaleChange = (e: any) => {
@@ -496,21 +503,25 @@ export function ProfileDialog(props: Readonly<ProfileDialogProps>) {
         organization,
         currentUserId
       ) as OrganizationMembershipD;
-      if (mbrRec) {
-        const curRoleId = related(mbrRec, 'role');
-        if (curRoleId !== role) {
-          memory
-            .update((t) =>
-              UpdateRelatedRecord(t, mbrRec, 'role', 'role', role, user)
-            )
-            .catch((error) => {
-              logError(
-                Severity.error,
-                errorReporter,
-                'Error saving user role: ' + error.message
-              );
-            });
-        }
+      const newRoleId =
+        mbrRec &&
+        memberRoleToSave({
+          canEditRole: roleEditable,
+          currentRoleId: related(mbrRec, 'role'),
+          selectedRoleId: role,
+        });
+      if (newRoleId) {
+        memory
+          .update((t) =>
+            UpdateRelatedRecord(t, mbrRec, 'role', 'role', newRoleId, user)
+          )
+          .catch((error) => {
+            logError(
+              Severity.error,
+              errorReporter,
+              'Error saving user role: ' + error.message
+            );
+          });
       }
       if (!editId) setLanguage(locale);
     }
@@ -721,15 +732,6 @@ export function ProfileDialog(props: Readonly<ProfileDialogProps>) {
       if (current.length === 1) {
         userRec = current[0];
         setCurrentUser(userRec as UserD);
-        const orgMbrRecs = findRecords(memory, 'organizationmembership');
-        const mbrRec = orgMbrRecs.filter(
-          (r) =>
-            related(r, 'user') === userRec.id &&
-            related(r, 'organization') === organization
-        );
-        if (mbrRec.length > 0) {
-          setRole(related(mbrRec[0], 'role'));
-        }
       }
     }
     const attr = userRec.attributes;
@@ -1145,7 +1147,7 @@ export function ProfileDialog(props: Readonly<ProfileDialogProps>) {
                     }
                     label=""
                   />
-                  {userIsAdmin && editId && email !== '' && (
+                  {roleEditable && (
                     <FormControlLabel
                       control={
                         <SelectRole

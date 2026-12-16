@@ -222,6 +222,12 @@ const mockUnsavedState = {
   clearCompleted: () => {},
   waitForSave: async () => {},
   forceClearPending: () => {},
+  setSaveOnLeave: () => {},
+  anyToolSavesOnLeave: () => false as const,
+  leavePage: async (leave: () => void) => {
+    leave();
+    return true;
+  },
   anySaving: () => false as const,
   saveRequested: () => false as const,
   clearRequested: () => false as const,

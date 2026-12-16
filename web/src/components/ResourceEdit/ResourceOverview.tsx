@@ -1,11 +1,5 @@
 import { Box, Divider, IconButton, Stack } from '@mui/material';
-import React, {
-  Dispatch,
-  SetStateAction,
-  useEffect,
-  useMemo,
-  useRef,
-} from 'react';
+import React, { Dispatch, SetStateAction, useMemo, useRef } from 'react';
 import {
   Button,
   ActionRow,
@@ -82,7 +76,6 @@ export default function ResourceOverview(props: IProps) {
   const {
     dialogmode,
     values,
-    isOpen,
     isNote,
     ws,
     onOpen,
@@ -114,29 +107,29 @@ export default function ResourceOverview(props: IProps) {
     recording.current = isRecording;
   };
 
-  const initState: IResourceDialog = React.useMemo(
-    () => ({
-      title: '',
-      mediaId: '',
-      description: '',
-      bcp47: 'und',
-      languageName: '',
-      font: '',
-      rtl: false,
-      spellCheck: false,
-      terms: '',
-      keywords: '',
-      linkurl: '',
-      note: isNote,
-      category: '',
-      changed: false,
-      ws: ws,
-      onRecording,
-    }),
-    [ws, isNote]
+  // Seeded once at mount; the parent remounts this (key) to show a different resource
+  const [state, setState] = React.useState<IResourceDialog>(() =>
+    values
+      ? { ...values, ws, onRecording, note: isNote, changed: false }
+      : {
+          title: '',
+          mediaId: '',
+          description: '',
+          bcp47: 'und',
+          languageName: '',
+          font: '',
+          rtl: false,
+          spellCheck: false,
+          terms: '',
+          keywords: '',
+          linkurl: '',
+          note: isNote,
+          category: '',
+          changed: false,
+          ws,
+          onRecording,
+        }
   );
-
-  const [state, setState] = React.useState({ ...initState });
   const { title, bcp47, keywords } = state;
 
   const updateTitleState = useMemo(
@@ -153,15 +146,6 @@ export default function ResourceOverview(props: IProps) {
         : setState,
     [dialogmode, contentReadOnly]
   );
-
-  useEffect(() => {
-    setState(
-      !values
-        ? { ...initState }
-        : { ...values, ws, onRecording, note: isNote, changed: false }
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [values, isOpen, isNote, initState]);
 
   const handleClose = () => {
     if (onOpen) onOpen(false);

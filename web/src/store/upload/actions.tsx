@@ -391,7 +391,8 @@ export const nextUpload =
 
       const postBody = withOfflineId(vndRecord, offlineId);
       const posted = await postMediafileWithRetries(postBody, token, name);
-      if (!posted.ok) {
+      // `=== false`: the non-strict build typecheck does not narrow `!posted.ok`.
+      if (posted.ok === false) {
         await finalizeTerminalFailure(
           undefined,
           false,

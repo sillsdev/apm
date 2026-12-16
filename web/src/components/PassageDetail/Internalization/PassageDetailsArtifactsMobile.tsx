@@ -763,7 +763,7 @@ export function PassageDetailArtifactsMobile() {
         <ResourceData
           media={mediaRef.current}
           uploadType={uploadType}
-          initCategory={catIdRef.current || ''}
+          initCategory={catIdRef.current}
           onCategoryChange={handleCategory}
           categorySaveRef={editCategorySaveRef}
           initDescription={descriptionRef.current}

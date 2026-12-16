@@ -1,6 +1,5 @@
 import type { IRegion, IRegionParams } from './useWavesurferRegions';
-
-const roundToFiveDecimals = (n: number) => Math.round(n * 100000) / 100000;
+import { roundToFiveDecimals } from '../utils/roundToFiveDecimals';
 
 export const SEGMENT_PEAKS_MIN = 512;
 export const SEGMENT_PEAKS_MAX = 512 * 16;

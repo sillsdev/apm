@@ -24,6 +24,11 @@ tooltip — instead of adding a new XLIFF unit.
 
 ## Regenerating TypeScript after XLIFF changes
 
+**Required after every XLIFF edit.** The running app loads
+`web/public/localization/strings*.json` (`FETCH_LOCALIZATION`), which overwrites
+`reducers.tsx` defaults. Skipping this step leaves the UI on stale string text
+even when `reducers.tsx` was hand-edited.
+
 From the **repo root** in **PowerShell**:
 
 ```powershell
@@ -62,6 +67,13 @@ already established.
 **Read strings at the point of use, in the component that renders them** — call
 `useSelector(xSelector, shallowEqual)` in that component. See the runtime
 language-switch rules below for why this matters.
+
+**No hardcoded user-visible text.** Every label, message, tip, status and empty
+state the user can see comes from a localized string — no string literal in
+TS/TSX, not even an English fallback "for now". An API status shown to the user
+is mapped to a localized string rather than rendered raw. Text the user never
+sees is exempt: test assertions, log messages, analytics event names, `id` /
+`data-cy` values, CSS, and enum values used only in code.
 
 ## Runtime language switching (re-render correctly) — IMPORTANT
 

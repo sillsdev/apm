@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { IPassageRecordStrings } from '../model';
 import { MB } from '../utils/mb';
 import { toError } from '../utils/toError';
 import {
@@ -8,6 +9,13 @@ import {
 } from '../utils/mediaRecordSize';
 
 export type SizeStatus = 'pending' | 'ok' | 'warn' | 'over' | 'rejected';
+
+/** limitMb is included so callers' messages can show the limit. */
+export type SizePackage = {
+  status: SizeStatus;
+  bytes: number;
+  limitMb: number;
+};
 
 /** Within this many MB of the limit, warn but still allow save. */
 const NEAR_LIMIT_MB = 1;
@@ -22,7 +30,7 @@ export type SizeRejection = {
 
 type RejectedTake = SizeRejection & { blob: Blob };
 
-export type RecordSizeLimitInput = {
+export type SizeLimitInput = {
   audioBlob: Blob | undefined;
   recording: boolean;
   /** Seconds in the waveform: the live clock while recording, the take after. */
@@ -38,24 +46,61 @@ export type RecordSizeLimitInput = {
   onHeaderError: (error: Error) => void;
 };
 
-/** pending, over, and rejected block save. warn still allows it. */
-export function deriveSizeStatus(input: {
+/**
+ * Estimated upload size of the audio and its status. pending, over, and
+ * rejected block save; warn still allows it. While recording, audioBytes is
+ * the previous audio.
+ */
+export function estimateSize(input: {
+  seconds: number;
+  channels: number;
+  saveAsWav: boolean;
   recording: boolean;
-  headerPending: boolean;
-  rejected: boolean;
-  estimatedBytes: number;
-  limitBytes: number;
-  warnBytes: number;
-}): SizeStatus {
-  // While recording, the live clock is the take being sized.
-  if (!input.recording && input.rejected) return 'rejected';
-  if (!input.recording && input.headerPending) return 'pending';
-  if (input.estimatedBytes > input.limitBytes) return 'over';
-  if (input.estimatedBytes > input.warnBytes) return 'warn';
-  return 'ok';
+  audioBytes?: number;
+  limitMb: number;
+  headerPending?: boolean;
+  rejected?: boolean;
+}): SizePackage {
+  const { seconds, channels, saveAsWav, recording, audioBytes, limitMb } =
+    input;
+  // Opusenc encodes at a fixed bitrate, so the upload depends only on how long
+  // the audio is and whether it is stereo. That holds for a live take, a
+  // recorder WAV, and an edited mp3 the editor re-exported as WAV.
+  // While recording, a WAV save is estimated from the clock until the
+  // recorder hands over the file.
+  const bytes = !saveAsWav
+    ? estimatedOpusBytes(seconds, channels)
+    : recording || audioBytes === undefined
+      ? estimatedLiveWavBytes(seconds, channels)
+      : audioBytes;
+  const result = (status: SizeStatus) => ({ status, bytes, limitMb });
+  // While recording, the live clock is the audio being sized.
+  if (!recording && input.rejected) return result('rejected');
+  if (!recording && input.headerPending) return result('pending');
+  if (bytes > limitMb * MB) return result('over');
+  if (bytes > (limitMb - NEAR_LIMIT_MB) * MB) return result('warn');
+  return result('ok');
 }
 
-export function useRecordSizeLimit(input: RecordSizeLimitInput) {
+/** Fills {0} with the size and {1} with the limit, both in MB. */
+const formatMb = (template: string, bytes: number, limitMb: number) =>
+  template
+    .replace('{0}', (bytes / MB).toFixed(2))
+    .replace('{1}', limitMb.toString());
+
+/** The warning or error to show, or '' when there is none. Call during render. */
+export function sizeMessage(
+  size: SizePackage | undefined,
+  t: Pick<IPassageRecordStrings, 'toobig' | 'toobigwarn'>
+): string {
+  if (size?.status === 'over')
+    return formatMb(t.toobig, size.bytes, size.limitMb);
+  if (size?.status === 'warn')
+    return formatMb(t.toobigwarn, size.bytes, size.limitMb);
+  return '';
+}
+
+export function useSizeLimit(input: SizeLimitInput) {
   const {
     audioBlob,
     recording,
@@ -87,9 +132,7 @@ export function useRecordSizeLimit(input: RecordSizeLimitInput) {
   if (activeRejection !== rejectedTake) setRejectedTake(undefined);
 
   const formatSize = (template: string, bytes: number) =>
-    template
-      .replace('{0}', (bytes / MB).toFixed(2))
-      .replace('{1}', sizeLimit.toString());
+    formatMb(template, bytes, sizeLimit);
 
   const rejectionText = (rejection: SizeRejection) => {
     if (rejection.kind === 'afterCompression') {
@@ -101,31 +144,24 @@ export function useRecordSizeLimit(input: RecordSizeLimitInput) {
       : `${compressFailedTemplate} ${sized}`;
   };
 
-  // Opusenc encodes at a fixed bitrate, so the upload depends only on how long
-  // the take is and whether it is stereo. That holds for a live take, a
-  // recorder WAV, and an edited mp3 the editor re-exported as WAV.
-  // While recording, audioBlob is the previous take, so a WAV save is
-  // estimated from the clock until the recorder hands over the file.
-  const estimatedBytes = !saveAsWav
-    ? estimatedOpusBytes(waveformDuration, channels)
-    : recording || !audioBlob
-      ? estimatedLiveWavBytes(waveformDuration, channels)
-      : audioBlob.size;
-
   const limitBytes = sizeLimit * MB;
   const heldRejection =
     activeRejection !== undefined &&
     (audioBlob === activeRejection.blob || audioBlob === undefined)
       ? activeRejection
       : undefined;
-  const sizeStatus = deriveSizeStatus({
+  const size = estimateSize({
+    seconds: waveformDuration,
+    channels,
+    saveAsWav,
     recording,
+    audioBytes: audioBlob?.size,
+    limitMb: sizeLimit,
     headerPending,
     rejected: heldRejection !== undefined,
-    estimatedBytes,
-    limitBytes,
-    warnBytes: (sizeLimit - NEAR_LIMIT_MB) * MB,
   });
+  const sizeStatus = size.status;
+  const estimatedBytes = size.bytes;
   const sizeBlocksSave =
     sizeStatus === 'pending' ||
     sizeStatus === 'over' ||
@@ -136,11 +172,7 @@ export function useRecordSizeLimit(input: RecordSizeLimitInput) {
   const sizeWarning =
     sizeStatus === 'rejected'
       ? (formattedRejection ?? '')
-      : sizeStatus === 'over'
-        ? formatSize(overTemplate, estimatedBytes)
-        : sizeStatus === 'warn'
-          ? formatSize(warnTemplate, estimatedBytes)
-          : '';
+      : sizeMessage(size, { toobig: overTemplate, toobigwarn: warnTemplate });
 
   useEffect(() => {
     if (!audioBlob) {

@@ -16,6 +16,8 @@ interface Props {
   playerId?: string;
   dataCy?: string;
   waitLabel?: string;
+  /** Show Play as the primary action: the user should listen next. */
+  highlightPlay?: boolean;
 }
 
 export default function ClauseAudioPlayer({
@@ -26,6 +28,7 @@ export default function ClauseAudioPlayer({
   playerId = 'clause-audio-player',
   dataCy = 'clause-audio-player',
   waitLabel = 'clause audio media url',
+  highlightPlay,
 }: Props) {
   const [reporter] = useGlobal('errorReporter');
   const { fetchMediaUrl, mediaState } = useFetchMediaUrl(reporter);
@@ -176,6 +179,7 @@ export default function ClauseAudioPlayer({
         onDuration={handleDuration}
         onProgress={maybeComplete}
         onPlayStatus={handlePlayStatus}
+        highlightPlay={highlightPlay}
       />
     </Box>
   );

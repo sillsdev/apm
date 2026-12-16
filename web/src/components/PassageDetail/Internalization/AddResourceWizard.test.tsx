@@ -156,20 +156,17 @@ jest.mock('./ResourceUploadStep', () => {
       ready,
       validationMessage,
       onFiles,
-      deferred,
+      onNext,
+      controlsRef,
       onStartRecording,
       finish,
       metaData,
     } = useResourceUploadContext();
     const isProject = uploadType === UploadType.ProjectResource;
-    const onNext = deferred?.onNext;
-    const controlsRef = deferred?.controlsRef;
     // The body stays mounted and holds its own selection; invoking the
     // exposed submit drives a successful upload (finish with one id), as the
     // real upload's `finish` would. The wizard calls this from SelectSections.
-    if (controlsRef) {
-      controlsRef.current.handleAddOrSave = () => finish?.(['media-1']);
-    }
+    controlsRef.current.handleAddOrSave = () => finish?.(['media-1']);
     return (
       <>
         {active && (

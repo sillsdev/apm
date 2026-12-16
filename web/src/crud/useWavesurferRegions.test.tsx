@@ -97,6 +97,8 @@ interface IHarnessOpts {
   withColors?: boolean;
   /** When true, Add Boundary runs on the playing path. */
   playing?: boolean;
+  /** Marked verses, as the regions JSON the hook receives. */
+  verses?: string;
 }
 
 const renderRegions = ({
@@ -105,6 +107,7 @@ const renderRegions = ({
   recordedIndices = [],
   withColors = false,
   playing = false,
+  verses,
 }: IHarnessOpts) => {
   const plugin = newPlugin();
   // three contiguous segments, linked the way setPrevNext links them
@@ -155,7 +158,7 @@ const renderRegions = ({
         undefined, // onStartRegion
         undefined, // onRegionPlayEnd
         undefined, // onMarkerClick
-        undefined, // verses
+        verses,
         undefined, // hasSegmentUndo
         withColors ? () => 'rgba(1, 2, 3, 0.5)' : undefined, // applyRegionColor
         lock,
@@ -546,6 +549,68 @@ describe('useWaveSurferRegions — the +/- controls on a recorded segment (TT-76
 
     expect(ret).toBeDefined();
     expect(segs[2].remove).toHaveBeenCalled(); // merged the next segment away
+  });
+
+  it('Remove labels the merged segment with both verses (TT-7786)', () => {
+    const { result, plugin, segs } = renderRegions({
+      lockSegmentSelection: false,
+      progressAt: 10,
+    });
+    segs[1].content = { textContent: '1:68' };
+    segs[2].content = { textContent: '1:69' };
+    playheadEnters(plugin, segs[1]);
+
+    act(() => {
+      result.current.wsRemoveSplitRegion();
+    });
+
+    expect(segs[1].setOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ content: '1:68-69' })
+    );
+  });
+
+  describe('Add after a verse range was merged (TT-7786)', () => {
+    const verses = JSON.stringify({
+      regions: [
+        { start: 0, end: 10, label: '1:67' },
+        { start: 10, end: 15, label: '1:68' },
+        { start: 15, end: 20, label: '1:69' },
+        { start: 20, end: 30, label: '1:70' },
+      ],
+    });
+    const addAt = (progressAt: number, label: string) => {
+      const { result, plugin, segs } = renderRegions({
+        lockSegmentSelection: false,
+        progressAt,
+        verses,
+      });
+      segs[1].content = { textContent: label };
+      act(() => {
+        result.current.wsAddRegion();
+      });
+      const added = plugin.regionList[plugin.regionList.length - 1];
+      return { left: segs[1], right: added };
+    };
+
+    it('gives each half the verses that start in it', () => {
+      const { left, right } = addAt(15, '1:68-69');
+      expect(left.setOptions).toHaveBeenCalledWith(
+        expect.objectContaining({ end: 15, content: '1:68' })
+      );
+      expect(right.content).toBe('1:69');
+    });
+
+    it('leaves a half that starts mid-verse unlabelled', () => {
+      const { left, right } = addAt(17, '1:68-69');
+      expect(left.setOptions).toHaveBeenCalledWith({ end: 17 });
+      expect(right.content).toBeUndefined();
+    });
+
+    it('keeps a label that did not come from the verses', () => {
+      const { left, right } = addAt(15, 'Intro');
+      expect(left.setOptions).toHaveBeenCalledWith({ end: 15 });
+      expect(right.content).toBeUndefined();
+    });
   });
 
   it('Remove does nothing when the current segment is recorded', () => {

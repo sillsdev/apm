@@ -25,6 +25,8 @@ import { useLocation } from 'react-router-dom';
 import logError, { Severity } from '../../utils/logErrorService';
 import { infoMsg } from '../../utils/infoMsg';
 import { Button } from '../../control/Button';
+import { GoOnlineWarning } from './GoOnlineWarning';
+import { useGoOnlineWarning } from './useGoOnlineWarning';
 import { formatReleaseDate, isNewerVersion } from '../../utils/appUpdate';
 import { appVersion, openUpdateDownload } from './useUpdateCheck';
 
@@ -131,6 +133,8 @@ export const HeadStatus = (props: IProps) => {
     });
   };
 
+  const goOnlineWarning = useGoOnlineWarning(handleCloud);
+
   useEffect(() => {
     setUpdateTipOpen(pathname === '/');
   }, [pathname]);
@@ -163,7 +167,7 @@ export const HeadStatus = (props: IProps) => {
         (plan || hasOfflineProjects) && (
           <Button
             variant="outlined"
-            onClick={handleCloud}
+            onClick={goOnlineWarning.request}
             startIcon={
               isOffline ? (
                 <CloudOffIcon color="action" />
@@ -175,6 +179,12 @@ export const HeadStatus = (props: IProps) => {
             {isOffline ? t.goOnline : t.goOffline}
           </Button>
         )
+      )}
+      {goOnlineWarning.open && (
+        <GoOnlineWarning
+          onConfirm={goOnlineWarning.confirm}
+          onCancel={goOnlineWarning.cancel}
+        />
       )}
       {isElectron && updateNewer && (
         <Tooltip

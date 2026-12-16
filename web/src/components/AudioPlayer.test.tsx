@@ -13,7 +13,10 @@ const mockFire = (evt: string) =>
 const mockWs = {
   on: jest.fn((evt: string, cb: Handler) => {
     (mockListeners[evt] ||= []).push(cb);
-    return () => {};
+    // The decode listener re-subscribes when its inputs change.
+    return () => {
+      mockListeners[evt] = (mockListeners[evt] ?? []).filter((h) => h !== cb);
+    };
   }),
   once: jest.fn(),
   play: jest.fn(() => mockFire('play')),
@@ -28,6 +31,7 @@ const mockWs = {
   registerPlugin: jest.fn(),
   isPlaying: jest.fn(() => false),
   getDuration: jest.fn(() => 10),
+  getDecodedData: jest.fn(() => ({ numberOfChannels: 1 })),
   getCurrentTime: jest.fn(() => 0),
   getMediaElement: jest.fn(() => ({ load: jest.fn() })),
   getWrapper: jest.fn(() => ({
@@ -83,19 +87,49 @@ jest.mock('../utils/useRecorder', () => ({
 }));
 jest.mock('../crud/useUserMedia', () => ({
   useUserMedia: () => mockGetMic,
+  CaptureAcquireSupersededError: jest.requireActual<
+    typeof import('../crud/useUserMedia')
+  >('../crud/useUserMedia').CaptureAcquireSupersededError,
 }));
-const mockPassage = { isBoldWorkflow: false };
+const mockShowMessage = jest.fn();
+jest.mock('../hoc/SnackBar', () => ({
+  AlertSeverity: { Error: 'error' },
+  useSnackBar: () => ({ showMessage: mockShowMessage }),
+}));
+const mockLogError = jest.fn();
+jest.mock('../utils/logErrorService', () => ({
+  __esModule: true,
+  Severity: { error: 'error', info: 'info' },
+  logError: (...args: unknown[]) => mockLogError(...args),
+  default: (...args: unknown[]) => mockLogError(...args),
+}));
+const mockPassage = { isBoldWorkflow: false, recording: false };
 jest.mock('../context/usePassageDetailContext', () => ({
   __esModule: true,
   default: () => ({
-    recording: false,
+    recording: mockPassage.recording,
     setRecording: jest.fn(),
     isBoldWorkflow: mockPassage.isBoldWorkflow,
+    currentstep: 'step1',
   }),
 }));
+// The Record step's "save as uncompressed WAV" setting.
+const mockStep = { saveAsWav: false };
+jest.mock('../crud/useStepTool', () => ({
+  useStepTool: () => ({ tool: 'record', settings: '' }),
+}));
+jest.mock('../crud/useWavRecorder', () => ({
+  parseRecordSaveAsWav: () => mockStep.saveAsWav,
+}));
+jest.mock('../utils/typeLimit', () => ({ typeLimit: () => 2 }));
 const mockGlobals = { offline: true };
 jest.mock('../context/useGlobal', () => ({
   useGlobal: (key: keyof typeof mockGlobals) => [mockGlobals[key], jest.fn()],
+}));
+// The team's Experimental Features (Team Settings).
+let mockFeatures: Record<string, boolean> | undefined;
+jest.mock('../crud/useOrgFeatures', () => ({
+  useOrgFeatures: () => mockFeatures,
 }));
 jest.mock('../utils/useAudioConversion', () => ({
   useAudioConversion: () => ({
@@ -112,6 +146,7 @@ jest.mock('react-redux', () => ({
     convertVoiceAi: 'Convert',
     playTip: 'Play [{0}]',
     pauseTip: 'Pause [{0}]',
+    recordStartFailed: 'Recording could not start: {0}',
   }),
   shallowEqual: jest.fn(),
 }));
@@ -150,9 +185,16 @@ import {
   type AudioPlayerHandle,
   type AudioPlayerProps,
 } from './AudioPlayer';
+import {
+  estimatedLiveWavBytes,
+  estimatedOpusBytes,
+} from '../utils/mediaRecordSize';
+import { CaptureAcquireSupersededError } from '../crud/useUserMedia';
 
 const AUDIO = new Blob(['audio']);
 const DURATION = 10;
+/** Matches the typeLimit mock. */
+const LIMIT_MB = 2;
 
 const emit = (evt: string, ...args: unknown[]) =>
   act(() => (mockListeners[evt] ?? []).forEach((cb) => cb(...args)));
@@ -185,6 +227,9 @@ describe('AudioPlayer', () => {
 
   beforeEach(() => {
     mockListeners = {};
+    mockPassage.recording = false;
+    mockStep.saveAsWav = false;
+    mockFeatures = { noNoise: true, deltaVoice: true, normalize: true };
   });
 
   describe('loading', () => {
@@ -267,6 +312,121 @@ describe('AudioPlayer', () => {
       renderPlayer({ showRecordButton: true });
       await userEvent.click(button('passage start recording'));
       expect(mockStartRecording).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the cursor at the end of the take', async () => {
+      const ref = renderLoaded();
+      emit('timeupdate', 3);
+
+      await act(() => ref.current!.startRecording());
+      const onRecorded = mockStartRecording.mock.calls[0][3];
+      act(() => onRecorded(new Blob(['recorded'])));
+      const [, onDecode] = mockWs.once.mock.calls.find(
+        ([evt]) => evt === 'decode'
+      );
+      // A 2-second take recorded at 0:03 of the 10-second audio.
+      onDecode(DURATION + 2);
+
+      expect(mockWs.setTime).toHaveBeenLastCalledWith(5);
+    });
+  });
+
+  describe('microphone (TT-7901)', () => {
+    beforeEach(() => {
+      mockShowMessage.mockClear();
+      mockLogError.mockClear();
+    });
+
+    it('stays quiet when a newer request takes over the microphone', async () => {
+      mockGetMic.mockImplementationOnce(() =>
+        Promise.reject(new CaptureAcquireSupersededError())
+      );
+
+      renderPlayer({ allowRecord: true });
+      await act(async () => {});
+
+      expect(mockShowMessage).not.toHaveBeenCalled();
+      expect(mockLogError).not.toHaveBeenCalled();
+    });
+
+    it('reports a real microphone failure to the user and to Bugsnag', async () => {
+      const failure = new Error('device exploded');
+      mockGetMic.mockImplementationOnce(() => Promise.reject(failure));
+
+      renderPlayer({ allowRecord: true });
+      await act(async () => {});
+
+      expect(mockShowMessage).toHaveBeenCalledWith(
+        'Recording could not start: device exploded',
+        'error'
+      );
+      expect(mockLogError).toHaveBeenCalledWith('error', undefined, failure);
+    });
+
+    it('tells the user, but logs only a breadcrumb, when the microphone is blocked', async () => {
+      const denied = new DOMException('Permission denied', 'NotAllowedError');
+      mockGetMic.mockImplementationOnce(() => Promise.reject(denied));
+
+      renderPlayer({ allowRecord: true });
+      await act(async () => {});
+
+      expect(mockShowMessage).toHaveBeenCalledWith(
+        'Recording could not start: Permission denied',
+        'error'
+      );
+      expect(mockLogError).toHaveBeenCalledWith('info', undefined, denied);
+    });
+  });
+
+  describe('upload size', () => {
+    it('reports the compressed size when the audio decodes', () => {
+      const onSizeChange = jest.fn();
+      renderPlayer({ audioSource: AUDIO, onSizeChange });
+
+      emit('decode', DURATION);
+
+      expect(onSizeChange).toHaveBeenLastCalledWith({
+        status: 'ok',
+        bytes: estimatedOpusBytes(DURATION, 1),
+        limitMb: LIMIT_MB,
+      });
+    });
+
+    it('estimates a WAV save from the length while recording, and leaves the regions alone', () => {
+      mockStep.saveAsWav = true;
+      mockPassage.recording = true;
+      const onReady = jest.fn();
+      const onSizeChange = jest.fn();
+      renderPlayer({ audioSource: AUDIO, onReady, onSizeChange });
+      mockRegions.getRegions.mockClear();
+      mockRegions.addRegion.mockClear();
+
+      emit('decode', 5);
+
+      expect(onReady).toHaveBeenCalledWith(5);
+      expect(onSizeChange).toHaveBeenLastCalledWith({
+        status: 'ok',
+        bytes: estimatedLiveWavBytes(5, 1),
+        limitMb: LIMIT_MB,
+      });
+      expect(mockRegions.getRegions).not.toHaveBeenCalled();
+      expect(mockRegions.addRegion).not.toHaveBeenCalled();
+    });
+
+    it('reports nothing to upload when the audio is cleared', async () => {
+      const onSizeChange = jest.fn();
+      renderLoaded({ showTrash: true, onSizeChange });
+
+      await userEvent.click(button('passage audio menu'));
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: 'passage reset audio' })
+      );
+
+      expect(onSizeChange).toHaveBeenLastCalledWith({
+        status: 'ok',
+        bytes: 0,
+        limitMb: LIMIT_MB,
+      });
     });
   });
 
@@ -460,6 +620,60 @@ describe('AudioPlayer', () => {
       expect(
         screen.queryByRole('button', { name: 'passage audio menu' })
       ).not.toBeInTheDocument();
+    });
+  });
+
+  // TT-7925: Team Settings turns these menu items on and off.
+  describe('experimental features', () => {
+    const aiItems = [
+      'passage reduce noise',
+      'passage convert voice',
+      'passage normalize',
+    ];
+    const openMenu = async () => {
+      renderLoaded({ allowRecord: true });
+      await userEvent.click(button('passage audio menu'));
+    };
+
+    beforeEach(() => {
+      mockGlobals.offline = false;
+    });
+
+    it('offers the features the team turned on', async () => {
+      await openMenu();
+      for (const name of aiItems)
+        expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
+    });
+
+    it('hides the features the team turned off', async () => {
+      mockFeatures = { noNoise: false, deltaVoice: false, normalize: false };
+      await openMenu();
+      for (const name of aiItems)
+        expect(screen.queryByRole('menuitem', { name })).toBeNull();
+      expect(
+        screen.getByRole('menuitem', { name: 'passage select microphone' })
+      ).toBeInTheDocument();
+    });
+
+    it('hides the AI server features while offline, as WSAudioPlayer does', async () => {
+      mockGlobals.offline = true;
+      await openMenu();
+      expect(
+        screen.queryByRole('menuitem', { name: 'passage reduce noise' })
+      ).toBeNull();
+      expect(
+        screen.queryByRole('menuitem', { name: 'passage convert voice' })
+      ).toBeNull();
+      expect(
+        screen.getByRole('menuitem', { name: 'passage normalize' })
+      ).toBeInTheDocument();
+    });
+
+    it('hides them when the team never set any', async () => {
+      mockFeatures = undefined;
+      await openMenu();
+      for (const name of aiItems)
+        expect(screen.queryByRole('menuitem', { name })).toBeNull();
     });
   });
 });

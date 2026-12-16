@@ -10,7 +10,11 @@ import { isLocalMediaMissing } from '../utils/isLocalMediaMissing';
 import { localMediaPath } from '../utils/localMediaPath';
 import { isUnauthorized } from '../utils/httpError';
 import { useSelector, shallowEqual } from 'react-redux';
-import { ISharedStrings } from '../model';
+import { ISharedStrings, MediaFileD } from '../model';
+import { RecordKeyMap } from '@orbit/records';
+import { remoteIdGuid } from './remoteId';
+import { findRecord } from './tryFindRecord';
+import { mediaLocalUrl } from './mediaLocalUrl';
 import { sharedSelector } from '../selector';
 import { errStatus } from '../store/AxiosStatus';
 import { axiosGet } from '../utils/axios';
@@ -78,7 +82,19 @@ export const useFetchUrlNow = () => {
   const fetchDesktopUrl = async (props: IFetchNowProps): Promise<string> => {
     const audioUrl = await fetchCloudUrl(props.id);
     if (!audioUrl || props.cancelled()) return '';
-    const downloaded = await tryDownload(audioUrl);
+    // save it under the name playback and the missing-files scan look for
+    const rec = memory
+      ? (findRecord(
+          memory,
+          'mediafile',
+          remoteIdGuid('mediafile', props.id, memory.keyMap as RecordKeyMap) ??
+            props.id
+        ) as MediaFileD | undefined) // findRecord is untyped; the table is mediafile
+      : undefined;
+    const downloaded = await tryDownload(
+      audioUrl,
+      rec ? mediaLocalUrl(rec, memory) : undefined
+    );
     return downloaded.ok ? downloaded.path : audioUrl;
   };
 

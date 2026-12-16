@@ -33,6 +33,8 @@ export interface IArtifactCategory {
   color: string;
   specialuse: string;
 }
+export const SCRIPTURE_CATEGORY_SLUG = 'scripture';
+export const BIBLE_STORY_CATEGORY_SLUG = 'biblestory';
 export enum ArtifactCategoryType {
   Resource = 'resource',
   Discussion = 'discussion',
@@ -331,7 +333,7 @@ export const useArtifactCategory = (teamId?: string) => {
     }
   };
   const scriptureTypeCategory = (cat: string) => {
-    return ['scripture', 'biblestory'].includes(
+    return [SCRIPTURE_CATEGORY_SLUG, BIBLE_STORY_CATEGORY_SLUG].includes(
       fromLocalizedArtifactCategory(cat)
     );
   };

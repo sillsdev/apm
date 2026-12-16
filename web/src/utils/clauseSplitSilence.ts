@@ -1,6 +1,5 @@
 import { IRegion, IRegionParams } from '../crud/useWavesurferRegions';
-
-const roundToFiveDecimals = (n: number) => Math.round(n * 100000) / 100000;
+import { roundToFiveDecimals } from './roundToFiveDecimals';
 
 /** Silence clusters touching the clause start or end are not valid split points. */
 export const CLAUSE_EDGE_SILENCE_THRESHOLD_SEC = 0.1;

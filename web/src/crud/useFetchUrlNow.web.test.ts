@@ -5,7 +5,10 @@ const mockIsLocalMediaMissing = jest.fn();
 const mockReporter = {};
 let mockOpenProject = 'proj-1';
 
-jest.mock('../../api-variable', () => ({ isElectron: false }));
+jest.mock('../../api-variable', () => ({
+  isElectron: false,
+  API_CONFIG: { offlineData: '' },
+}));
 jest.mock('../utils/axios', () => ({
   axiosGet: (...args: unknown[]) => mockAxiosGet(...args),
 }));

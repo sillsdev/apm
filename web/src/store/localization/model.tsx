@@ -883,6 +883,7 @@ export interface IMainStrings extends Localize.LocalizedStringsMethods {
     "genHierarchicalSample": string;
     "goOffline": string;
     "goOnline": string;
+    "goOnlineReplaces": string;
     "googleSamples": string;
     "helpCenter": string;
     "helpSpreadsheet": string;
@@ -1920,6 +1921,7 @@ export interface IVerseStrings extends Localize.LocalizedStringsMethods {
     "noReferences": string;
     "noSegments": string;
     "outsideReferences": string;
+    "outsideVersification": string;
     "pasteFormat": string;
     "reference": string;
     "reset": string;

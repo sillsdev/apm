@@ -1,7 +1,8 @@
 import Memory from '@orbit/memory';
 import { RecordKeyMap, RecordTransformBuilder } from '@orbit/records';
 import { MediaFile } from '../model';
-import { getAllMediaRecs } from './media';
+import { UpdateAttribute } from '../model/baseModel';
+import { getAllMediaRecs, getVernacularMediaRec } from './media';
 import { VernacularTag } from './useArtifactType';
 import {
   clearPendingUploads,
@@ -89,3 +90,23 @@ export const removeOldAutosaves = (props: RemoveAutosavesProps) =>
 /** Remove all the passage's vernacular autosaves. Best-effort. */
 export const removeAllAutosaves = (props: RemoveAutosavesProps) =>
   removeAutosaves({ ...props, keepNewest: false });
+
+/** Make the passage's latest version permanent when it is an autosave, by
+ * dropping the autosave suffix from its name. */
+export const promoteAutosave = async (
+  memory: Memory,
+  passageId: string,
+  user: string
+) => {
+  const latest = getVernacularMediaRec(passageId, memory);
+  if (!latest || !isAutosaveMedia(latest)) return;
+  await memory.update((t: RecordTransformBuilder) =>
+    UpdateAttribute(
+      t,
+      latest,
+      'originalFile',
+      latest.attributes.originalFile.replace(AutosaveSuffix, ''),
+      user
+    )
+  );
+};

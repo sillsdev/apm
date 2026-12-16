@@ -6,6 +6,7 @@ import ZoomPlugin from 'wavesurfer.js/dist/plugins/zoom';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions';
 
 import { logError, Severity } from '../utils/logErrorService';
+import { roundToFiveDecimals } from '../utils/roundToFiveDecimals';
 
 import {
   ApplyRegionColor,
@@ -213,7 +214,6 @@ export function useWaveSurfer(
     onProgressRef.current(value);
   };
 
-  const roundTime = (n: number) => Math.round(n * 100000) / 100000;
   const clamp = (n: number, min: number, max: number) =>
     Math.min(Math.max(n, min), max);
 
@@ -225,7 +225,9 @@ export function useWaveSurfer(
 
     const ws = wavesurferRef.current;
     let t =
-      ws != null ? roundTime(ws.getCurrentTime()) : roundTime(currentTime);
+      ws != null
+        ? roundToFiveDecimals(ws.getCurrentTime())
+        : roundToFiveDecimals(currentTime);
 
     const duration = durationRef.current || 0;
     if (duration > 0) t = clamp(t, 0, duration);
@@ -478,7 +480,7 @@ export function useWaveSurfer(
           if (duration > 0) {
             const safeEnd = Math.max(
               0,
-              roundTime(duration - FINISH_END_EPSILON_SEC)
+              roundToFiveDecimals(duration - FINISH_END_EPSILON_SEC)
             );
             try {
               await wsGoto(safeEnd);

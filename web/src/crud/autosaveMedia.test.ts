@@ -21,7 +21,7 @@ import { evictMediaCache } from '../utils/evictMediaCache';
 import { logError, Severity } from '../utils/logErrorService';
 import {
   isAutosaveFileName,
-  removeAllAutosaves,
+  promoteAutosave,
   removeOldAutosaves,
 } from './autosaveMedia';
 
@@ -117,46 +117,76 @@ describe('autosaveMedia', () => {
     expect(storedIds(memory)).toEqual(['auto3', 'perm4']);
   });
 
-  it('removeAllAutosaves keeps only the permanent versions', async () => {
-    const memory = await seed(
-      { id: 'auto1', version: 1 },
-      { id: 'perm2', version: 2, file: 'base.wav' },
-      { id: 'auto3', version: 3 }
-    );
-
-    await removeAllAutosaves(props(memory));
-
-    expect(storedIds(memory)).toEqual(['perm2']);
-  });
-
   it('leaves other passages and non-vernacular media', async () => {
     const memory = await seed(
+      { id: 'newest', version: 2 },
       { id: 'otherPassage', version: 1, passage: 'p2' },
       { id: 'resource', version: 1, artifactType: 'backtranslation' }
     );
 
-    await removeAllAutosaves(props(memory));
+    await removeOldAutosaves(props(memory));
 
-    expect(storedIds(memory)).toEqual(['otherPassage', 'resource']);
+    expect(storedIds(memory)).toEqual(['newest', 'otherPassage', 'resource']);
   });
 
   it('under Work Offline leaves the autosaves already on the server', async () => {
     const memory = await seed(
+      { id: 'newest', version: 3 },
       { id: 'server', version: 2, remoteId: '101' },
       { id: 'local', version: 1 }
     );
 
-    await removeAllAutosaves(props(memory, true));
+    await removeOldAutosaves(props(memory, true));
 
-    expect(storedIds(memory)).toEqual(['server']);
+    expect(storedIds(memory)).toEqual(['newest', 'server']);
   });
 
   it('outside Work Offline removes the autosaves already on the server', async () => {
-    const memory = await seed({ id: 'server', version: 1, remoteId: '101' });
+    const memory = await seed(
+      { id: 'newest', version: 2 },
+      { id: 'server', version: 1, remoteId: '101' }
+    );
 
-    await removeAllAutosaves(props(memory));
+    await removeOldAutosaves(props(memory));
 
-    expect(storedIds(memory)).toEqual([]);
+    expect(storedIds(memory)).toEqual(['newest']);
+  });
+
+  describe('promoteAutosave', () => {
+    const fileOf = (memory: MemorySource, id: string) =>
+      (
+        memory.cache.query((q) =>
+          q.findRecord({ type: 'mediafile', id })
+        ) as MediaFileD
+      ).attributes;
+
+    it('renames the latest autosave to a permanent version', async () => {
+      const memory = await seed(
+        { id: 'auto1', version: 1 },
+        { id: 'auto2', version: 2 }
+      );
+
+      await promoteAutosave(memory, 'p1', 'u1');
+
+      expect(fileOf(memory, 'auto2')).toMatchObject({
+        originalFile: 'base.wav',
+        versionNumber: 2,
+      });
+      expect(fileOf(memory, 'auto1').originalFile).toBe('base_autosave.wav');
+      expect(storedIds(memory)).toEqual(['auto1', 'auto2']);
+    });
+
+    it('leaves a latest version that is already permanent', async () => {
+      const memory = await seed(
+        { id: 'auto1', version: 1 },
+        { id: 'perm2', version: 2, file: 'base.wav' }
+      );
+
+      await promoteAutosave(memory, 'p1', 'u1');
+
+      expect(fileOf(memory, 'perm2').originalFile).toBe('base.wav');
+      expect(fileOf(memory, 'auto1').originalFile).toBe('base_autosave.wav');
+    });
   });
 
   it("clears the passage's pending autosave uploads", async () => {

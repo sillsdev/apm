@@ -50,11 +50,13 @@ export const schema = new RecordSchema({
         contentType: { type: 'string' },
         versionNumber: { type: 'number' },
         dateCreated: { type: 'string' },
+        dateUpdated: { type: 'string' },
       },
       relationships: {
         plan: { kind: 'hasOne', type: 'plan' },
         passage: { kind: 'hasOne', type: 'passage' },
         sourceMedia: { kind: 'hasOne', type: 'mediafile' },
+        lastModifiedByUser: { kind: 'hasOne', type: 'user' },
       },
     },
     discussion: {

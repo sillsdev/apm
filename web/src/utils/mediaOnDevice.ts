@@ -2,6 +2,7 @@ import type Memory from '@orbit/memory';
 import { isElectron } from '../../api-variable';
 import type { IPlanMedia } from '../crud';
 import { localMediaBlobIds } from '../crud/localMediaBlobIds';
+import { mediaLocalUrl } from '../crud/mediaLocalUrl';
 import { dataPath, PathType } from './dataPath';
 import { isLocalMediaMissing } from './isLocalMediaMissing';
 import { hasStorageRoomFor } from './storageRoom';
@@ -31,10 +32,7 @@ export const checkOnDevice = async (
   }
   const local = { localname: '' };
   const path = await dataPath(
-    m.media.attributes?.audioUrl ||
-      m.media.attributes?.s3file ||
-      m.media.attributes?.originalFile ||
-      '',
+    mediaLocalUrl(m.media, memory),
     PathType.MEDIA,
     local
   );

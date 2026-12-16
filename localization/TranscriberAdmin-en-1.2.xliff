@@ -5225,6 +5225,13 @@
                <context context-type="sourcefile">HelpMenu.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="main.goOnlineReplaces">
+            <source>Going online sends the work you did offline to the server. If the same transcriptions or passages were changed on the web while you were offline, those web changes will be replaced.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">GoOnlineWarning.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="main.googleSamples">
             <source>Sample Google spreadsheets</source>
             <target/>
@@ -6297,7 +6304,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="mediaUpload.linkTask">
-            <source>Enter a URI link for a resource.</source>
+            <source>Enter a URL for a resource.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaUploadDialog.tsx</context>
@@ -7258,7 +7265,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="passageRecord.toobig">
-            <source>File is too large ({0}MB). File Limit is {1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaRecord.tsx</context>
@@ -7272,7 +7279,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="passageRecord.toobigwarn">
-            <source>File is near size limit {0}/{1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaRecord.tsx</context>
@@ -11416,6 +11423,13 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">PassageDetailMarkVerse.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="verse.outsideVersification">
+            <source>WARNING: This reference is outside our versification system.</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">PassageDetailMarkVerses.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="verse.pasteFormat">
