@@ -64,6 +64,54 @@ describe('tryDownload', () => {
     expect(api.createFolder).toHaveBeenCalled();
   });
 
+  it('saves under localName when given, not the url name', async () => {
+    let exists = false;
+    const { mod, api } = load({
+      existsImpl: async () => exists,
+      downloadFileImpl: async () => {
+        exists = true;
+      },
+    });
+    const url = 'https://host/team/42_Luke/intro.mp3?X=y';
+
+    const result = await mod.tryDownload(url, 'intro_6893_Exodus.mp3');
+
+    expect(api.downloadFile).toHaveBeenCalledWith(
+      url,
+      'C:\\\\home/offline/media/intro_6893_Exodus.mp3'
+    );
+    expect(result).toEqual({
+      ok: true,
+      path: 'C:\\\\home/offline/media/intro_6893_Exodus.mp3',
+    });
+  });
+
+  it('downloads a missing media/ name rather than taking it as there', async () => {
+    let exists = false;
+    const { mod, api } = load({
+      existsImpl: async () => exists,
+      downloadFileImpl: async () => {
+        exists = true;
+      },
+    });
+    const result = await mod.tryDownload(
+      'https://host/a.mp3?X=y',
+      'media/intro_6893_Exodus.mp3'
+    );
+    expect(api.downloadFile).toHaveBeenCalled();
+    expect(result.ok).toBe(true);
+  });
+
+  it('never downloads to a name that decodes past the media folder', async () => {
+    const { mod, api } = load();
+    const result = await mod.tryDownload(
+      'https://host/a.mp3?X=y',
+      'media/..%2F..%2Fx.exe'
+    );
+    expect(api.downloadFile).not.toHaveBeenCalled();
+    expect(result.ok).toBe(false);
+  });
+
   it('returns not ok when download throws', async () => {
     const { mod, api } = load({
       existsImpl: async () => false,

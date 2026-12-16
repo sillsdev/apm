@@ -3,6 +3,7 @@ import { useGlobal, useGetGlobal } from '../context/useGlobal';
 import { isElectron } from '../../api-variable';
 import { remoteIdGuid, remoteId } from '../crud';
 import { dataPath, PathType } from '../utils/dataPath';
+import { mediaLocalUrl } from './mediaLocalUrl';
 import { ISharedStrings, MediaFileD } from '../model';
 import { infoMsg, logError, Severity } from '../utils';
 import { useFetchUrlNow } from './useFetchUrlNow';
@@ -138,11 +139,11 @@ export const useFetchMediaUrl = (reporter?: any) => {
           if (mediarec && mediarec.attributes) {
             if (cancelled()) return;
             const local = { localname: '' };
-            const audioUrl =
-              mediarec.attributes.audioUrl ??
-              mediarec.attributes.s3file ??
-              mediarec.attributes.originalFile;
-            const path = await dataPath(audioUrl, PathType.MEDIA, local);
+            const path = await dataPath(
+              mediaLocalUrl(mediarec, memory),
+              PathType.MEDIA,
+              local
+            );
             const foundLocal = local.localname === path;
             if (foundLocal || getGlobal('offline')) {
               if (!path.startsWith('http')) {
