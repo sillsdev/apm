@@ -129,6 +129,31 @@ export const isUploadPendingRequest = (
   );
 };
 
+/**
+ * The take's file name now. Save makes an autosave permanent by renaming its
+ * mediafile; for a take not on the server yet that rename is held here
+ * (splitLocalOnlyOps), so the name it was recorded under is out of date.
+ * Read from `held`, not written over the request: an attempt already running
+ * saves the blob again from the request it started with.
+ */
+const currentFileName = (
+  key: string,
+  { record, held }: UploadPendingRequest
+): string => {
+  let name = record.originalFile;
+  for (const op of Array.isArray(held) ? held : []) {
+    if (
+      op.op === 'replaceAttribute' &&
+      op.record.type === 'mediafile' &&
+      op.record.id === key &&
+      op.attribute === 'originalFile' &&
+      typeof op.value === 'string'
+    )
+      name = op.value;
+  }
+  return name;
+};
+
 const toEntry = (row: LocalMediaBlobRecord): UploadPendingEntry | undefined => {
   if (!isUploadPendingRequest(row.uploadRequest)) {
     // Kept in the store (it may be the only copy of the audio) but it cannot
@@ -140,8 +165,17 @@ const toEntry = (row: LocalMediaBlobRecord): UploadPendingEntry | undefined => {
     );
     return undefined;
   }
-  const { record, keptMediafileId, audioSentTo, parkedStatus, ...rest } =
-    row.uploadRequest;
+  const {
+    record: recorded,
+    keptMediafileId,
+    audioSentTo,
+    parkedStatus,
+    ...rest
+  } = row.uploadRequest;
+  const record = {
+    ...recorded,
+    originalFile: currentFileName(row.key, row.uploadRequest),
+  };
   // A kept id that isn't a server id can't be acted on; drop it, keep the take.
   const request: UploadPendingRequest = {
     record,
@@ -525,9 +559,7 @@ export const settleUploadPendingFromItf = async (
       key,
       mediafileId: serverIdFor(key),
       projectId: row.projectId,
-      identity: isUploadPendingRequest(row.uploadRequest)
-        ? row.uploadRequest.record
-        : NO_IDENTITY,
+      identity: toEntry(row)?.request.record ?? NO_IDENTITY,
     });
   }
 };

@@ -50,6 +50,7 @@ import {
   releaseUploadPending,
   saveUploadPendingBlob,
   settleUploadPending,
+  settleUploadPendingFromItf,
   subscribeUploadPendingBlobs,
   uploadPendingBlobCountForProjects,
   type UploadPendingRequest,
@@ -503,6 +504,76 @@ describe('held changes', () => {
     await save('k1');
 
     expect(await uploadPendingHeldOps('k1')).toEqual([segments]);
+  });
+});
+
+// Save makes an autosave permanent by renaming its mediafile (promoteAutosave);
+// for a take not on the server yet, the rename is held on its blob.
+describe('an autosave renamed by Save', () => {
+  const passage = { planId: 'plan1', passageId: 'pass1', artifactTypeId: '' };
+  const autosave = { originalFile: 'take_autosave.webm' };
+  const isAutosave = (r: PendingUploadMediaRecord) =>
+    r.originalFile.includes('_autosave');
+  const pending = async () =>
+    (await listUploadPendingEntries('proj1')).map((e) => [
+      e.key,
+      e.request.record.originalFile,
+      e.file.name,
+    ]);
+
+  beforeEach(async () => {
+    await save('saved', autosave);
+    await holdUploadPendingOps('saved', [
+      {
+        op: 'replaceAttribute',
+        record: { type: 'mediafile', id: 'saved' },
+        attribute: 'originalFile',
+        value: 'take.webm',
+      },
+    ]);
+  });
+
+  it('is kept when the passage autosaves are cleared', async () => {
+    await save('unsaved', autosave);
+
+    await clearUploadPendingForPassage('proj1', passage, isAutosave);
+
+    expect(await pending()).toEqual([['saved', 'take.webm', 'take.webm']]);
+  });
+
+  it('is kept when a later autosave of the passage reaches the cloud', async () => {
+    await save('later', autosave);
+
+    await settleUploadPending({
+      key: 'later',
+      mediafileId: '42',
+      projectId: 'proj1',
+      identity: record(autosave),
+    });
+
+    expect((await pending()).map(([key]) => key)).toEqual(['saved']);
+  });
+
+  it('is kept when a catch-up ITF carried a later autosave', async () => {
+    await save('later', autosave);
+
+    await settleUploadPendingFromItf(['later'], () => '42');
+
+    expect((await pending()).map(([key]) => key)).toEqual(['saved']);
+  });
+
+  it('does not drop a newer autosave when a catch-up ITF carried it', async () => {
+    await save('newer', autosave);
+
+    await settleUploadPendingFromItf(['saved'], () => '42');
+
+    expect((await pending()).map(([key]) => key)).toEqual(['newer']);
+  });
+
+  it('keeps its new name when an attempt saves it again under the old one', async () => {
+    await save('saved', autosave);
+
+    expect(await pending()).toEqual([['saved', 'take.webm', 'take.webm']]);
   });
 });
 
