@@ -8,6 +8,7 @@ import { MediaFile, MediaFileD, MediaFileAttributes } from '../model';
 import { AddRecord, ReplaceRelatedRecord } from '../model/baseModel';
 import path from 'path-browserify';
 import { getContentType } from '../utils/contentType';
+import { isLocalMediaPath } from '../utils/localMediaPath';
 
 export const useOfflnMediafileCreate = () => {
   const [memory] = useGlobal('memory');
@@ -60,8 +61,12 @@ export const useOfflnMediafileCreate = () => {
         offlineId: '',
       },
     } as MediaFile;
-    //check new comment version
+    // check new comment version: desktop may have saved the file under a
+    // versioned name. TT-7904: a web take's `local-media:` path holds its blob
+    // key, not a file name, so it keeps the name it was uploaded with (a
+    // catch-up ITF names its audio by it).
     if (
+      !isLocalMediaPath(data.audioUrl) &&
       path.basename(data.audioUrl || '') !== data.originalFile &&
       /^audio/.test(
         getContentType(data.contentType, path.basename(data.audioUrl || ''))
