@@ -536,9 +536,6 @@ export const ProjectResourceConfigure = (props: IProps) => {
 
     setNumSegments(regions.length);
 
-    // console.log('______');
-    // regions.forEach((r) => console.log(prettySegment(r)));
-
     let change = false;
     const newData = new Array<ICell[]>();
     newData.push(dataRef.current[0]);

@@ -2,7 +2,7 @@
 
 import { schemaMock } from '../test-helpers/schemaMock';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import ProjectResourceConfigure from '../components/PassageDetail/Internalization/ProjectResourceConfigure';
 import { MediaFile, MediaFileD, SectionResource } from '../model';
 import { UnsavedProvider } from '../context/UnsavedContext';
@@ -434,7 +434,7 @@ describe('ProjectResourceConfigure', () => {
     expect(tbody?.children[1].children.length).toBe(3);
   });
 
-  it('fills the grid from segments the player reports on mount', () => {
+  it('shows saved chunk start/stop times when editing an already-chunked resource', () => {
     const recs = new Map(
       passages.concat(sections).map((r) => [`${r.type}:${r.id}`, r])
     );
@@ -459,11 +459,16 @@ describe('ProjectResourceConfigure', () => {
         ],
         bookData: [{ code: 'LUK', abbr: 'Lk' }],
       });
-      const rows = screen
-        .getByTestId('proj-res-sheet')
-        .querySelectorAll('tbody tr');
-      expect(rows[1].children[0].textContent).toMatch(/^0(\.0)?-5(\.0)?/);
-      expect(rows[2].children[0].textContent).toMatch(/^5(\.0)?-10(\.0)?/);
+      const rowFor = (reference: RegExp) =>
+        screen
+          .getAllByRole('row')
+          .find((row) => within(row).queryByText(reference)) as HTMLElement;
+      expect(
+        within(rowFor(/1:5-7/)).getByText(/^0(\.0)?-5(\.0)?/)
+      ).toBeInTheDocument();
+      expect(
+        within(rowFor(/1:8-10/)).getByText(/^5(\.0)?-10(\.0)?/)
+      ).toBeInTheDocument();
       expect(screen.getByText('Create 2 resources')).toBeInTheDocument();
     } finally {
       mockMountSegments = undefined;
