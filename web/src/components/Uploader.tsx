@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import MediaUploadDialog from './MediaUploadDialog';
 import { useMediaUpload, VernacularTag, findRecord, related } from '../crud';
 import { useGlobal } from '../context/useGlobal';
@@ -13,7 +13,7 @@ interface IProps {
   isOpen: boolean;
   onClose: () => void;
   finish?: ((mediaRemoteIds?: string[]) => Promise<void>) | undefined; // logic when upload complete
-  cancelled: React.RefObject<boolean>;
+  cancelled?: React.RefObject<boolean>;
   multiple?: boolean | undefined;
   importList?: File[] | undefined;
   artifactState?: { id?: string | null } | undefined;
@@ -40,7 +40,7 @@ export const Uploader = (props: IProps) => {
     skipImportExportWait,
     isOpen,
     onClose,
-    cancelled,
+    cancelled: cancelledProp,
     multiple,
     importList,
     artifactState,
@@ -56,6 +56,8 @@ export const Uploader = (props: IProps) => {
     finish,
     pendingRestore,
   } = props;
+  const localCancelled = useRef(false);
+  const cancelled = cancelledProp ?? localCancelled;
   const [memory] = useGlobal('memory');
   const [plan] = useGlobal('plan');
 

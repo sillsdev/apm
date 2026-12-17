@@ -157,6 +157,38 @@ const initialState = {
 			"downloadMedia": "Download Audio",
 		}
 	}),
+	"audioReplace": new LocalizedStrings({
+		"en": {
+			"addReplacement": "Add Replacement",
+			"discardAndExit": "Discard and Exit",
+			"discardWarning": "All your progress will be permanently deleted. Replacement markings and rendered audio not selected for “{0}” will be removed.",
+			"dragToMark": "Drag to mark the parts you want to replace",
+			"editReplacement": "Edit Replacement",
+			"exitWarning": "You have made changes to the replacements on this page. If you leave without rendering, those changes will be lost.",
+			"keepRecordings": "Keep replacement recordings",
+			"name": "Name",
+			"note": "Note",
+			"notePlaceholder": "Add an optional note for this version...",
+			"previousReplacements": "Previous Replacements",
+			"renderOverwrite": "Rendering will overwrite your existing rendered audio.",
+			"renderReplacements": "Render Replacements",
+			"renderWait": "Rendering may take a couple minutes. Please stay on this page.",
+			"replaceAi": "Replace (AI)",
+			"reset": "Reset",
+			"resetToLoaded": "Reset will discard your changes and reset to when this page loaded.",
+			"resetToRendering": "Reset will discard your changes and restore the replacements to the last rendering.",
+			"resumeReplaceAi": "Resume Replace (AI)",
+			"reviewRendered": "Review and click {0} when ready.",
+			"saved": "Saved",
+			"saveFirst": "You must save before using the Replace tool. Save now?",
+			"seeRendered": "See Rendered Audio",
+			"selectionOverlaps": "Your selection overlaps an existing replacement and can't be applied.",
+			"setAsReplacement": "Set as Replacement",
+			"tapToAdd": "Tap + to add replacement here",
+			"title": "Title",
+			"toggleToEdit": "Toggle {0} if you need to go back to editing.",
+		}
+	}),
 	"burrito": new LocalizedStrings({
 		"en": {
 			"apmData": "APM Data",
@@ -1235,6 +1267,7 @@ const initialState = {
 	}),
 	"passageRecord": new LocalizedStrings({
 		"en": {
+			"aiRendered": "AI-Rendered",
 			"cancel": "Cancel",
 			"compressed": "Compressed",
 			"compressing": "Compressing...{0}%",
@@ -2337,6 +2370,7 @@ const localizationReducer = function (state = initialState, action: any): ILocal
 				"assignSection" : new LocalizedStrings(action.payload.data.assignSection),
 				"audacityManager" : new LocalizedStrings(action.payload.data.audacityManager),
 				"audioDownload" : new LocalizedStrings(action.payload.data.audioDownload),
+				"audioReplace" : new LocalizedStrings(action.payload.data.audioReplace),
 				"burrito" : new LocalizedStrings(action.payload.data.burrito),
 				"cards" : new LocalizedStrings(action.payload.data.cards),
 				"category" : new LocalizedStrings(action.payload.data.category),

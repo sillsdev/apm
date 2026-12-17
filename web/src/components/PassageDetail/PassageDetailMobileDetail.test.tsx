@@ -2,7 +2,6 @@
 import React from 'react';
 import { render } from '@testing-library/react';
 
-const mockSetDiscussOpen = jest.fn();
 const mockUseStepTool = jest.fn();
 
 jest.mock('../../context/usePassageDetailContext', () => () => ({
@@ -10,7 +9,7 @@ jest.mock('../../context/usePassageDetailContext', () => () => ({
   section: { id: 's1', type: 'section' },
   promptDockedRecordButton: null,
   promptDockedRecordFooterVersion: 0,
-  setDiscussOpen: mockSetDiscussOpen,
+  hideOverlay: false,
 }));
 
 jest.mock('../../crud', () => {
@@ -64,7 +63,6 @@ import PassageDetailMobileDetail from './PassageDetailMobileDetail';
 
 describe('PassageDetailMobileDetail (TT-7373)', () => {
   beforeEach(() => {
-    mockSetDiscussOpen.mockClear();
     mockUseStepTool.mockReturnValue({ tool: ToolSlug.Record, settings: {} });
   });
 
@@ -92,6 +90,5 @@ describe('PassageDetailMobileDetail (TT-7373)', () => {
 
     expect(container.querySelector('[data-cy="record-content"]')).toBeTruthy();
     expect(container.querySelector('[data-cy="discussion-panel"]')).toBeNull();
-    expect(mockSetDiscussOpen).toHaveBeenCalledWith(false);
   });
 });

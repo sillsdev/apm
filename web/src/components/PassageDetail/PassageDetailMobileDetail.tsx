@@ -36,8 +36,7 @@ export default function PassageDetailMobileDetail({ recordContent }: Props) {
     mediafileId,
     promptDockedRecordButton,
     promptDockedRecordFooterVersion,
-    setDiscussOpen,
-    hideMobileHeader,
+    hideOverlay,
     passage,
   } = usePassageDetailContext();
   const { tool } = useStepTool(currentstep);
@@ -55,8 +54,17 @@ export default function PassageDetailMobileDetail({ recordContent }: Props) {
   }, [passageId, tool]);
 
   const showLoading = isWaitingForAudio && !graceExpired;
-  // Desktop omits DiscussionDrawer for Internalize (Resource); match that on mobile (TT-7281).
-  const doesStepSupportDiscussions = tool !== ToolSlug.Resource;
+  const doesStepSupportDiscussions =
+    tool === ToolSlug.Record ||
+    tool === ToolSlug.KeyTerm ||
+    tool === ToolSlug.TeamCheck ||
+    tool === ToolSlug.Discuss ||
+    tool === ToolSlug.Verses ||
+    tool === ToolSlug.Transcribe ||
+    tool === ToolSlug.PhraseBackTranslate ||
+    tool === ToolSlug.WholeBackTranslate ||
+    tool === ToolSlug.ConsultantCheck ||
+    tool === ToolSlug.Community;
   const { userIsAdmin } = useRole();
   const { canDoSectionStep, permissionsOn } = useStepPermissions();
   const showPromptAdmin =
@@ -79,17 +87,11 @@ export default function PassageDetailMobileDetail({ recordContent }: Props) {
       </Box>
     ) : undefined;
 
-  useEffect(() => {
-    if (tool === ToolSlug.Resource) {
-      setDiscussOpen(false);
-    }
-  }, [tool, setDiscussOpen]);
-
   return (
     <PassageDetailLayout
-      header={hideMobileHeader ? null : <MobileWorkflowSteps />}
+      header={hideOverlay ? null : <MobileWorkflowSteps />}
       headerSx={
-        hideMobileHeader
+        hideOverlay
           ? undefined
           : {
               px: 1.5,
@@ -99,14 +101,18 @@ export default function PassageDetailMobileDetail({ recordContent }: Props) {
               borderColor: 'divider',
             }
       }
-      footer={<PassageDetailMobileFooter />}
-      footerSx={{
-        backgroundColor: 'custom.headerBackground',
-        borderTop: '1px solid',
-        borderColor: 'divider',
-        px: 1.5,
-        py: 1,
-      }}
+      footer={hideOverlay ? null : <PassageDetailMobileFooter />}
+      footerSx={
+        hideOverlay
+          ? null
+          : {
+              backgroundColor: 'custom.headerBackground',
+              borderTop: '1px solid',
+              borderColor: 'divider',
+              px: 1.5,
+              py: 1,
+            }
+      }
       footerAbove={promptRecordFooter}
       footerAboveSx={{ backgroundColor: 'background.default', px: 1, py: 0.5 }}
       contentSx={{
@@ -119,7 +125,7 @@ export default function PassageDetailMobileDetail({ recordContent }: Props) {
         <Stack
           spacing={1}
           sx={{
-            pt: 1.5,
+            pt: hideOverlay ? 0 : 1.5,
             width: '100%',
             maxWidth: '100%',
             minWidth: 0,

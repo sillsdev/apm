@@ -1,6 +1,14 @@
 import { shallowEqual, useSelector } from 'react-redux';
-import { Box, Stack, Typography } from '@mui/material';
+import {
+  Box,
+  ListItemIcon,
+  ListItemText,
+  MenuItem,
+  Stack,
+  Typography,
+} from '@mui/material';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
+import GraphicEqIcon from '@mui/icons-material/GraphicEq';
 import PauseIcon from '@mui/icons-material/Pause';
 import StopIcon from '@mui/icons-material/Stop';
 import { InsertDriveFileOutlined } from '@mui/icons-material';
@@ -10,11 +18,14 @@ import {
   MediaSt,
   related,
   remoteIdGuid,
+  unversionedReplacementRecords,
+  useDeleteUnversionedReplacements,
+  useDiscardUnversionedRendering,
   useFetchMediaUrl,
 } from '../../crud';
 import { isAutosaveMedia, isAutosavePending } from '../../crud/autosaveMedia';
 import { usePassageAudioSave } from './usePassageAudioSave';
-import { useGlobal } from '../../context/useGlobal';
+import { useGetGlobal, useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useStepTool } from '../../crud/useStepTool';
 import {
@@ -32,6 +43,7 @@ import VersionDlg from '../AudioTab/VersionDlg';
 import { usePassageVernacularVersionCount } from '../AudioTab/usePassageVersionAudioRows';
 import SpeakerName from '../SpeakerName';
 import {
+  audioReplaceSelector,
   mediaTabSelector,
   passageRecordSelector,
   sharedSelector,
@@ -49,13 +61,17 @@ import {
   pendingUploadIds,
 } from '../../store/upload/pendingMediaUploads';
 import {
+  IAudioReplaceStrings,
   IMediaTabStrings,
   IPassageRecordStrings,
   ISharedStrings,
   IWsAudioPlayerStrings,
+  PassageD,
 } from '../../model';
 import { TimeRange } from '../../control/formatTime';
 import { useSnackBar } from '../../hoc/useSnackBar';
+import { useOrbitData } from '../../hoc/useOrbitData';
+import ReplaceAudio from './ReplaceAudio';
 
 const SaveWait = 500;
 const RECORD_KEY = 'F9';
@@ -69,6 +85,10 @@ export function PassageDetailRecord() {
   );
   const rt: IPassageRecordStrings = useSelector(
     passageRecordSelector,
+    shallowEqual
+  );
+  const tr: IAudioReplaceStrings = useSelector(
+    audioReplaceSelector,
     shallowEqual
   );
   const {
@@ -85,13 +105,14 @@ export function PassageDetailRecord() {
   const { subscribe, unsubscribe, localizeHotKey } =
     useContext(HotKeyContext).state;
   const [reporter] = useGlobal('errorReporter');
+  const getGlobal = useGetGlobal();
   const [plan] = useGlobal('plan'); //will be constant here
   const { fetchMediaUrl, mediaState } = useFetchMediaUrl(reporter);
   const [memory] = useGlobal('memory');
   const keyMap = memory?.keyMap as RecordKeyMap;
   const [, setBigBusy] = useGlobal('importexportBusy');
   const {
-    passage,
+    passage: { id: openPassageId },
     sharedResource,
     mediafileId,
     recording,
@@ -110,8 +131,9 @@ export function PassageDetailRecord() {
 
   const [uploadVisible, setUploadVisible] = useState(false);
   const [versionVisible, setVersionVisible] = useState(false);
-  const [pendingUploadWarning, setPendingUploadWarning] = useState<
-    'upload' | 'record'
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<
+    'upload' | 'record' | 'replace'
   >();
   const playerRef = useRef<AudioPlayerHandle>(null);
   const [selection, setSelection] = useState<TimeRange | null>(null);
@@ -125,21 +147,37 @@ export function PassageDetailRecord() {
   const overLimit = estimatedSize?.status === 'over';
 
   const passageId = useMemo(
-    () => related(sharedResource, 'passage') ?? passage.id,
-    [sharedResource, passage]
+    () => related(sharedResource, 'passage') ?? openPassageId,
+    [sharedResource, openPassageId]
   );
+  const passages = useOrbitData<PassageD[]>('passage');
+  const passage = useMemo(
+    () => passages.find((p) => p.id === passageId),
+    [passages, passageId]
+  );
+  const hasUnversionedRendering =
+    !!passage?.attributes?.unversionedRenderingUrl;
   const vernacularVersionCount = usePassageVernacularVersionCount(passageId);
+
+  const mediaReplacements = useOrbitData('mediareplacement');
+  const hasUnversionedReplacements = useMemo(
+    () => unversionedReplacementRecords(memory, passageId).length > 0,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [memory, passageId, mediaReplacements]
+  );
+  const deleteUnversionedReplacements = useDeleteUnversionedReplacements();
+  const discardUnversionedRendering = useDiscardUnversionedRendering();
 
   const { canDoVernacular } = useStepPermissions();
   const edited = !!currentBlob && currentBlob !== savedBlob;
-  const isLatestAutosave = isAutosaveMedia(
-    getVernacularMediaRec(passageId, memory)
-  );
+  const latestMedia = getVernacularMediaRec(passageId, memory);
+  const isLatestAutosave = isAutosaveMedia(latestMedia);
+  const isAiRendered = !!related(latestMedia, 'renderSourceMedia');
   const canSave = edited || (!!currentBlob && isLatestAutosave);
   const busy = saveRequested(toolId);
   const canRecord =
     canDoVernacular(related(passage, 'section')) &&
-    !isLinkedNote(passage, sharedResource);
+    !isLinkedNote({ id: openPassageId }, sharedResource);
 
   const { save } = usePassageAudioSave({
     passageId,
@@ -200,6 +238,7 @@ export function PassageDetailRecord() {
       });
 
   const loadLatest = () => {
+    setSelection(null);
     const mediaFile = getVernacularMediaRec(passageId, memory);
     if (mediaFile?.attributes?.performedBy)
       setSpeaker(mediaFile.attributes.performedBy);
@@ -253,12 +292,14 @@ export function PassageDetailRecord() {
     }
   };
 
-  const pendingUploadWarningClosed = (confirm: boolean) => () => {
+  const confirmClosed = (confirm: boolean) => () => {
     if (confirm) {
-      if (pendingUploadWarning === 'upload') setUploadVisible(true);
+      if (confirmAction === 'upload') setUploadVisible(true);
+      else if (confirmAction === 'replace')
+        saveIfChanged(() => setReplaceOpen(true));
       else void startRecording();
     }
-    setPendingUploadWarning(undefined);
+    setConfirmAction(undefined);
   };
 
   const afterUpload = async (mediaRemoteIds?: string[]) => {
@@ -275,8 +316,15 @@ export function PassageDetailRecord() {
     playerRef.current?.setTime(0);
   };
 
+  const clearUnversionedReplacements = async () => {
+    await deleteUnversionedReplacements(passageId, true);
+    await discardUnversionedRendering(passageId);
+  };
+
   const handleVersionApplied = () => {
     clearPendingUploads(keyMap, plan, passageId, isAutosavePending);
+    void clearUnversionedReplacements();
+    playerRef.current?.clearUndo();
     loadLatest();
   };
 
@@ -297,10 +345,11 @@ export function PassageDetailRecord() {
         );
         return;
       }
-      if (hasPendingUpload()) setPendingUploadWarning('record');
+      if (hasPendingUpload()) setConfirmAction('record');
       else void startRecording();
     } else {
       playerRef.current?.stopRecording();
+      void clearUnversionedReplacements();
     }
   }
 
@@ -315,9 +364,24 @@ export function PassageDetailRecord() {
 
   const handleUpload = () => {
     saveIfChanged(() => {
-      if (hasPendingUpload()) setPendingUploadWarning('upload');
+      if (hasPendingUpload()) setConfirmAction('upload');
       else setUploadVisible(true);
     });
+  };
+
+  const handleReplace = () => {
+    if (getGlobal('offline') || !getGlobal('connected')) {
+      showMessage(ts.mustBeOnline);
+      return;
+    }
+    if (canSave) setConfirmAction('replace');
+    else setReplaceOpen(true);
+  };
+
+  const handleReplaceExit = () => {
+    setReplaceOpen(false);
+    setCurrentBlob(null);
+    loadLatest();
   };
 
   const handleAudioChange = (audio: Blob | null) => {
@@ -333,6 +397,16 @@ export function PassageDetailRecord() {
       }
     }
   };
+
+  if (replaceOpen)
+    return (
+      <ReplaceAudio
+        passageId={passageId}
+        speaker={speaker}
+        initialSelection={selection}
+        onExit={handleReplaceExit}
+      />
+    );
 
   return (
     <Stack sx={{ px: 1, pb: 1 }}>
@@ -376,6 +450,33 @@ export function PassageDetailRecord() {
         captureNoiseSuppression={noiseSuppression}
         showCut={!isBoldWorkflow}
         showTrash
+        topRowLabel={
+          isAiRendered ? (
+            <Typography
+              sx={{
+                flexGrow: 1,
+                textAlign: 'right',
+                color: 'success.main',
+                fontWeight: 600,
+                fontSize: 'small',
+              }}
+            >
+              {rt.aiRendered}
+            </Typography>
+          ) : undefined
+        }
+        menuItems={
+          canRecord && !isBoldWorkflow ? (
+            <MenuItem disabled={!currentBlob || busy} onClick={handleReplace}>
+              <ListItemIcon>
+                <GraphicEqIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText>
+                {hasUnversionedReplacements ? tr.resumeReplaceAi : tr.replaceAi}
+              </ListItemText>
+            </MenuItem>
+          ) : undefined
+        }
         onReady={() => setBigBusy(false)}
         onSizeChange={setEstimatedSize}
         onAudioChange={handleAudioChange}
@@ -420,6 +521,20 @@ export function PassageDetailRecord() {
         >
           {sizeWarning}
         </Typography>
+      )}
+
+      {/* Replace (AI) shortcut */}
+      {(hasUnversionedReplacements || selection) && (
+        <Box sx={{ display: 'flex', justifyContent: 'center', pt: 6 }}>
+          <Button
+            startIcon={<GraphicEqIcon />}
+            color={hasUnversionedRendering ? 'primary' : undefined}
+            disabled={!currentBlob || recording || busy}
+            onClick={handleReplace}
+          >
+            {hasUnversionedReplacements ? tr.resumeReplaceAi : tr.replaceAi}
+          </Button>
+        </Box>
       )}
 
       {/* Record */}
@@ -488,7 +603,6 @@ export function PassageDetailRecord() {
         onClose={() => setUploadVisible(false)}
         multiple={false}
         finish={afterUpload}
-        cancelled={useRef(false)}
         passageId={passageId}
         speaker={speaker}
         onSpeaker={setSpeaker}
@@ -509,11 +623,15 @@ export function PassageDetailRecord() {
         />
       </BigDialog>
 
-      {pendingUploadWarning && (
+      {confirmAction && (
         <Confirm
-          text={mt.pendingUploadExistsWarn}
-          yesResponse={pendingUploadWarningClosed(true)}
-          noResponse={pendingUploadWarningClosed(false)}
+          text={
+            confirmAction === 'replace'
+              ? tr.saveFirst
+              : mt.pendingUploadExistsWarn
+          }
+          yesResponse={confirmClosed(true)}
+          noResponse={confirmClosed(false)}
         />
       )}
     </Stack>

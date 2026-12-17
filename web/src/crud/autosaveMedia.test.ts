@@ -17,8 +17,6 @@ import {
   loadPendingMediaUploads,
   type PendingUploadMediaRecord,
 } from '../store/upload/pendingMediaUploads';
-import { evictMediaCache } from '../utils/evictMediaCache';
-import { logError, Severity } from '../utils/logErrorService';
 import {
   isAutosaveFileName,
   promoteAutosave,

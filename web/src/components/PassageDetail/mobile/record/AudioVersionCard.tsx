@@ -10,16 +10,20 @@ import PlayIcon from '@mui/icons-material/PlayArrowOutlined';
 import {
   IMediaActionsStrings,
   IMediaTabStrings,
+  IPassageRecordStrings,
+  ISharedStrings,
   ITranscriptionShowStrings,
   UserD,
 } from '@model/index';
 import { useGlobal } from '../../../../context/useGlobal';
-import { dateOrTime } from '../../../../utils/index';
+import { dateOrTime, useMobile } from '../../../../utils/index';
 import { findRecord, related } from '../../../../crud';
 import { useTranscription } from '../../../../crud/useTranscription';
 import {
   mediaActionsSelector,
   mediaTabSelector,
+  passageRecordSelector,
+  sharedSelector,
   transcriptionShowSelector,
 } from '../../../../selector/selectors';
 import { WrapTitle } from '../../../../control/WrapTitle';
@@ -77,11 +81,18 @@ export const AudioVersionCard: React.FC<AudioVersionCardProps> = (props) => {
     shallowEqual
   );
   const tm: IMediaTabStrings = useSelector(mediaTabSelector, shallowEqual);
+  const rt: IPassageRecordStrings = useSelector(
+    passageRecordSelector,
+    shallowEqual
+  );
+  const tsh: ISharedStrings = useSelector(sharedSelector, shallowEqual);
+  const { isMobileWidth } = useMobile();
   const parsedVersion = props.version ? parseInt(props.version, 10) : NaN;
   const versionNum = Number.isFinite(parsedVersion) ? parsedVersion : undefined;
   const getTranscription = useTranscription(true, undefined, versionNum);
   const mediaRec = findRecord(memory, 'mediafile', props.id);
   const passageId = related(mediaRec, 'passage') || props.id;
+  const isAiRendered = !!related(mediaRec, 'renderSourceMedia');
   const hasTranscription = Boolean(getTranscription(passageId)?.trim());
   const isPlaying = props.playItem === props.id && props.mediaPlaying;
   const allowPlay = props.allowPlay !== false;
@@ -151,7 +162,7 @@ export const AudioVersionCard: React.FC<AudioVersionCardProps> = (props) => {
             <Typography variant="caption">{props.duration}</Typography>
             <Box
               sx={{
-                mt: 'auto',
+                mt: 1,
                 display: 'flex',
                 justifyContent: 'center',
                 alignItems: 'center',
@@ -185,6 +196,7 @@ export const AudioVersionCard: React.FC<AudioVersionCardProps> = (props) => {
               flex: '1 1 0%',
               minWidth: 0,
               maxWidth: '100%',
+              alignSelf: 'stretch',
             }}
           >
             <WrapTitle
@@ -202,25 +214,39 @@ export const AudioVersionCard: React.FC<AudioVersionCardProps> = (props) => {
             >
               {props.fileName}
             </WrapTitle>
-            <Typography
-              variant="body2"
-              component="div"
-              sx={{
-                // props.reference renders RefRender, which wraps its text in a
-                // Typography span hard-coded to nowrap/ellipsis with a 200px cap.
-                // Override those so long references wrap inside the card.
-                '& .MuiTypography-root': {
-                  whiteSpace: 'normal',
-                  overflow: 'visible',
-                  textOverflow: 'clip',
-                  maxWidth: 'none',
-                  wordBreak: 'break-word',
-                  overflowWrap: 'anywhere',
-                },
-              }}
-            >
-              {props.reference}
+            <Typography variant="caption">
+              {dateOrTime(props.date, props.lang)}
             </Typography>
+            {mediaRec?.attributes?.note && (
+              <Typography
+                variant="caption"
+                noWrap
+                sx={{ alignSelf: 'stretch' }}
+              >
+                {mediaRec.attributes.note}
+              </Typography>
+            )}
+            {!props.showSelectionRadio && (
+              <Typography
+                variant="body2"
+                component="div"
+                sx={{
+                  // props.reference renders RefRender, which wraps its text in a
+                  // Typography span hard-coded to nowrap/ellipsis with a 200px cap.
+                  // Override those so long references wrap inside the card.
+                  '& .MuiTypography-root': {
+                    whiteSpace: 'normal',
+                    overflow: 'visible',
+                    textOverflow: 'clip',
+                    maxWidth: 'none',
+                    wordBreak: 'break-word',
+                    overflowWrap: 'anywhere',
+                  },
+                }}
+              >
+                {props.reference}
+              </Typography>
+            )}
             {props.showMediaSheetMetadata && props.sectionDesc ? (
               <Typography variant="caption" color="text.secondary">
                 {props.sectionLabel
@@ -275,27 +301,31 @@ export const AudioVersionCard: React.FC<AudioVersionCardProps> = (props) => {
                 {ts.transcription}
               </Button>
             )}
-            <Typography variant="caption">
-              {dateOrTime(props.date, props.lang)}
-            </Typography>
-            <Typography variant="caption">
-              {Number(props.size).toFixed(2)} MB
-            </Typography>
+            <Stack
+              direction="row"
+              alignItems="center"
+              spacing={1}
+              sx={{ alignSelf: 'stretch', mt: 'auto', mb: '3px' }}
+            >
+              <Typography variant="caption" sx={{ flexGrow: 1 }}>
+                {Number(props.size).toFixed(2)} MB
+              </Typography>
+              {isAiRendered && (
+                <Typography
+                  sx={{
+                    color: 'success.main',
+                    fontWeight: 600,
+                    fontSize: 'small',
+                  }}
+                >
+                  {isMobileWidth ? tsh.ai : rt.aiRendered}
+                </Typography>
+              )}
+              <UserAvatar
+                userRec={findRecord(memory, 'user', props.user) as UserD}
+              />
+            </Stack>
           </Stack>
-          <Box
-            sx={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'flex-start',
-              flexShrink: 0,
-              alignSelf: 'flex-start',
-            }}
-          >
-            <UserAvatar
-              userRec={findRecord(memory, 'user', props.user) as UserD}
-            />
-          </Box>
         </Stack>
       </Box>
       {props.showSelectionRadio && (

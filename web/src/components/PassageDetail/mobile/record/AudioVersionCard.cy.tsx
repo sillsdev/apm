@@ -320,4 +320,23 @@ describe('AudioVersionCard', () => {
 
     cy.contains('Published').should('be.visible');
   });
+
+  it('shows AI on a small screen when the version was rendered from another version', () => {
+    mountCard({
+      recordsByType: {
+        mediafile: [
+          {
+            id: 'media-1',
+            type: 'mediafile',
+            attributes: {},
+            relationships: {
+              renderSourceMedia: { data: { type: 'mediafile', id: 'media-0' } },
+            },
+          },
+        ],
+      },
+    });
+
+    cy.contains(/^AI$/).should('be.visible');
+  });
 });
