@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useSelector } from 'react-redux';
+import { RecordKeyMap } from '@orbit/records';
 import { useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import {
@@ -12,11 +13,13 @@ import {
 import {
   AutosaveSuffix,
   isAutosaveMedia,
+  isAutosavePending,
   promoteAutosave,
 } from '../../crud/autosaveMedia';
 import { useMediaUpdate } from '../../crud/useMediaUpdate';
 import { useStepTool } from '../../crud/useStepTool';
 import { IState } from '../../model';
+import { clearPendingUploads } from '../../store/upload/pendingMediaUploads';
 import { extensionFromAudioContentType } from '../../utils/mimeTypes';
 import { passageDefaultFilename } from '../../utils/passageDefaultFilename';
 
@@ -101,16 +104,22 @@ export const usePassageAudioSave = ({
   const updateAutosave = async (blob: Blob) => {
     const latest = getVernacularMediaRec(passageId, memory);
     if (!latest || !isAutosaveMedia(latest)) return false;
-    const onServer = Boolean(latest.keys?.remoteId);
-    if (onServer === offline) return false;
-    if (!(await updateMedia(latest, audioFile(blob, AutosaveSuffix))))
-      return false;
+    const isFileOnServer = Boolean(latest.keys?.remoteId);
+    if (isFileOnServer === offline) return false;
+    await updateMedia(latest, audioFile(blob, AutosaveSuffix));
     onStored(blob);
     return true;
   };
 
   const autosave = async (blob: Blob) => {
     if (!(await updateAutosave(blob))) await saveAs(blob, AutosaveSuffix);
+    // An autosave that failed to upload earlier holds older audio than this one.
+    clearPendingUploads(
+      memory?.keyMap as RecordKeyMap,
+      plan,
+      passageId,
+      isAutosavePending
+    );
     return blob;
   };
 

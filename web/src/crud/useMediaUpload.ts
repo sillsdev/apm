@@ -27,7 +27,7 @@ import { toError } from '../utils/toError';
 import path from 'path-browserify';
 import type { PendingRestoreInput } from '../store/upload/pendingMediaUploads';
 import { findRecords } from './tryFindRecord';
-import { compressAudioFile } from '../utils/audioUtils';
+import { compressAudioFile } from '../utils/compressAudioFile';
 
 /**
  * The values that become the uploaded mediafile (its attributes and

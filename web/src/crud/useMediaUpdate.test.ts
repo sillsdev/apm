@@ -1,5 +1,4 @@
 import { renderHook } from '@testing-library/react';
-import { AxiosError, AxiosResponse } from 'axios';
 import { RecordOperation, RecordTransformBuilder } from '@orbit/records';
 import type { MediaFileD } from '../model';
 
@@ -44,7 +43,7 @@ jest.mock('../utils', () => ({
   Severity: { info: 'info' },
 }));
 
-jest.mock('../utils/audioUtils', () => ({
+jest.mock('../utils/compressAudioFile', () => ({
   compressAudioFile: (...args: unknown[]) => mockCompress(...args),
 }));
 
@@ -93,7 +92,7 @@ describe('useMediaUpdate', () => {
   });
 
   it('uploads the compressed audio to a fresh upload URL for a server record', async () => {
-    await expect(updateMedia()(media('7'), recorded)).resolves.toBe(true);
+    await updateMedia()(media('7'), recorded);
 
     expect(mockCompress).toHaveBeenCalledWith(
       recorded,
@@ -113,20 +112,7 @@ describe('useMediaUpdate', () => {
     expect(mockEvict).toHaveBeenCalledWith('old.ogg');
   });
 
-  it('resolves false when the server no longer has the record', async () => {
-    mockAxiosGet.mockRejectedValueOnce(
-      new AxiosError('Not Found', undefined, undefined, undefined, {
-        status: 404,
-      } as AxiosResponse)
-    );
-
-    await expect(updateMedia()(media('7'), recorded)).resolves.toBe(false);
-
-    expect(mockUploadFile).not.toHaveBeenCalled();
-    expect(mockEvict).not.toHaveBeenCalled();
-  });
-
-  it('throws on any other failure', async () => {
+  it('throws when the upload fails', async () => {
     mockUploadFile.mockRejectedValueOnce(new Error('put failed'));
 
     await expect(updateMedia()(media('7'), recorded)).rejects.toThrow(
@@ -137,7 +123,7 @@ describe('useMediaUpdate', () => {
   });
 
   it('points a local record at a new local file', async () => {
-    await expect(updateMedia()(media(), recorded)).resolves.toBe(true);
+    await updateMedia()(media(), recorded);
 
     expect(mockAxiosGet).not.toHaveBeenCalled();
     expect(mockWriteFileLocal).toHaveBeenCalledWith(compressed);

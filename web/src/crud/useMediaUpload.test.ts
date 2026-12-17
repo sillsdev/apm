@@ -55,7 +55,7 @@ const mockCompressAudioFile = jest.fn(
   (file: File, _mimeType?: string, _onError?: (err: Error) => void) =>
     Promise.resolve(file)
 );
-jest.mock('../utils/audioUtils', () => ({
+jest.mock('../utils/compressAudioFile', () => ({
   compressAudioFile: (
     file: File,
     mimeType?: string,
