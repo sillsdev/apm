@@ -6,6 +6,8 @@ interface IUploadProps {
 
 const mockUpload = jest.fn();
 let mockGlobals: Record<string, unknown> = {};
+// What passageDefaultFilename gives now; it follows the passage's latest version.
+let mockFileBase = 'base';
 
 jest.mock('react-redux', () => ({ useSelector: jest.fn() }));
 
@@ -13,14 +15,19 @@ jest.mock('../../context/useGlobal', () => ({
   useGlobal: (key: string) => [mockGlobals[key], jest.fn()],
 }));
 
+// The same objects on every render, as in the app: the context replaces its
+// passage only when the user moves to another one.
+const mockPassage = { id: 'p1' };
+const mockGetSharedResource = jest.fn();
+
 jest.mock('../../context/usePassageDetailContext', () => () => ({
-  passage: { id: 'p1' },
+  passage: mockPassage,
   currentstep: 'step1',
 }));
 
 jest.mock('../../crud', () => ({
   VernacularTag: null,
-  useSharedResRead: () => ({ getSharedResource: jest.fn() }),
+  useSharedResRead: () => ({ getSharedResource: mockGetSharedResource }),
   // An upload reports to the callback of the render that started it, so a save
   // running across an edit must still report the audio it stored.
   useMediaUpload: (props: IUploadProps) => (files: File[], silent?: boolean) =>
@@ -39,7 +46,7 @@ jest.mock('../../crud/useStepTool', () => ({
 }));
 
 jest.mock('../../utils/passageDefaultFilename', () => ({
-  passageDefaultFilename: () => 'base',
+  passageDefaultFilename: () => mockFileBase,
 }));
 
 import {
@@ -124,6 +131,7 @@ describe('usePassageAudioSave', () => {
     jest.useFakeTimers();
     mockUpload.mockReset();
     mockUpload.mockImplementation(succeed);
+    mockFileBase = 'base';
     mockGlobals = {
       offline: false,
       connected: true,
@@ -343,6 +351,61 @@ describe('usePassageAudioSave', () => {
       expect(onStored).not.toHaveBeenCalled();
       expect(removeAllAutosaves).not.toHaveBeenCalled();
       expect(result.current.saving).toBe(false);
+    });
+
+    // TT-7904: web Upload Pending takes a file of the same name and size for a
+    // retry of the same recording, so a later version must not reuse the name.
+    describe('a later version, without leaving the step', () => {
+      const storeVersions = () => {
+        let version = 2;
+        mockFileBase = 'base_v2';
+        mockUpload.mockImplementation(async (files, props) => {
+          version += 1;
+          mockFileBase = `base_v${version}`;
+          await succeed(files, props);
+        });
+      };
+
+      it('gets its own name when Saved after a Save', async () => {
+        storeVersions();
+        const { result, update } = setup({ enabled: false });
+
+        await act(async () => void (await result.current.save()));
+        update({ savedBlob: wavBlob, currentBlob: webmBlob });
+        await act(async () => void (await result.current.save()));
+
+        expect(uploadedNames()).toEqual(['base_v2.wav', 'base_v3.webm']);
+      });
+
+      it('gets its own name after an autosave was made permanent', async () => {
+        storeVersions();
+        const { result, update } = setup();
+
+        await elapse(AutosaveIntervalMs);
+        update({ savedBlob: wavBlob });
+        await act(async () => void (await result.current.save()));
+        expect(promoteAutosave).toHaveBeenCalled();
+        update({ savedBlob: wavBlob, currentBlob: webmBlob });
+        await elapse(AutosaveIntervalMs);
+
+        expect(uploadedNames()).toEqual([
+          'base_v2_autosave.wav',
+          'base_v3_autosave.webm',
+        ]);
+      });
+
+      it('keeps the name when a failed Save is tried again', async () => {
+        storeVersions();
+        mockUpload.mockImplementationOnce(fail);
+        const { result } = setup({ enabled: false });
+
+        await act(async () => {
+          await expect(result.current.save()).rejects.toThrow('upload failed');
+        });
+        await act(async () => void (await result.current.save()));
+
+        expect(uploadedNames()).toEqual(['base_v2.wav', 'base_v2.wav']);
+      });
     });
   });
 });

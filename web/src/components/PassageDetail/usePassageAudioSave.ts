@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useSelector } from 'react-redux';
 import { useGlobal } from '../../context/useGlobal';
@@ -57,7 +57,10 @@ export const usePassageAudioSave = ({
   // The running autosave or save, resolving to the audio it stored.
   const [saving, setSaving] = useState<Promise<typeof currentBlob>>();
 
-  const fileBase = useMemo(() => {
+  // Read at each save, not once per step: the name carries the next version
+  // number, and web Upload Pending takes a file of the same name and size for
+  // a retry of the same recording (TT-7904).
+  const nextFileBase = () => {
     const sr = getSharedResource(passage);
     return passageDefaultFilename(
       passage,
@@ -70,8 +73,7 @@ export const usePassageAudioSave = ({
       allBookData,
       sr?.attributes.title
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [getSharedResource, passage, plan, offline, toolSettings, allBookData]);
+  };
 
   const autosaveProps = { memory, passageId, planId: plan, offline, reporter };
 
@@ -89,7 +91,7 @@ export const usePassageAudioSave = ({
 
   const saveAs = async (blob: Blob, suffix = '') => {
     const ext = extensionFromAudioContentType(blob.type);
-    const name = `${fileBase}${suffix}.${ext}`;
+    const name = `${nextFileBase()}${suffix}.${ext}`;
     const silent = suffix === AutosaveSuffix;
     await upload([new File([blob], name, { type: blob.type })], silent);
     return blob;
