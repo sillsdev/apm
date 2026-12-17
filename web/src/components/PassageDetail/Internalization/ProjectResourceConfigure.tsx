@@ -17,8 +17,6 @@ import {
   SectionResource,
   BookName,
   IState,
-  Passage,
-  Plan,
 } from '../../../model';
 import {
   Box,
@@ -42,7 +40,9 @@ import { findRecord } from '../../../crud/tryFindRecord';
 import { related } from '../../../crud/related';
 import { useOrganizedBy } from '../../../crud/useOrganizedBy';
 import { sectionLabel } from '../../../crud/section';
-import { passageCompare, passageRefText } from '../../../crud/passage';
+import { passageRefText } from '../../../crud/passage';
+import { findFlatSectionRefPassage } from '../../../crud/flatSectionRefPassage';
+import { takesOwnSegment } from './takesOwnSegment';
 import {
   resourceSelector,
   sharedSelector,
@@ -178,12 +178,12 @@ interface ICell {
    * When set, the cell shows a localized label derived from this row's
    * passage/section at render time (see `handleValueRenderer`) instead of
    * `value`. Kept as the source (not a pre-rendered string) so the label
-   * follows a runtime language change; `value` keeps the original reference
-   * string used to build the saved resource topic.
+   * follows a runtime language change; `value` keeps the reference string
+   * used for copy, paste-matching and the saved resource topic.
    */
   info?: IInfo;
-  /** Flat-plan section row: the passage holding the section's reference. */
-  refPassage?: Passage;
+  /** Flat-plan section row: id of the passage holding the section's reference. */
+  refPassageId?: string;
   readOnly?: boolean;
   width?: number;
   className?: string;
@@ -291,23 +291,6 @@ export const ProjectResourceConfigure = (props: IProps) => {
     setDatax(newData);
     dataRef.current = newData;
   };
-
-  const flatRefPassage = (info: IInfo) => {
-    const plan = findRecord(memory, 'plan', related(info.section, 'plan')) as
-      Plan | undefined;
-    if (!plan?.attributes?.flat) return undefined;
-    const ids = (related(info.section, 'passages') ?? []) as RecordIdentity[];
-    return ids
-      .map((p) => findRecord(memory, 'passage', p.id) as Passage | undefined)
-      .filter((p): p is Passage => Boolean(p?.attributes?.reference))
-      .sort(passageCompare)[0];
-  };
-
-  const isSegmentRow = (info: IInfo[], ix: number) =>
-    info[ix]?.passage !== undefined ||
-    !info.some(
-      (o) => o.passage !== undefined && o.section?.id === info[ix]?.section?.id
-    );
   // TODO cleanup in next PR: this only mounts on the wizard's Configure step,
   // after `items` is set, so the table could be built once as lazy initial state
   // instead of in an effect (mind the handleSegment call).
@@ -336,9 +319,20 @@ export const ProjectResourceConfigure = (props: IProps) => {
         // `value` keeps the original reference (feeds the saved topic, copy, and
         // paste-matching); `info` drives the localized row label rendered on
         // screen, recomputed per render so it tracks language changes.
-        const cells = rowCells(['', fullReference(v), '']);
+        // A flat section stores its passage's reference, the same text it
+        // shows, so a spreadsheet of the displayed references pastes back.
+        const refPassage = v.passage
+          ? undefined
+          : findFlatSectionRefPassage(memory, v.section);
+        const cells = rowCells([
+          '',
+          refPassage
+            ? passageRefText(refPassage, labelBookData)
+            : fullReference(v),
+          '',
+        ]);
         cells[ColName.Ref].info = v;
-        if (!v.passage) cells[ColName.Ref].refPassage = flatRefPassage(v);
+        cells[ColName.Ref].refPassageId = refPassage?.id;
         newData.push(cells);
       });
       infoRef.current = newInfo;
@@ -451,7 +445,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
   const loadPastedSegments = (newData: ICell[][]) => {
     const duration = media?.attributes.duration || 0;
     const segBoundaries = newData
-      .filter((r, i) => i > 0 && isSegmentRow(infoRef.current, i - 1))
+      .filter((r, i) => i > 0 && takesOwnSegment(infoRef.current, i - 1))
       .map((s) => s[ColName.Limits].value); //should be like "0.0-34.9"
     let regs = segBoundaries
       .map((b: string) => {
@@ -568,7 +562,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
     const secI = new Map<number, number>();
     regions.forEach((r) => {
       const v = prettySegment(r);
-      while (ix < ilen && !isSegmentRow(infoRef.current, ix)) {
+      while (ix < ilen && !takesOwnSegment(infoRef.current, ix)) {
         secI.set(infoRef.current[ix].secNum, ix + 1);
         ix += 1;
         newData.push(dataRef.current[ix]);
@@ -648,7 +642,11 @@ export const ProjectResourceConfigure = (props: IProps) => {
   // the saved topic) so a row with missing info never shows a blank cell.
   const handleValueRenderer = (cell: ICell) => {
     if (!cell.info) return cell.value;
-    const refPassage = cell.info.passage ?? cell.refPassage;
+    const refPassage =
+      cell.info.passage ??
+      (cell.refPassageId
+        ? findRecord(memory, 'passage', cell.refPassageId)
+        : undefined);
     const label = refPassage
       ? passageRefText(refPassage, labelBookData)
       : sectionLabel(cell.info.section, organizedBy);

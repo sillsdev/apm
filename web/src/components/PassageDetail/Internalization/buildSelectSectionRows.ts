@@ -2,6 +2,7 @@ import { BookName, PassageD, SectionD } from '../../../model';
 import { related } from '../../../crud/related';
 import { sectionCompare, sectionLabel } from '../../../crud/section';
 import { passageCompare, passageRefText } from '../../../crud/passage';
+import { flatSectionRefPassage } from '../../../crud/flatSectionRefPassage';
 import { passageTypeFromRef } from '../../../control/passageTypeFromRef';
 import { PassageTypeEnum } from '../../../model/passageType';
 
@@ -40,17 +41,19 @@ export function buildSelectSectionRows(opts: {
         )
         .sort(passageCompare);
       const passageCount = sectionPassages.length;
+      const refPassage = isFlat
+        ? flatSectionRefPassage(sectionPassages)
+        : undefined;
       rowData.push({
         id: id++,
         // section/passage are InitializedRecords here, so `id` is always a
         // defined string — no `?? ''` fallback (which could seed duplicate
         // empty-string keys and break selection mapping).
         recId: section.id,
-        // A flat section's book/reference live on its single passage.
-        name:
-          isFlat && sectionPassages[0]?.attributes?.reference
-            ? passageRefText(sectionPassages[0], bookData)
-            : sectionLabel(section, organizedBy),
+        // A flat section's book/reference live on its passage.
+        name: refPassage
+          ? passageRefText(refPassage, bookData)
+          : sectionLabel(section, organizedBy),
         passages: passageCount.toString(),
         parentId: '',
         kind: 'section',

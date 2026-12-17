@@ -58,6 +58,32 @@ describe('buildSelectSectionRows', () => {
     expect(rows.map((r) => r.name)).toEqual(['Gen 4:1-13', 'Section 2']);
   });
 
+  it('labels a flat section with no passages by its name', () => {
+    const rows = buildSelectSectionRows({
+      sections: [section('s1', 1)],
+      passages: [],
+      bookData: [],
+      planId: 'plan-1',
+      isFlat: true,
+      organizedBy,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].name).toBe('Section 1');
+    expect(rows[0].passages).toBe('0');
+  });
+
+  it('labels a flat section by its first referenced passage', () => {
+    const rows = buildSelectSectionRows({
+      sections: [section('s1', 1)],
+      passages: [passage('p1', 's1', 1, ''), passage('p2', 's1', 2, '5:1-3')],
+      bookData: [{ code: 'GEN', abbr: 'Gen' } as BookName],
+      planId: 'plan-1',
+      isFlat: true,
+      organizedBy,
+    });
+    expect(rows[0].name).toBe('Gen 5:1-3');
+  });
+
   it('labels a non-flat section by its name', () => {
     const rows = buildSelectSectionRows({
       sections: [section('s1', 1)],
