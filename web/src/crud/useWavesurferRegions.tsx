@@ -1038,12 +1038,7 @@ export function useWaveSurferRegions(
     // Re-apply recorded-boundary locks after loading regions (TT-7666).
     applyBoundaryEditability();
     onRegion(regarray.length, newRegions);
-    // A single-region player shows only the region it was given, so select it;
-    // the default index describes a previous selection, not this region.
-    const defaultRegion = singleRegionRef.current
-      ? regarray[0]
-      : regarray[defaultRegionIndex];
-    onRegionGoTo(defaultRegion?.start ?? 0);
+    onRegionGoTo(regarray[defaultRegionIndex]?.start ?? 0);
     loadingRef.current = false;
 
     if (savedMarkers) wsAddMarkers(savedMarkers);
