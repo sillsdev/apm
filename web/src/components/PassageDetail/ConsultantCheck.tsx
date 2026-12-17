@@ -14,7 +14,6 @@ import {
 import { OrgWorkflowStep, Passage, PassageD } from '../../model';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import {
-  ToolSlug,
   findRecord,
   ArtifactTypeSlug,
   useLocalizedArtifactType,
@@ -22,6 +21,11 @@ import {
   useUpdateRecord,
   orgDefaultConsCheckComp,
 } from '../../crud';
+import {
+  consultantCheckItems,
+  isPriorVersionReview,
+  stepToolSlug,
+} from './consultantCheckSource';
 import ConsultantCheckReview from './ConsultantCheckReview';
 import { Button, ActionRow, GrowingDiv } from '../../control';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -72,6 +76,7 @@ export function ConsultantCheck() {
     passage,
     section,
     sharedResource,
+    rowData,
   } = usePassageDetailContext();
   const { canDoSectionStep } = useStepPermissions();
   const hasPermission =
@@ -96,6 +101,12 @@ export function ConsultantCheck() {
   const handleChange = (event: React.SyntheticEvent, newValue: number) => {
     setValue(newValue);
   };
+
+  const isPriorVersion = (item: ArtifactTypeSlug) =>
+    isPriorVersionReview(rowData, item);
+  // Compare view marks every compared item at once, so any of them blocks it.
+  const isMarkBlocked = (item: ArtifactTypeSlug) =>
+    (compare.length <= 1 ? [item] : [item, ...compare]).some(isPriorVersion);
 
   const handleCompareOpen = (val?: boolean) => {
     setOpen(val ?? !open);
@@ -166,7 +177,12 @@ export function ConsultantCheck() {
     } catch {
       // ignore errors here
     }
-    if (newApproved.length >= checkItems.length && !stepComplete(currentstep)) {
+    // An item approved before the vernacular changed must not complete the step.
+    if (
+      newApproved.length >= checkItems.length &&
+      !checkItems.some(isPriorVersion) &&
+      !stepComplete(currentstep)
+    ) {
       await setStepComplete(currentstep, true);
       gotoNextStep();
     }
@@ -194,42 +210,12 @@ export function ConsultantCheck() {
       if (newCompare) {
         setCompare(newCompare as ArtifactTypeSlug[]);
       }
-      let newItems: ArtifactTypeSlug[] = [];
-      workflow.forEach((wf) => {
+      const tools = workflow.map((wf) => {
         const wfRec = findRecord(memory, 'orgworkflowstep', wf.id) as
           OrgWorkflowStep | undefined;
-        let tool = undefined;
-        try {
-          const toolData = wfRec?.attributes.tool;
-          const toolJson = toolData ? JSON.parse(toolData) : {};
-          tool = toolJson.tool;
-        } catch {
-          // ignore errors here
-        }
-        if (
-          tool === ToolSlug.Record &&
-          !newItems.includes(ArtifactTypeSlug.Vernacular)
-        ) {
-          newItems = [ArtifactTypeSlug.Vernacular, ...newItems];
-        } else if (
-          tool === ToolSlug.PhraseBackTranslate &&
-          !newItems.includes(ArtifactTypeSlug.PhraseBackTranslation)
-        ) {
-          newItems = [ArtifactTypeSlug.PhraseBackTranslation, ...newItems];
-        } else if (
-          tool === ToolSlug.WholeBackTranslate &&
-          !newItems.includes(ArtifactTypeSlug.WholeBackTranslation)
-        ) {
-          newItems = [ArtifactTypeSlug.WholeBackTranslation, ...newItems];
-        } else if (
-          tool === ToolSlug.Community &&
-          !newItems.includes(ArtifactTypeSlug.QandA)
-        ) {
-          newItems = [ArtifactTypeSlug.QandA, ...newItems];
-          newItems = [ArtifactTypeSlug.Retell, ...newItems];
-        }
+        return stepToolSlug(wfRec?.attributes.tool);
       });
-      setCheckItems(newItems);
+      setCheckItems(consultantCheckItems(tools));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workflow]);
@@ -332,7 +318,7 @@ export function ConsultantCheck() {
               <Button
                 data-testid="pri-button"
                 color="primary"
-                disabled={!hasPermission}
+                disabled={!hasPermission || isMarkBlocked(item)}
                 onClick={handleChecked(item)}
               >
                 {t.checked}

@@ -42,6 +42,7 @@ jest.mock('react-redux', () => ({
   useSelector: () => ({
     noMedia: 'No Media',
     noTranscription: 'No Transcription',
+    priorVersion: 'From version {0}, current is {1}',
   }),
   shallowEqual: jest.fn(),
 }));
@@ -361,5 +362,65 @@ describe('ConsultantCheckReview', () => {
     );
     expect(screen.getByText('transcription PBT (1)')).not.toBe(null);
     expect(screen.getByText('transcription PBT (2)')).not.toBe(null);
+  });
+
+  describe('after a new vernacular version is recorded', () => {
+    const vernacular = (versionNumber: number) =>
+      ({
+        artifactTypeSlug: 'vernacular',
+        isVernacular: true,
+        mediafile: {
+          id: `v${versionNumber}`,
+          type: 'mediafile',
+          attributes: { versionNumber, segments: '[]' },
+        },
+      }) as unknown as IRow;
+    const backTranslation = (slug: ArtifactTypeSlug, version: number) =>
+      ({
+        artifactTypeSlug: slug,
+        isVernacular: false,
+        mediafile: {
+          id: `bt${version}`,
+          type: 'mediafile',
+          attributes: {
+            versionNumber: 1,
+            transcription: `translation of version ${version}`,
+          },
+          relationships: {
+            sourceMedia: { data: { type: 'mediafile', id: `v${version}` } },
+          },
+        },
+      }) as unknown as IRow;
+
+    it.each([
+      ArtifactTypeSlug.WholeBackTranslation,
+      ArtifactTypeSlug.PhraseBackTranslation,
+    ])('shows the %s of the earlier version with a warning', (slug) => {
+      mockMediafileId = 'v2';
+      mockRowData = [vernacular(2), vernacular(1), backTranslation(slug, 1)];
+      render(<ConsultantCheckReview item={slug} />);
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'From version 1, current is 2'
+      );
+      expect(screen.getByText('translation of version 1')).toBeInTheDocument();
+      expect(screen.queryByTestId('no-media')).not.toBeInTheDocument();
+    });
+
+    it('shows only the current back translation, without a warning, once there is one', () => {
+      const slug = ArtifactTypeSlug.WholeBackTranslation;
+      mockMediafileId = 'v2';
+      mockRowData = [
+        vernacular(2),
+        vernacular(1),
+        backTranslation(slug, 1),
+        backTranslation(slug, 2),
+      ];
+      render(<ConsultantCheckReview item={slug} />);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByText('translation of version 2')).toBeInTheDocument();
+      expect(
+        screen.queryByText('translation of version 1')
+      ).not.toBeInTheDocument();
+    });
   });
 });

@@ -53,7 +53,7 @@ export const PassageDetailStepComplete = () => {
     setView('');
   }, isNavigationBlocked);
   const { isChanged } = useContext(UnsavedContext).state;
-  const { complete, toggleComplete } = useToggleStepComplete();
+  const { blocked, complete, toggleComplete } = useToggleStepComplete();
 
   const hasPermission =
     canDoSectionStep(currentstep, section) &&
@@ -129,6 +129,7 @@ export const PassageDetailStepComplete = () => {
           !hasPermission ||
           view !== '' ||
           recording ||
+          (blocked && !complete) ||
           boldRecordCheckboxDisabled
         }
       />
@@ -137,7 +138,7 @@ export const PassageDetailStepComplete = () => {
         sx={{ color: 'primary.light', flexShrink: 0 }}
         title={t.setNext}
         onClick={handleSetCompleteTo}
-        disabled={!canAlwaysDoStep() || view !== ''}
+        disabled={!canAlwaysDoStep() || view !== '' || blocked}
       >
         <ChecklistIcon id="step-next" />
       </IconButton>
