@@ -203,7 +203,11 @@ export const nextUpload =
           if (pendingIdToClear) {
             removePendingMediaUpload(pendingIdToClear);
           }
-          removeMatchingPendingUploads(pendingIdentity());
+          // A Retry clears only its own row. Its record may now name the
+          // passage by the server id, as a later take of the same name does,
+          // and that take was never sent (TT-7904).
+          if (!pendingUploadIdToClearOnSuccess)
+            removeMatchingPendingUploads(pendingIdentity());
         } else if (uploadPendingKey) {
           await settleOnDevice({
             key: uploadPendingKey,

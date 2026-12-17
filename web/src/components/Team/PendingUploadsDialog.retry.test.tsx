@@ -327,11 +327,15 @@ describe('PendingUploadsDialog Retry (TT-7363 / TT-7720)', () => {
       globals.coordinator = undefined;
     });
 
-    const addPending = (originalFile: string, passageId: string) => {
+    const addPending = (
+      originalFile: string,
+      passageId: string,
+      localAbsolutePath = `C:/mock/media/${originalFile}`
+    ) => {
       const pending =
         require('../../store/upload/pendingMediaUploads') as typeof import('../../store/upload/pendingMediaUploads');
       pending.appendPendingMediaUpload({
-        localAbsolutePath: `C:/mock/media/${originalFile}`,
+        localAbsolutePath,
         fileSize: 3,
         uploadType: UploadType.Media,
         record: {
@@ -347,7 +351,7 @@ describe('PendingUploadsDialog Retry (TT-7363 / TT-7720)', () => {
       return pending;
     };
 
-    const clickAndSettle = async (label: string) => {
+    const clickAndSettle = async (label: string, nth = 0) => {
       const axiosForActions = require('axios').default ?? require('axios');
       const post = axiosForActions.post as jest.Mock;
       post.mockResolvedValue(vndResponse as never);
@@ -363,7 +367,7 @@ describe('PendingUploadsDialog Retry (TT-7363 / TT-7720)', () => {
         })
       );
       await act(async () => {
-        screen.getByText(label).closest('button')?.click();
+        screen.getAllByText(label)[nth].closest('button')?.click();
         for (let i = 0; i < 60; i += 1) {
           await new Promise((resolve) => setTimeout(resolve, 0));
         }
@@ -383,6 +387,25 @@ describe('PendingUploadsDialog Retry (TT-7363 / TT-7720)', () => {
 
       expect(sentPassages).toEqual(['321']);
       expect(pending.loadPendingMediaUploads()).toHaveLength(0);
+    });
+
+    // Saved before and after the passage reached the server: the same file
+    // name, but each row names the passage by a different id.
+    it('Retry leaves another take of the passage in the list', async () => {
+      writtenPaths.add('C:/mock/media/later/sent.mp3');
+      addPending('sent.mp3', 'p-sent');
+      const pending = addPending(
+        'sent.mp3',
+        '321',
+        'C:/mock/media/later/sent.mp3'
+      );
+
+      const { sentPassages } = await clickAndSettle('Retry', 0);
+
+      expect(sentPassages).toEqual(['321']);
+      expect(
+        pending.loadPendingMediaUploads().map((p) => p.localAbsolutePath)
+      ).toEqual(['C:/mock/media/later/sent.mp3']);
     });
 
     it('waits in the list while the passage is not on the server, and the next one goes', async () => {
