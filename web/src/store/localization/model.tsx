@@ -405,6 +405,7 @@ export interface IConsultantCheckStrings extends Localize.LocalizedStringsMethod
     "language": string;
     "noMedia": string;
     "noTranscription": string;
+    "priorVersion": string;
     "transcription": string;
 };
 
