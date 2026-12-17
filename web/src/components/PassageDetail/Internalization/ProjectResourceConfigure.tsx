@@ -318,13 +318,13 @@ export const ProjectResourceConfigure = (props: IProps) => {
       newInfo.forEach((v) => {
         const chunkMedia =
           media && v.section
-            ? findProjectResourceMedia(
-                media,
-                v,
+            ? findProjectResourceMedia({
+                sourceMedia: media,
+                info: v,
                 mediafiles,
                 sectionResources,
-                resourceTypeId
-              )
+                resourceTypeId,
+              })
             : undefined;
         const title = readChunkTitle(chunkMedia?.attributes.segments);
         // `value` keeps the original reference (feeds the saved topic, copy, and
@@ -376,6 +376,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
               limitValue,
               mediafiles,
               sectionResources,
+              resourceTypeId,
             });
           }
           setComplete(Math.min((ix * 100) / total, 100));

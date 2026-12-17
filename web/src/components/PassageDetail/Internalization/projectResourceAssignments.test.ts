@@ -232,35 +232,35 @@ describe('findProjectResourceMedia', () => {
     const backTranslation = passageMedia('bt', 'passage-1', 'bt-type');
     const copy = passageMedia('copy', 'passage-1');
     expect(
-      findProjectResourceMedia(
-        source,
-        { passage, section } as IInfo,
-        [backTranslation, copy],
-        [],
-        'resource-type'
-      )
+      findProjectResourceMedia({
+        sourceMedia: source,
+        info: { passage, section } as IInfo,
+        mediafiles: [backTranslation, copy],
+        sectionResources: [],
+        resourceTypeId: 'resource-type',
+      })
     ).toBe(copy);
   });
 
   it("finds a section's copy through its SectionResource", () => {
     expect(
-      findProjectResourceMedia(
-        source,
-        { section } as IInfo,
-        [passageMedia('copy', 'passage-1'), sectionMedia],
-        [sectionResource]
-      )
+      findProjectResourceMedia({
+        sourceMedia: source,
+        info: { section } as IInfo,
+        mediafiles: [passageMedia('copy', 'passage-1'), sectionMedia],
+        sectionResources: [sectionResource],
+      })
     ).toBe(sectionMedia);
   });
 
   it('finds nothing for an item without a copy', () => {
     expect(
-      findProjectResourceMedia(
-        source,
-        { section: { id: 'section-2' } } as IInfo,
-        [sectionMedia],
-        [sectionResource]
-      )
+      findProjectResourceMedia({
+        sourceMedia: source,
+        info: { section: { id: 'section-2' } } as IInfo,
+        mediafiles: [sectionMedia],
+        sectionResources: [sectionResource],
+      })
     ).toBeUndefined();
   });
 });

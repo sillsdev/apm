@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { useGlobal } from '../../../context/useGlobal';
 import {
   MediaFile,
@@ -12,12 +11,7 @@ import {
   RecordOperation,
   RecordTransformBuilder,
 } from '@orbit/records';
-import {
-  ArtifactTypeSlug,
-  related,
-  useArtifactType,
-  useSecResCreate,
-} from '../../../crud';
+import { related, useSecResCreate } from '../../../crud';
 import {
   getSegments,
   prettySegment,
@@ -42,19 +36,17 @@ interface IProps {
   limitValue: string;
   mediafiles: MediaFile[];
   sectionResources: SectionResource[];
+  /**
+   * Artifact type id of a chunk (`resource` slug), the same one the caller
+   * used to find the chunks it shows.
+   */
+  resourceTypeId: string | null | undefined;
 }
 
 export const useProjectResourceSave = () => {
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
   const { AddSectionResource } = useSecResCreate({} as RecordIdentity);
-  const { getTypeId } = useArtifactType();
-
-  const resourceType = useMemo(
-    () => getTypeId(ArtifactTypeSlug.Resource) || '',
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
-  );
 
   return async (props: IProps) => {
     const {
@@ -66,16 +58,17 @@ export const useProjectResourceSave = () => {
       limitValue,
       mediafiles,
       sectionResources,
+      resourceTypeId,
     } = props;
     const topic = topicIn;
     const ops: RecordOperation[] = [];
-    const medResRec = findProjectResourceMedia(
-      media,
-      i,
+    const medResRec = findProjectResourceMedia({
+      sourceMedia: media,
+      info: i,
       mediafiles,
       sectionResources,
-      resourceType
-    );
+      resourceTypeId,
+    });
 
     if (medResRec) {
       const attr = medResRec.attributes;
@@ -188,7 +181,7 @@ export const useProjectResourceSave = () => {
           newMedia as MediaFileD,
           'artifactType',
           'artifacttype',
-          resourceType,
+          resourceTypeId ?? undefined,
           user
         )
       );

@@ -32,20 +32,32 @@ const derivedResourceMedia = (
       (!resourceTypeId || related(media, 'artifactType') === resourceTypeId)
   );
 
+interface FindResourceMediaProps {
+  sourceMedia: MediaFile;
+  /** The passage or section to find the copy for. */
+  info: IInfo;
+  mediafiles: MediaFile[];
+  sectionResources: SectionResource[];
+  /** Artifact type id of a derived resource copy (`resource` slug). */
+  resourceTypeId?: string | null;
+}
+
 /**
  * The copy of `sourceMedia` already made for this passage or section, if any:
  * the reverse of {@link getProjectResourceAssignments} for one item.
  */
-export const findProjectResourceMedia = (
-  sourceMedia: MediaFile,
-  i: IInfo,
-  mediafiles: MediaFile[],
-  sectionResources: SectionResource[],
-  resourceTypeId?: string | null
-): MediaFile | undefined => {
+export const findProjectResourceMedia = ({
+  sourceMedia,
+  info,
+  mediafiles,
+  sectionResources,
+  resourceTypeId,
+}: FindResourceMediaProps): MediaFile | undefined => {
   const copies = derivedResourceMedia(sourceMedia, mediafiles, resourceTypeId);
-  if (i.passage)
-    return copies.find((media) => related(media, 'passage') === i.passage?.id);
+  if (info.passage)
+    return copies.find(
+      (media) => related(media, 'passage') === info.passage?.id
+    );
   // A section copy has no passage; its section is on its SectionResource.
   return copies.find(
     (media) =>
@@ -53,7 +65,7 @@ export const findProjectResourceMedia = (
       sectionResources.some(
         (resource) =>
           related(resource, 'mediafile') === media.id &&
-          related(resource, 'section') === i.section.id
+          related(resource, 'section') === info.section.id
       )
   );
 };
