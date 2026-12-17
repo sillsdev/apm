@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useSelector } from 'react-redux';
 import { useGlobal } from '../../context/useGlobal';
@@ -56,8 +56,10 @@ export const usePassageAudioSave = ({
   const { getSharedResource } = useSharedResRead();
   // The running autosave or save, resolving to the audio it stored.
   const [saving, setSaving] = useState<Promise<typeof currentBlob>>();
+  // The audio whose upload failed or is still running, and its name.
+  const failedAttempt = useRef<{ blob: Blob; fileBase: string }>(undefined);
 
-  // Read at each save, not once per step: the name carries the next version
+  // Read for each new take, not once per step: the name carries the next version
   // number, and web Upload Pending takes a file of the same name and size for
   // a retry of the same recording (TT-7904).
   const nextFileBase = () => {
@@ -91,9 +93,16 @@ export const usePassageAudioSave = ({
 
   const saveAs = async (blob: Blob, suffix = '') => {
     const ext = extensionFromAudioContentType(blob.type);
-    const name = `${nextFileBase()}${suffix}.${ext}`;
+    // Another try at the same audio keeps its name, so it fills the version a
+    // failed upload left on the server. A sync may have brought that version
+    // here, and the next number would then make a duplicate (TT-7904).
+    const failed = failedAttempt.current;
+    const fileBase = failed?.blob === blob ? failed.fileBase : nextFileBase();
+    const name = `${fileBase}${suffix}.${ext}`;
     const silent = suffix === AutosaveSuffix;
+    failedAttempt.current = { blob, fileBase };
     await upload([new File([blob], name, { type: blob.type })], silent);
+    failedAttempt.current = undefined;
     return blob;
   };
 
