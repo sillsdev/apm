@@ -389,7 +389,7 @@ export function PassageDetailRecord() {
         }}
       >
         <Box>
-          {!isBoldWorkflow && vernacularVersionCount > 1 && (
+          {!isBoldWorkflow && canRecord && vernacularVersionCount > 1 && (
             <Button
               id="pdRecordVersions"
               title={ts.versionHistory}
