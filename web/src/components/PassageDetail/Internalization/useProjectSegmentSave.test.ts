@@ -100,4 +100,34 @@ describe('useProjectSegmentSave', () => {
       '{"regions":[{"start":0,"end":10}]}'
     );
   });
+
+  const noteOps = async (note: string | undefined, suffix: string) => {
+    const { result } = renderHook(() => useProjectSegmentSave());
+    const media = {
+      type: 'mediafile',
+      id: 'media-1',
+      attributes: { segments: '{}', note },
+    } as unknown as MediaFile;
+    await result.current({ media, segments: '{}', suffix });
+    const updateFn = mockUpdate.mock.calls[0][0] as (t: any) => any[];
+    const t = {
+      replaceAttribute: (record: any, attribute: string, value: any) => ({
+        toOperation: () => ({ op: 'replaceAttribute', attribute, value }),
+      }),
+      replaceRelatedRecord: () => ({
+        toOperation: () => ({ op: 'replaceRelatedRecord' }),
+      }),
+    };
+    return updateFn(t).filter((op) => op.attribute === 'note');
+  };
+
+  it('saves the suffix in the source media note', async () => {
+    expect(await noteOps(undefined, 'v2')).toEqual([
+      { op: 'replaceAttribute', attribute: 'note', value: 'v2' },
+    ]);
+  });
+
+  it('leaves an unchanged note alone', async () => {
+    expect(await noteOps('v2', 'v2')).toEqual([]);
+  });
 });
