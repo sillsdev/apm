@@ -13,6 +13,7 @@ import Bugsnag from '@bugsnag/js';
 import { orbitReset } from '../crud/orbitReset';
 import { markNeedItfSyncOnDisconnect } from './needItfSync';
 import { startItfOnReconnect } from './itfReconnectRun';
+import { isRemoteQueueHeldUntilReconnect } from './remoteQueueHold';
 
 export function Online(doCheck: boolean, cb: (result: boolean) => void): void {
   const opts = {
@@ -93,7 +94,13 @@ export const useCheckOnline = (label: string) => {
       // the queue while already online re-fires non-network failures (e.g. 403
       // on passagestatechanges) and can surface a spurious API Error 500 page.
       if (result) {
-        if (getGlobal('connected') !== result) {
+        // TT-7904: a hold taken by an offline answer that came in while the
+        // reconnect was still replaying is ended here, or the queue would
+        // stay held with the app connected.
+        if (
+          getGlobal('connected') !== result ||
+          isRemoteQueueHeldUntilReconnect()
+        ) {
           reconnect().finally(() => {
             statusChange(result);
           });
@@ -105,15 +112,18 @@ export const useCheckOnline = (label: string) => {
           dispatch(resetOrbitError());
           setOrbitRetries(OrbitNetworkErrorRetries);
         }
-      } else if (getGlobal('connected') !== result) {
+      } else {
         // TT-7905: queued edits made after this drop must reach the server
         // through an ITF on the next online start.
+        // TT-7904: on every offline answer, not only the first: a sheet Save
+        // checks the connection before its own edit is queued, so the queue
+        // can still be empty when the drop is noticed.
         markNeedItfSyncOnDisconnect({
           isElectron,
           offline: Boolean(getGlobal('offline')),
           remote,
         });
-        statusChange(result);
+        if (getGlobal('connected') !== result) statusChange(result);
       }
       cb(result);
     });

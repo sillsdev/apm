@@ -183,6 +183,84 @@ describe('useCheckOnline (TT-7720)', () => {
     globals.coordinator = savedCoordinator;
   });
 
+  describe('edits queued after the drop was noticed (TT-7904)', () => {
+    const savedCoordinator = globals.coordinator;
+    const queue = { empty: true, length: 0, autoProcess: true };
+    const { useCheckOnline } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('./useCheckOnline') as typeof import('./useCheckOnline');
+
+    const check = async () => {
+      const { result } = renderHook(() => useCheckOnline('TT-7904'));
+      await act(async () => {
+        await new Promise<void>((resolve) => {
+          result.current(() => resolve());
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    };
+    const networkDown = () =>
+      mockedAxios.get.mockRejectedValue({ response: undefined } as never);
+    const networkUp = () =>
+      mockedAxios.get.mockResolvedValue({ data: {} } as never);
+    const queueEdits = (length: number) =>
+      Object.assign(queue, { length, empty: length === 0 });
+
+    beforeEach(() => {
+      Object.assign(queue, { empty: true, length: 0, autoProcess: true });
+      globals.coordinator = { getSource: () => ({ requestQueue: queue }) };
+    });
+    afterEach(() => {
+      releaseRemoteQueueOnReconnect();
+      globals.coordinator = savedCoordinator;
+    });
+
+    // A sheet Save checks the connection before its own edit is queued.
+    it('marks the ITF and holds the queue at the next check', async () => {
+      networkDown();
+      await check();
+      expect(globals.connected).toBe(false);
+      expect(localStorage.getItem('needItfSync')).toBeNull();
+
+      queueEdits(1);
+      await check();
+
+      expect(localStorage.getItem('needItfSync')).toBe('true');
+      expect(isRemoteQueueHeld()).toBe(true);
+      expect(queue.autoProcess).toBe(false);
+    });
+
+    it('marks nothing while no edit is queued', async () => {
+      networkDown();
+      await check();
+      await check();
+
+      expect(localStorage.getItem('needItfSync')).toBeNull();
+      expect(isRemoteQueueHeld()).toBe(false);
+    });
+
+    // An offline answer can arrive while the reconnect is still replaying:
+    // it takes the hold again, then the app goes connected.
+    it('an online answer ends a hold left after the reconnect', async () => {
+      networkDown();
+      await check();
+      queueEdits(1);
+      await check();
+      globals.connected = true;
+
+      networkUp();
+      mockStartItfOnReconnect.mockImplementation(() => {
+        releaseRemoteQueueOnReconnect();
+        return false;
+      });
+      await check();
+
+      expect(mockStartItfOnReconnect).toHaveBeenCalledTimes(1);
+      expect(mockOrbitReset).toHaveBeenCalledTimes(1);
+      expect(isRemoteQueueHeld()).toBe(false);
+    });
+  });
+
   it('sends an ITF instead of replaying the queue when one is due (TT-7911)', async () => {
     globals.connected = false;
     mockStartItfOnReconnect.mockReturnValue(true);

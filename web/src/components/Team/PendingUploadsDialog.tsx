@@ -41,6 +41,7 @@ import Memory from '@orbit/memory';
 import { MediaFileAttributes } from '../../model';
 import { useCheckOnline } from '../../utils/useCheckOnline';
 import { Button } from '../../control/Button';
+import { resolvePendingRecordForServer } from '../../crud/localOnlyMedia';
 import { useUploadPendingBlobUpload } from '../../crud/useUploadPendingBlobUpload';
 import { completePendingUploadRetry } from '../../store/upload/completePendingUploadRetry';
 import { withPendingRetryBusyRelease } from '../../store/upload/withPendingRetryBusyRelease';
@@ -220,6 +221,18 @@ export function PendingUploadsDialog(props: IProps) {
       finishOrContinue();
       return;
     }
+    // TT-7904: a take recorded while disconnected can name a passage (or
+    // source take) by its local id, which the server refuses. Until that
+    // record is on the server the take stays in the list for a later Retry.
+    const record = memory
+      ? resolvePendingRecordForServer(memory, entry.record)
+      : entry.record;
+    if (!record) {
+      finishOrContinue();
+      // After finishOrContinue, which clears the last message.
+      showMessage(t.pendingUploadRetryLater, AlertSeverity.Warning);
+      return;
+    }
     const buf = await ipc.read(entry.localAbsolutePath);
     if (!(buf instanceof Uint8Array)) {
       finishOrContinue();
@@ -231,7 +244,7 @@ export function PendingUploadsDialog(props: IProps) {
     });
     dispatch(
       actions.nextUpload({
-        record: entry.record as unknown as MediaFileAttributes,
+        record: record as unknown as MediaFileAttributes,
         files: [file],
         n: 0,
         token: accessToken || '',

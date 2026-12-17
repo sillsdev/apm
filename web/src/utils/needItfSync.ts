@@ -83,7 +83,9 @@ export const mayRunStartupItf = ({
  *  TT-7911: once an ITF is due, hold the queue until the reconnect edge so no
  *  retry sends an edit the ITF will carry (startItfOnReconnect releases it).
  *  TT-7904: web keeps no flag, but any web reconnect may take the catch-up
- *  path, so queued edits are held to the reconnect edge there too. */
+ *  path, so queued edits are held to the reconnect edge there too.
+ *  Called on every offline answer, so an edit queued after the drop was
+ *  noticed counts too; calling it again changes nothing. */
 export const markNeedItfSyncOnDisconnect = ({
   isElectron,
   offline,

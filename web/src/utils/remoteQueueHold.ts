@@ -142,6 +142,10 @@ export const holdRemoteQueueUntilReconnect = (
   previous?.();
 };
 
+/** True while the hold taken at a disconnect waits for the reconnect edge. */
+export const isRemoteQueueHeldUntilReconnect = () =>
+  releaseDisconnectHold !== undefined;
+
 /** The reconnect edge ends the disconnect hold; an ITF it started keeps its own. */
 export const releaseRemoteQueueOnReconnect = () => {
   const release = releaseDisconnectHold;
