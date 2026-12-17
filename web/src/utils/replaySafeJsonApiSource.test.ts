@@ -41,7 +41,7 @@ const jsonResponse = (status: number, body: unknown) => ({
 
 const setup = (SourceClass: SourceConstructor) => {
   const sent: SentRequest[] = [];
-  const network = { failNextDiscussionPatch: true };
+  const network = { failNextDiscussionPatch: true, commentDeleted: false };
   const keyMap = new RecordKeyMap();
   keyMap.pushRecord({
     type: 'discussion',
@@ -61,6 +61,9 @@ const setup = (SourceClass: SourceConstructor) => {
       network.failNextDiscussionPatch = false;
       throw new TypeError('Failed to fetch');
     }
+    if (url.includes('comments') && network.commentDeleted) {
+      return jsonResponse(404, {});
+    }
     return { status: 204, headers: { get: () => null } };
   }) as unknown as typeof fetch;
   const remote = new SourceClass({
@@ -72,7 +75,7 @@ const setup = (SourceClass: SourceConstructor) => {
     serializerSettingsFor: serializersSettings(),
     defaultTransformOptions: { useRemoteId: true },
   });
-  return { remote, sent, keyMap };
+  return { remote, sent, keyMap, network };
 };
 
 /** The shape useSaveComment pushes: add the comment, then touch its discussion */
@@ -130,6 +133,15 @@ describe('replaying a save whose create already reached the server', () => {
       'PATCH discussions/7',
     ]);
     expect(remote.requestQueue.length).toBe(0);
+  });
+
+  it('fails when the created record is no longer on the server', async () => {
+    const { remote, network } = await failThenRetry(ReplaySafeJSONAPISource);
+    network.commentDeleted = true;
+
+    await expect(remote.requestQueue.retry()).rejects.toMatchObject({
+      response: { status: 404 },
+    });
   });
 
   it('gives the record in memory its server id', async () => {

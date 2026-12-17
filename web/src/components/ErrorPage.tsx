@@ -17,6 +17,7 @@ import {
   forceLogin,
   useMyNavigate,
   LocalKey,
+  httpStatusText,
 } from '../utils';
 import { isUnauthorized } from '../utils/httpError';
 import { Button } from '../control';
@@ -247,13 +248,13 @@ export const ErrorPage = () => {
   if (orbitStatus && orbitStatus >= 400) {
     logError(Severity.error, errorReporter, {
       message: orbitMessage,
-      name: orbitStatus.toString(),
+      name: httpStatusText(orbitStatus) || 'No HTTP response',
     });
     return (
       <ModalMessage
         message={
           <>
-            {t.apiError + ' ' + orbitStatus.toString()}
+            {t.apiError + ' ' + httpStatusText(orbitStatus)}
             <br />
             {orbitMessage}
           </>
