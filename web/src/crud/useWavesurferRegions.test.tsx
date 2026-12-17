@@ -62,7 +62,7 @@ jest.mock('wavesurfer.js', () => ({ __esModule: true, default: class {} }));
 
 // imported after the mocks so the hook picks them up
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions';
-import { useWaveSurferRegions } from './useWavesurferRegions';
+import { parseRegions, useWaveSurferRegions } from './useWavesurferRegions';
 
 const newPlugin = () =>
   new (RegionsPlugin as unknown as new () => IFakePlugin)();
@@ -731,5 +731,69 @@ describe('useWaveSurferRegions — Add Boundary while playing (TT-7134)', () => 
     expect(setPlaying).not.toHaveBeenCalledWith(false);
     expect(goto).not.toHaveBeenCalled();
     jest.useRealTimers();
+  });
+});
+
+describe('useWaveSurferRegions — discussion locate after another (TT-7886)', () => {
+  /** A discussion player: one region at a time, with the index the last
+   * selection left behind (sorted index + 1, so 1 after one locate). */
+  const renderLocatePlayer = (defaultRegionIndex: number) => {
+    const plugin = newPlugin();
+    const ws: any = {
+      getActivePlugins: () => [plugin],
+      on: jest.fn(),
+      un: jest.fn(),
+      play: jest.fn(),
+      getCurrentTime: () => 0,
+    };
+    const onCurrentRegion = jest.fn();
+    const { result } = renderHook(() =>
+      useWaveSurferRegions(
+        true, // singleRegionOnly — the discussion player
+        defaultRegionIndex,
+        ws,
+        { current: undefined },
+        jest.fn(),
+        () => DURATION,
+        () => false,
+        jest.fn(),
+        () => 0,
+        () => false,
+        jest.fn(),
+        onCurrentRegion,
+        undefined, // onStartRegion
+        undefined, // onRegionPlayEnd
+        undefined, // onMarkerClick
+        undefined, // verses
+        undefined, // hasSegmentUndo
+        undefined, // applyRegionColor
+        false, // lockSegmentSelection
+        undefined, // getDecodedBuffer
+        true // disableDragSelection
+      )
+    );
+    act(() => {
+      result.current.setupRegions(ws);
+    });
+    return { result, onCurrentRegion };
+  };
+
+  it('selects the located region even when it does not start at 0', () => {
+    const { result, onCurrentRegion } = renderLocatePlayer(1);
+
+    act(() => {
+      result.current.loadRegions(
+        parseRegions(JSON.stringify({ regions: [{ start: 10, end: 21 }] })),
+        false
+      );
+    });
+
+    // Without a current region, locate's region-only play has no end to stop
+    // at and plays to the end of the recording.
+    expect(result.current.currentRegion()).toMatchObject({
+      start: 10,
+      end: 21,
+    });
+    expect(onCurrentRegion).toHaveBeenLastCalledWith({ start: 10, end: 21 }, 0);
   });
 });
