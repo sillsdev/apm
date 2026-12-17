@@ -16,6 +16,7 @@ const schema = new RecordSchema({
     comment: {
       keys: { remoteId: {} },
       attributes: { commentText: { type: 'string' } },
+      relationships: { discussion: { kind: 'hasOne', type: 'discussion' } },
     },
     discussion: {
       keys: { remoteId: {} },
@@ -41,6 +42,7 @@ const jsonResponse = (status: number, body: unknown) => ({
 
 const setup = (SourceClass: SourceConstructor) => {
   const sent: SentRequest[] = [];
+  const bodies: Record<string, unknown>[] = [];
   const network = { failNextDiscussionPatch: true, commentDeleted: false };
   const keyMap = new RecordKeyMap();
   keyMap.pushRecord({
@@ -50,6 +52,7 @@ const setup = (SourceClass: SourceConstructor) => {
   });
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     const { data } = JSON.parse(init.body as string);
+    bodies.push(data);
     sent.push({ method: init.method ?? '', url, id: data.id });
     if (init.method === 'POST') {
       // What JsonApiDotNetCore does with client-generated ids disabled
@@ -75,7 +78,7 @@ const setup = (SourceClass: SourceConstructor) => {
     serializerSettingsFor: serializersSettings(),
     defaultTransformOptions: { useRemoteId: true },
   });
-  return { remote, sent, keyMap, network };
+  return { remote, sent, bodies, keyMap, network };
 };
 
 /** The shape useSaveComment pushes: add the comment, then touch its discussion */
@@ -87,6 +90,9 @@ const saveCommentOps = (): RecordOperation[] => {
         type: 'comment',
         id: 'c-local',
         attributes: { commentText: 'hi' },
+        relationships: {
+          discussion: { data: { type: 'discussion', id: 'd-local' } },
+        },
       } as InitializedRecord)
       .toOperation(),
     t
@@ -133,6 +139,19 @@ describe('replaying a save whose create already reached the server', () => {
       'PATCH discussions/7',
     ]);
     expect(remote.requestQueue.length).toBe(0);
+  });
+
+  it('sends the same content in the update as in the create', async () => {
+    const { remote, bodies } = await failThenRetry(ReplaySafeJSONAPISource);
+
+    await remote.requestQueue.retry();
+
+    const [created, , updated] = bodies;
+    expect(created).toMatchObject({
+      attributes: { 'comment-text': 'hi' },
+      relationships: { discussion: { data: { id: '7' } } },
+    });
+    expect(updated).toEqual({ ...created, id: '42' });
   });
 
   it('fails when the created record is no longer on the server', async () => {

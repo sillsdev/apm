@@ -51,17 +51,8 @@ const replayAddAsUpdate =
   };
 
 /**
- * A JSONAPISource whose updates can be retried after they partly succeeded.
- *
- * Orbit sends one transform as several requests and, on retry, replays all of
- * them. If the create reached the server but a later request failed, the keyMap
- * already holds the new record's server id, so the replay POSTs the record with
- * that id and the API refuses it ("The use of client-generated IDs is
- * disabled"). The save was then reported as failed, rolled back in memory, and
- * its remaining requests were dropped.
- *
- * A record the server already knows is sent as a PATCH instead, which also
- * lets the rest of the transform go through.
+ * Orbit's retry replays a whole save, so a create that already worked is POSTed
+ * again with its server id and the API answers 403. Send it as a PATCH instead.
  */
 export class ReplaySafeJSONAPISource extends JSONAPISource {
   protected override getTransformRequestProcessor(
