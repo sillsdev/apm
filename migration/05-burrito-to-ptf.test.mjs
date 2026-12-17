@@ -1490,3 +1490,284 @@ test('section recording that spans several passages is kept as a section resourc
     }
   );
 });
+
+const OTHER_ORG_ID = 'org-other-team';
+
+/**
+ * Add a resources burrito and its ApmData tables to a Luke fixture.
+ * @param {string} rootDir
+ * @param {{ legacyFlavor: boolean }} options
+ */
+async function addLukeResources(rootDir, { legacyFlavor }) {
+  const { passages } = buildLukePlanStructure();
+  const theo = passages.find((p) => p.attributes.reference === '1:1-4');
+  const angel = passages.find((p) => p.attributes.reference === '1:5-7');
+  const ref = (type, id) => ({ data: id ? { type, id } : null });
+  const resourceStep = (id, orgId) => ({
+    type: 'orgworkflowsteps',
+    id,
+    attributes: {
+      process: 'OBT',
+      name: 'Internalize',
+      sequencenum: 1,
+      tool: '{"tool":"resource"}',
+    },
+    relationships: { organization: ref('organizations', orgId) },
+  });
+  const media = (id, attributes, rels = {}) => ({
+    type: 'mediafiles',
+    id,
+    attributes: { 'version-number': 1, ...attributes },
+    relationships: {
+      'artifact-type': ref('artifacttypes', rels.type ?? 'type-resource'),
+      'artifact-category': ref('artifactcategories', rels.category),
+      'source-media': ref('mediafiles', rels.source),
+      'org-workflow-step': ref('orgworkflowsteps', rels.step),
+    },
+  });
+  const resource = (id, sectionId, passageId, mediaId) => ({
+    type: 'sectionresources',
+    id,
+    attributes: { 'sequence-num': 1, description: id },
+    relationships: {
+      section: ref('sections', sectionId),
+      passage: ref('passages', passageId),
+      mediafile: ref('mediafiles', mediaId),
+      'org-workflow-step': ref('orgworkflowsteps', 'step-team'),
+    },
+  });
+  const theoSection = theo.relationships.section.data.id;
+  const angelSection = angel.relationships.section.data.id;
+  const dataDir = path.join(rootDir, 'apmdata', PROJECT_FOLDER, 'data');
+  const tables = {
+    'C_orgworkflowsteps.json': [
+      resourceStep('step-team', ORG_ID),
+      resourceStep('step-other', OTHER_ORG_ID),
+    ],
+    'D_projects.json': [
+      {
+        type: 'projects',
+        id: 'project-export-1',
+        attributes: {},
+        relationships: { organization: ref('organizations', ORG_ID) },
+      },
+    ],
+    'C_artifacttypes.json': [
+      'resource',
+      'sharedresource',
+      'projectresource',
+    ].map((typename) => ({
+      type: 'artifacttypes',
+      id: `type-${typename}`,
+      attributes: { typename },
+    })),
+    'C_artifactcategorys.json': ['scripture', 'Team category'].map(
+      (categoryname) => ({
+        type: 'artifactcategories',
+        id: `category-${categoryname}`,
+        attributes: { categoryname, resource: true },
+      })
+    ),
+    'H_mediafiles.json': [
+      media(
+        'm-audio',
+        { 'content-type': 'audio/ogg', 'original-file': 'a.ogg' },
+        { category: 'category-Team category', step: 'step-team' }
+      ),
+      media('m-text', {
+        'content-type': 'text/markdown',
+        'original-file': '# Aaron',
+      }),
+      media(
+        'm-shared',
+        {
+          'content-type': 'audio/ogg',
+          'original-file': 's.ogg',
+          'resource-passage-id': 99,
+        },
+        { type: 'type-sharedresource', category: 'category-scripture' }
+      ),
+      media(
+        'm-source',
+        { 'content-type': 'audio/mp3', 'original-file': 'chapter.mp3' },
+        { type: 'type-projectresource' }
+      ),
+      media(
+        'm-clip',
+        { 'content-type': 'audio/mp3', 'original-file': 'chapter.mp3' },
+        { source: 'm-source' }
+      ),
+      media('m-nofile', {
+        'content-type': 'image/jpg',
+        'original-file': 'x.jpg',
+      }),
+    ],
+    'I_sectionresources.json': [
+      resource('audio', theoSection, theo.id, 'm-audio'),
+      resource('text', theoSection, null, 'm-text'),
+      resource('shared', theoSection, null, 'm-shared'),
+      resource('clip', angelSection, angel.id, 'm-clip'),
+      resource('nofile', angelSection, null, 'm-nofile'),
+      resource('other project', 'section-elsewhere', null, 'm-audio'),
+    ],
+  };
+  for (const [name, data] of Object.entries(tables)) {
+    await fs.writeFile(path.join(dataDir, name), JSON.stringify({ data }));
+  }
+
+  const resourcesRoot = path.join(rootDir, 'resources');
+  await fs.mkdir(resourcesRoot, { recursive: true });
+  const ingredients = {};
+  for (const [file, id, scopeRef] of [
+    ['audio.mp3', 'm-audio', '1:1-4'],
+    ['shared.mp3', 'm-shared', '1:1-4'],
+    ['chapter.mp3', 'm-source', '1'],
+  ]) {
+    await fs.writeFile(path.join(resourcesRoot, file), file);
+    ingredients[file] = {
+      mimeType: 'audio/mpeg',
+      scope: { [LUK_BOOK]: [scopeRef] },
+      properties: { [legacyFlavor ? 'apmId' : 'x-apmId']: id },
+    };
+  }
+  await fs.writeFile(
+    path.join(resourcesRoot, 'metadata.json'),
+    JSON.stringify({
+      format: 'burrito',
+      identification: {
+        name: { en: 'Luke Audio' },
+        abbreviation: { en: 'LUK' },
+      },
+      type: {
+        flavorType: legacyFlavor
+          ? { name: 'x-resources', flavor: { name: 'audioTranslation' } }
+          : { name: 'scripture', flavor: { name: 'x-resources' } },
+      },
+      ingredients,
+    })
+  );
+}
+
+async function withLukeResources({ legacyFlavor, include = {} }, run) {
+  const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'burrito-ptf-'));
+  const outputDir = path.join(rootDir, 'out');
+  await fs.mkdir(outputDir, { recursive: true });
+  try {
+    await writeLukeScopedAudioBurrito(rootDir);
+    await writeLukeApmDataBurrito(rootDir);
+    await addLukeResources(rootDir, { legacyFlavor });
+    await transformBurritoToPTF({
+      input: rootDir,
+      output: outputDir,
+      book: LUK_BOOK,
+      optionsJson: JSON.stringify({ include }),
+      jsonResult: true,
+    });
+    const ptfFile = (await fs.readdir(outputDir)).find((f) =>
+      f.endsWith('.ptf')
+    );
+    await run(path.join(outputDir, ptfFile));
+  } finally {
+    await fs.rm(rootDir, { recursive: true, force: true });
+  }
+}
+
+for (const legacyFlavor of [true, false]) {
+  const exportAge = legacyFlavor ? 'older' : 'current';
+  test(`TT-7277: Internalize resources are imported from ${exportAge} exports`, async () => {
+    await withLukeResources({ legacyFlavor }, (ptfPath) => {
+      const table = (name) => readPtfTable(ptfPath, `${name}.json`).data;
+      const mediafiles = table('H_mediafiles');
+      const passages = table('G_passages');
+      const steps = table('C_orgworkflowsteps');
+      const types = table('C_artifacttypes');
+      const categories = table('C_artifactcategorys');
+      const resources = new Map(
+        table('I_sectionresources').map((r) => [r.attributes.description, r])
+      );
+      const relId = (record, name) =>
+        record.relationships?.[name]?.data?.id ?? null;
+      const mediaOf = (name) =>
+        mediafiles.find(
+          (m) => m.id === relId(resources.get(name), 'mediafile')
+        );
+      const passageRef = (name) =>
+        passages.find((p) => p.id === relId(resources.get(name), 'passage'))
+          ?.attributes.reference;
+      const typeOf = (m) =>
+        types.find((t) => t.id === relId(m, 'artifactType'))?.attributes
+          .typename;
+      const categoryOf = (m) =>
+        categories.find((c) => c.id === relId(m, 'artifactCategory'))
+          ?.attributes.categoryname;
+
+      assert.deepEqual([...resources.keys()].sort(), [
+        'audio',
+        'clip',
+        'shared',
+        'text',
+      ]);
+      assert.equal(passageRef('audio'), '1:1-4');
+      assert.equal(passageRef('clip'), '1:5-7');
+      assert.equal(relId(resources.get('text'), 'passage'), null);
+
+      const zip = new AdmZip(ptfPath);
+      const bytesOf = (m) =>
+        zip.getEntry(m.attributes['audio-url']).getData().toString();
+      assert.equal(bytesOf(mediaOf('audio')), 'audio.mp3');
+      assert.equal(bytesOf(mediaOf('clip')), 'chapter.mp3');
+      assert.equal(mediaOf('audio').attributes['content-type'], 'audio/mpeg');
+      assert.equal(mediaOf('text').attributes['original-file'], '# Aaron');
+      assert.equal(mediaOf('text').attributes['audio-url'], null);
+
+      assert.equal(typeOf(mediaOf('shared')), 'resource');
+      assert.equal(mediaOf('shared').attributes['resource-passage-id'], null);
+      assert.equal(categoryOf(mediaOf('shared')), 'scripture');
+      assert.equal(categoryOf(mediaOf('audio')), 'Team category');
+      assert.equal(
+        mediafiles.find((m) => m.id === relId(mediaOf('clip'), 'sourceMedia'))
+          ?.attributes['original-file'],
+        'chapter.mp3'
+      );
+
+      assert.equal(steps.length, 1, "other teams' steps are not imported");
+      assert.equal(
+        relId(resources.get('audio'), 'orgWorkflowStep'),
+        steps[0].id
+      );
+
+      assert.equal(relId(mediaOf('audio'), 'orgWorkflowStep'), steps[0].id);
+
+      const ids = new Set(
+        zip
+          .getEntries()
+          .filter((e) => e.entryName.startsWith('data/'))
+          .flatMap((e) => JSON.parse(e.getData().toString()).data)
+          .map((record) => record.id)
+      );
+      const strays = [...mediafiles, ...resources.values()].flatMap((record) =>
+        Object.entries(record.relationships)
+          .filter(([, rel]) => rel.data && !ids.has(rel.data.id))
+          .map(([name]) => `${record.type}.${name}`)
+      );
+      assert.deepEqual(strays, [], 'every relationship points into the PTF');
+
+      const vernacular = mediafiles.filter((m) => relId(m, 'passage'));
+      assert.ok(vernacular.length > 0, 'passage recordings are still imported');
+      assert.ok(
+        vernacular.every((m) => /luk_/.test(m.attributes['audio-url'])),
+        'resource audio is not imported as a passage recording'
+      );
+    });
+  });
+}
+
+test('TT-7277: resources are left out when they are not selected', async () => {
+  await withLukeResources(
+    { legacyFlavor: false, include: { resources: false } },
+    (ptfPath) => {
+      const zip = new AdmZip(ptfPath);
+      assert.equal(zip.getEntry('data/I_sectionresources.json'), null);
+    }
+  );
+});

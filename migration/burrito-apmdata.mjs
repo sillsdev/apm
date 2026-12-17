@@ -7,6 +7,11 @@ const APM_DATA_TABLE_FILES = {
   passages: 'G_passages.json',
   orgWorkflowSteps: 'C_orgworkflowsteps.json',
   plans: 'E_plans.json',
+  projects: 'D_projects.json',
+  mediafiles: 'H_mediafiles.json',
+  sectionResources: 'I_sectionresources.json',
+  artifactTypes: 'C_artifacttypes.json',
+  artifactCategories: 'C_artifactcategorys.json',
 };
 
 /**
@@ -118,6 +123,24 @@ function readApmDataTable(entries, projectFolder, fileName) {
 }
 
 /**
+ * The export lists the steps of every team the exporting user belongs to.
+ * Importing them all gives the new project duplicate step names (TT-7277).
+ * @param {unknown[]} steps
+ * @param {unknown[]} projects
+ * @returns {unknown[]}
+ */
+export function projectTeamSteps(steps, projects) {
+  const teamIds = new Set(
+    projects.map((project) => relIdNamed(project, 'organization'))
+  );
+  const teamSteps = steps.filter((step) => {
+    const teamId = relIdNamed(step, 'organization');
+    return teamId !== null && teamIds.has(teamId);
+  });
+  return teamSteps.length > 0 ? teamSteps : steps;
+}
+
+/**
  * @param {import('./05-burrito-to-ptf.js').BurritoVirtualEntry[]} entries
  * @param {Record<string, unknown>} metadata
  * @param {string | null | undefined} bookCode
@@ -126,6 +149,10 @@ function readApmDataTable(entries, projectFolder, fileName) {
  *   sections: unknown[];
  *   passages: unknown[];
  *   orgWorkflowSteps: unknown[];
+ *   mediafiles: unknown[];
+ *   sectionResources: unknown[];
+ *   artifactTypes: unknown[];
+ *   artifactCategories: unknown[];
  * } | null}
  */
 export function loadApmDataSnapshot(entries, metadata, bookCode) {
@@ -133,20 +160,13 @@ export function loadApmDataSnapshot(entries, metadata, bookCode) {
   if (!projectFolder) {
     return null;
   }
-  const sections = readApmDataTable(
-    entries,
-    projectFolder,
-    APM_DATA_TABLE_FILES.sections
-  );
-  const passages = readApmDataTable(
-    entries,
-    projectFolder,
-    APM_DATA_TABLE_FILES.passages
-  );
-  const orgWorkflowSteps = readApmDataTable(
-    entries,
-    projectFolder,
-    APM_DATA_TABLE_FILES.orgWorkflowSteps
+  const readTable = (fileName) =>
+    readApmDataTable(entries, projectFolder, fileName);
+  const sections = readTable(APM_DATA_TABLE_FILES.sections);
+  const passages = readTable(APM_DATA_TABLE_FILES.passages);
+  const orgWorkflowSteps = projectTeamSteps(
+    readTable(APM_DATA_TABLE_FILES.orgWorkflowSteps),
+    readTable(APM_DATA_TABLE_FILES.projects)
   );
   if (
     sections.length === 0 &&
@@ -155,7 +175,16 @@ export function loadApmDataSnapshot(entries, metadata, bookCode) {
   ) {
     return null;
   }
-  return { projectFolder, sections, passages, orgWorkflowSteps };
+  return {
+    projectFolder,
+    sections,
+    passages,
+    orgWorkflowSteps,
+    mediafiles: readTable(APM_DATA_TABLE_FILES.mediafiles),
+    sectionResources: readTable(APM_DATA_TABLE_FILES.sectionResources),
+    artifactTypes: readTable(APM_DATA_TABLE_FILES.artifactTypes),
+    artifactCategories: readTable(APM_DATA_TABLE_FILES.artifactCategories),
+  };
 }
 
 function relNameVariants(relName) {
@@ -168,7 +197,7 @@ function relNameVariants(relName) {
  * @param {string} relName
  * @returns {string | null}
  */
-function relIdNamed(record, relName) {
+export function relIdNamed(record, relName) {
   const relationships = record?.relationships;
   if (!relationships) {
     return null;
@@ -187,7 +216,7 @@ function relIdNamed(record, relName) {
  * @param {string} relName
  * @param {{ type: string; id: string } | null} target
  */
-function setRel(record, relName, target) {
+export function setRel(record, relName, target) {
   if (!record || typeof record !== 'object') {
     return;
   }
@@ -223,7 +252,8 @@ function setRel(record, relName, target) {
  *   sections: unknown[];
  *   passages: unknown[];
  *   orgWorkflowSteps: unknown[];
- * }}
+ *   idMap: Map<string, string>;
+ * }} `idMap` maps each exported id to its new id
  */
 export function remapApmDataSnapshot(snapshot, context) {
   const { generateId, createdAt, user, organization, plan } = context;
@@ -301,7 +331,7 @@ export function remapApmDataSnapshot(snapshot, context) {
     return passage;
   });
 
-  return { sections, passages, orgWorkflowSteps };
+  return { sections, passages, orgWorkflowSteps, idMap };
 }
 
 export { APM_DATA_TABLE_FILES };

@@ -22,11 +22,19 @@ function bookWantsTranscription(book: BookStructure): boolean {
   return book.burritos.includes('textTranslation');
 }
 
+function bookWantsResources(book: BookStructure): boolean {
+  if (!book.burritos) {
+    return true;
+  }
+  return book.burritos.includes('x-resources');
+}
+
 function buildBurritoToPtfOptions(book: BookStructure): BurritoToPtfOptions {
   return {
     include: {
       audio: bookWantsAudio(book),
       transcription: bookWantsTranscription(book),
+      resources: bookWantsResources(book),
     },
     sister: {
       transcriptionFlavorName: 'textTranslation',
