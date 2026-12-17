@@ -1412,3 +1412,47 @@ describe('WSAudioPlayer microphone-loss stop processing', () => {
     );
   });
 });
+
+describe('WSAudioPlayer locate (TT-7886)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    capturedOnWSReady = undefined;
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('loads the located segments before seeking to them', () => {
+    const blob = new Blob([new Uint8Array([1])], { type: 'audio/wav' });
+    const { rerender } = render(
+      <WSAudioPlayer {...defaultProps} loading={false} blob={blob} />
+    );
+    act(() => {
+      capturedOnWSReady?.(20, false);
+    });
+
+    // A locate sends a single region and its start together; the seek selects
+    // the region at that position, so the region must be loaded first.
+    const located = JSON.stringify({ regions: [{ start: 10, end: 21 }] });
+    rerender(
+      <WSAudioPlayer
+        {...defaultProps}
+        loading={false}
+        blob={blob}
+        segments={located}
+        initialposition={10}
+      />
+    );
+
+    const loadRegions = waveSurferMock.wsLoadRegions as jest.Mock;
+    const goto = waveSurferMock.wsGoto as jest.Mock;
+    const loadCall = loadRegions.mock.calls.findIndex((c) => c[0] === located);
+    const gotoCall = goto.mock.calls.findIndex((c) => c[0] === 10);
+    expect(loadCall).toBeGreaterThanOrEqual(0);
+    expect(gotoCall).toBeGreaterThanOrEqual(0);
+    expect(loadRegions.mock.invocationCallOrder[loadCall]).toBeLessThan(
+      goto.mock.invocationCallOrder[gotoCall]
+    );
+  });
+});
