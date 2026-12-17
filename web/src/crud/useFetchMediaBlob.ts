@@ -1,5 +1,9 @@
 import { useEffect, useReducer, useState } from 'react';
-import useFetchMediaUrl, { IMediaState, mediaClean } from './useFetchMediaUrl';
+import useFetchMediaUrl, {
+  IMediaState,
+  mediaClean,
+  MediaSt,
+} from './useFetchMediaUrl';
 import { useGlobal } from '../context/useGlobal';
 import { loadBlob } from '../utils/loadBlob';
 
@@ -121,6 +125,14 @@ export const useFetchMediaBlob = () => {
       });
     } // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaState.url]);
+
+  useEffect(() => {
+    if (
+      mediaState.status === MediaSt.ERROR &&
+      state.blobStat === BlobStatus.PENDING
+    )
+      dispatch({ type: BlobStatus.ERROR, payload: mediaState.error ?? '' });
+  }, [mediaState, state.blobStat]);
 
   return [state, fetchBlob] as retValue;
 };

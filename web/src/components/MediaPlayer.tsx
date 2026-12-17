@@ -6,6 +6,7 @@ import { findRecord } from '../crud/tryFindRecord';
 import { BlobStatus, useFetchMediaBlob } from '../crud/useFetchMediaBlob';
 import { logError, Severity } from '../utils';
 import { shouldUseWaveSurferPlayback } from '../utils/audioPlayback';
+import { mediaErrorMessage } from '../utils/mediaErrorMessage';
 import { useSnackBar } from '../hoc/SnackBar';
 import { IPeerCheckStrings, ISharedStrings, MediaFileD } from '../model';
 import { peerCheckSelector, sharedSelector } from '../selector';
@@ -193,13 +194,21 @@ export function MediaPlayer(props: IProps) {
       }
     }
     if (mediaState.error) {
-      if (mediaState.error.startsWith('no offline file'))
-        showMessage(ts.fileNotFound);
-      else showMessage(mediaState.error);
+      showMessage(mediaErrorMessage(mediaState.error, ts));
       onEnded();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaState, playbackMode, srcMediaId]);
+
+  // Play pressed again after a failed fetch: try again, so it isn't ignored
+  useEffect(() => {
+    const isCurrent =
+      mediaState.id === srcMediaId || mediaState.remoteId === srcMediaId;
+    if (requestPlay && isCurrent && mediaState.status === MediaSt.ERROR)
+      fetchMediaUrl({ id: srcMediaId });
+    // Only a new play request retries; the error itself must not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestPlay]);
 
   useEffect(() => {
     if (playbackMode !== 'wavesurfer') return;

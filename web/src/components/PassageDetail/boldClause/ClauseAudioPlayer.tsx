@@ -3,6 +3,7 @@ import { Box } from '@mui/material';
 import WSAudioPlayer, { WSAudioPlayerControls } from '../../WSAudioPlayer';
 import { useGlobal } from '../../../context/useGlobal';
 import { MediaSt, useFetchMediaUrl } from '../../../crud';
+import { mediaErrorMessage } from '../../../utils/mediaErrorMessage';
 import { loadBlobAsync, waitForIt } from '../../../utils';
 import { useSnackBar } from '../../../hoc/SnackBar';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -79,7 +80,7 @@ export default function ClauseAudioPlayer({
         );
       } catch {
         if (!cancelled) {
-          showMessage(mediaStateRef.current.error || ts.mediaError);
+          showMessage(mediaErrorMessage(mediaStateRef.current.error, ts));
           setLoading(false);
         }
         return;

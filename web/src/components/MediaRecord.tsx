@@ -31,6 +31,7 @@ import { JSONParse } from '../utils';
 import { UploadType } from './UploadType';
 import { mb } from '../utils/mb';
 import { toError } from '../utils/toError';
+import { mediaErrorMessage } from '../utils/mediaErrorMessage';
 import { useSizeLimit } from './useSizeLimit';
 import { useRecordSave } from './useRecordSave';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -760,7 +761,7 @@ function MediaRecord(props: IProps) {
         return;
       }
       if (!url) {
-        blobError(mediaStateRef.current.error || ts.mediaError);
+        blobError(mediaErrorMessage(mediaStateRef.current.error, ts));
         return;
       }
       const blob = await loadBlobAsync(url);
