@@ -2404,6 +2404,13 @@
       			<context context-type="sourcefile">ConsultantCheckReview.tsx</context>
       		</context-group>
       	</trans-unit>
+         <trans-unit id="consultantCheck.priorVersion">
+            <source>This back translation was made from version {0} of the recording, but the current version is {1}. Add a back translation of the current version before marking this as checked.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ConsultantCheckReview.tsx</context>
+            </context-group>
+         </trans-unit>
       	<trans-unit id="consultantCheck.transcription">
       		<source>Transcription</source>
       		<target/>

@@ -7,6 +7,7 @@ import { IRow } from '../../context/PassageDetailContext';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useRenderProfiler, useWhyRender } from '../../utils/perf';
 import {
+  Alert,
   FormControl,
   IconButton,
   InputLabel,
@@ -31,6 +32,7 @@ import ArtifactStatus from '../ArtifactStatus';
 import { getSegments, NamedRegions } from '../../utils/namedSegments';
 import { parseStepLanguageField } from '../../crud/transcribeStepAsrSettings';
 import { phraseBtBoundaryRegionName } from './carefulSpeech/matchesGuidedOutputRow';
+import { reviewSourceMedia } from './consultantCheckSource';
 import { hasPhraseRegions } from './carefulSpeech/carefulSpeechBoundary';
 
 const StyledCell = styled(TableCell)<TableCellProps>(() => ({
@@ -79,7 +81,10 @@ export default function ConsultantCheckReview({
   const [selectedLang, setSelectedLang] = useState<string>('');
   const t = useSelector(consultantSelector, shallowEqual);
 
-  const vernacularId = rowData[0]?.mediafile?.id ?? '';
+  const latest = rowData[0]?.mediafile;
+  const source = reviewSourceMedia(rowData, item);
+  const vernacularId = source?.id ?? '';
+  const isPriorVersion = source !== latest;
 
   const langOptions = useMemo(
     () =>
@@ -131,11 +136,10 @@ export default function ConsultantCheckReview({
       return;
     }
 
-    const mediaId = rowData[0]?.mediafile.id ?? '';
     const media = rowData
       .filter((r) => {
         if (r.artifactTypeSlug !== item) return false;
-        if (related(r.mediafile, 'sourceMedia') !== mediaId) return false;
+        if (related(r.mediafile, 'sourceMedia') !== vernacularId) return false;
         if (item === ArtifactTypeSlug.PhraseBackTranslation && selectedLang) {
           const bcp = parseStepLanguageField(
             r.mediafile.attributes?.languagebcp47
@@ -152,10 +156,7 @@ export default function ConsultantCheckReview({
     onPlayer && onPlayer('');
 
     if (item === ArtifactTypeSlug.PhraseBackTranslation) {
-      const mediaRec =
-        rowData[0]?.mediafile &&
-        mediafileId === rowData[0]?.mediafile.id &&
-        rowData[0]?.mediafile;
+      const mediaRec = latest && mediafileId === latest.id && source;
       if (mediaRec) {
         const defaultSegments = mediaRec?.attributes?.segments ?? '[]';
         if (selectedLang) {
@@ -203,6 +204,13 @@ export default function ConsultantCheckReview({
             </Select>
           </FormControl>
         )}
+      {isPriorVersion && (
+        <Alert severity="warning" data-testid="prior-version">
+          {t.priorVersion
+            .replace('{0}', String(source?.attributes.versionNumber))
+            .replace('{1}', String(latest?.attributes.versionNumber))}
+        </Alert>
+      )}
       {allMedia.length === 0 && (
         <Typography data-testid="no-media">{t.noMedia}</Typography>
       )}
@@ -214,9 +222,7 @@ export default function ConsultantCheckReview({
           ].includes(item) && (
             <ArtifactStatus
               recordType={item}
-              currentVersion={
-                (rowData[0] as IRow).mediafile.attributes?.versionNumber
-              }
+              currentVersion={source?.attributes?.versionNumber ?? 0}
               vernacularMediaId={vernacularId}
               languageBcp47={
                 item === ArtifactTypeSlug.PhraseBackTranslation

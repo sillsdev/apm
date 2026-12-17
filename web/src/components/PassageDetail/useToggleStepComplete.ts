@@ -4,11 +4,12 @@ import { UnsavedContext } from '../../context/UnsavedContext';
 import { ToolSlug, useStepTool } from '../../crud';
 import { useSnackBar } from '../../hoc/SnackBar';
 import { completeStepAfterSave } from '../../context/completeStepAfterSave';
+import { isConsultantCheckBlocked } from './consultantCheckSource';
 import { verseToolId } from './markVersesTool';
 
 /**
  * The current step's complete flag and the toggle behind the desktop and
- * mobile step-complete controls.
+ * mobile step-complete controls. `blocked`: it can't be marked complete.
  *
  * Marking complete saves pending Mark Verses edits first, then moves on to the
  * next step or passage. A second click while a toggle is still running is
@@ -22,11 +23,16 @@ export function useToggleStepComplete() {
     setStepComplete,
     gotoNextStep,
     psgCompleted,
+    orgWorkflowSteps,
+    rowData,
   } = usePassageDetailContext();
   const { tool } = useStepTool(currentstep);
   const { isChanged, startSave, waitForSave } =
     useContext(UnsavedContext).state;
   const { showMessage } = useSnackBar();
+  const blocked =
+    tool === ToolSlug.ConsultantCheck &&
+    isConsultantCheckBlocked(currentstep, orgWorkflowSteps, rowData);
   const toggling = useRef(false);
 
   const complete = useMemo(
@@ -38,7 +44,7 @@ export function useToggleStepComplete() {
   );
 
   const toggleComplete = useCallback(async () => {
-    if (toggling.current) return;
+    if (toggling.current || (blocked && !complete)) return;
     toggling.current = true;
     const wasComplete = complete;
     try {
@@ -62,6 +68,7 @@ export function useToggleStepComplete() {
       toggling.current = false;
     }
   }, [
+    blocked,
     complete,
     currentstep,
     tool,
@@ -73,5 +80,5 @@ export function useToggleStepComplete() {
     showMessage,
   ]);
 
-  return { complete, toggleComplete };
+  return { blocked, complete, toggleComplete };
 }

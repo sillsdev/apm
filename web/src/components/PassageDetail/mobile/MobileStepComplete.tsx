@@ -20,7 +20,7 @@ export default function MobileStepComplete() {
     sharedResource,
   } = usePassageDetailContext();
   const { canDoSectionStep } = useStepPermissions();
-  const { complete, toggleComplete } = useToggleStepComplete();
+  const { blocked, complete, toggleComplete } = useToggleStepComplete();
   const [busy] = useGlobal('remoteBusy');
   const [importexportBusy] = useGlobal('importexportBusy');
   const t: IPassageDetailStepCompleteStrings = useSelector(
@@ -45,7 +45,13 @@ export default function MobileStepComplete() {
           <NotCompleteIcon id="step-no" />
         )
       }
-      disabled={!hasPermission || recording || busy || importexportBusy}
+      disabled={
+        !hasPermission ||
+        recording ||
+        busy ||
+        importexportBusy ||
+        (blocked && !complete)
+      }
       onClick={toggleComplete}
     >
       {t.title}

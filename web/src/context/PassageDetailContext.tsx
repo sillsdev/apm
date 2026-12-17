@@ -73,6 +73,7 @@ import {
   resourceRows,
 } from '../components/PassageDetail/Internalization';
 import Confirm from '../components/AlertDialog';
+import { isConsultantCheckBlocked } from '../components/PassageDetail/consultantCheckSource';
 import StepNavigationConfirmDialog from '../components/PassageDetail/StepNavigationConfirmDialog';
 import { getNextStep } from '../crud/getNextStep';
 import { UnsavedContext } from './UnsavedContext';
@@ -1173,6 +1174,11 @@ const PassageDetailProvider = (props: IProps) => {
       )}
       <StepNavigationConfirmDialog
         open={incompleteNavTarget !== ''}
+        completeBlocked={isConsultantCheckBlocked(
+          state.currentstep,
+          state.orgWorkflowSteps,
+          state.rowData
+        )}
         message={incompleteNavMessage}
         onCancel={handleIncompleteNavCancel}
         onComplete={handleIncompleteNavComplete}
