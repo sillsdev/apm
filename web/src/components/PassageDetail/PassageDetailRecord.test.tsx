@@ -22,6 +22,9 @@ const REMOTE_IDS: Record<string, string> = { plan1: '101', p1: '201' };
 let capturedPlayerProps: {
   onAudioChange?: (audio: Blob | null) => void;
   onSizeChange?: (size: SizePackage) => void;
+  allowRecord?: boolean;
+  showCut?: boolean;
+  showTrash?: boolean;
 } | null = null;
 
 let capturedSaveProps: { enabled?: boolean } | null = null;
@@ -471,6 +474,11 @@ describe('PassageDetailRecord linked note play-only (TT-5873)', () => {
     });
     expect(document.getElementById('pdRecordLoadFile')).toBeNull();
     expect(recordButton()).toBeNull();
+    expect(capturedPlayerProps).toMatchObject({
+      allowRecord: false,
+      showCut: false,
+      showTrash: false,
+    });
     expect(
       document.querySelector('[data-testid="audio-player"]')
     ).not.toBeNull();
