@@ -59,14 +59,17 @@ const DesktopOnlyStep = () => {
 const LeaveUnsavedGuard = () => {
   const { prjId, pasId } = useParams();
   const getGlobal = useGetGlobal();
-  const { anyToolSavesOnLeave, leavePage } = useContext(UnsavedContext).state;
+  const { anyToolSavesOnLeave, isLeaveBlocked, leavePage } =
+    useContext(UnsavedContext).state;
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const here = `/detail/${prjId}/${pasId}`;
   const blocker = useBlocker(
     ({ nextLocation }) =>
       !isElectron &&
       !nextLocation.pathname.startsWith(here) &&
-      (Boolean(getGlobal('changed')) || anyToolSavesOnLeave())
+      (Boolean(getGlobal('changed')) ||
+        anyToolSavesOnLeave() ||
+        isLeaveBlocked())
   );
   useEffect(() => {
     if (blocker.state !== 'blocked') return;
@@ -74,6 +77,10 @@ const LeaveUnsavedGuard = () => {
       blocker.reset();
       navigationCancelled();
     };
+    if (isLeaveBlocked()) {
+      stay();
+      return;
+    }
     const confirmLeave = () => {
       if (window.confirm(ts.leaveUnsavedChanges)) blocker.proceed();
       else stay();
@@ -87,7 +94,7 @@ const LeaveUnsavedGuard = () => {
     void leavePage(() => blocker.proceed(), confirmLeave).then((left) => {
       if (!left) stay();
     });
-    // anyToolSavesOnLeave and leavePage are left out: the provider recreates them
+    // The UnsavedContext functions are left out: the provider recreates them
     // every render, and they only matter when the blocker changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blocker, ts.leaveUnsavedChanges]);

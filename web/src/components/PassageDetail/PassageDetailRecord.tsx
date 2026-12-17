@@ -81,6 +81,7 @@ export function PassageDetailRecord() {
     clearCompleted,
     waitForSave,
     setSaveOnLeave,
+    setLeaveBlocked,
   } = useContext(UnsavedContext).state;
   const { subscribe, unsubscribe, localizeHotKey } =
     useContext(HotKeyContext).state;
@@ -119,6 +120,8 @@ export function PassageDetailRecord() {
   const [savedBlob, setSavedBlob] = useState<Blob>();
   // Audio in the player.
   const [currentBlob, setCurrentBlob] = useState<Blob | null>();
+  // The take being recorded, which is not in currentBlob until it stops.
+  const [takeInProgress, setTakeInProgress] = useState(false);
   const [speaker, setSpeaker] = useState('');
   const [estimatedSize, setEstimatedSize] = useState<SizePackage>();
   const sizeWarning = sizeMessage(estimatedSize, rt);
@@ -152,9 +155,16 @@ export function PassageDetailRecord() {
   });
 
   useEffect(() => {
-    if (!busy) toolChanged(toolId, edited);
+    if (!busy) toolChanged(toolId, edited || takeInProgress);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edited, busy]);
+  }, [edited, takeInProgress, busy]);
+
+  useEffect(() => {
+    setLeaveBlocked(toolId, takeInProgress);
+    return () => setLeaveBlocked(toolId, false);
+    // setLeaveBlocked is left out: the provider recreates it every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takeInProgress]);
 
   useEffect(() => {
     setSaveOnLeave(toolId, canSave);
@@ -166,6 +176,11 @@ export function PassageDetailRecord() {
   useEffect(() => {
     if (!saveRequested(toolId)) {
       if (clearRequested(toolId)) clearCompleted(toolId);
+      return;
+    }
+    // Closing the desktop app saves mid-take: this runs again with the audio.
+    if (takeInProgress) {
+      playerRef.current?.stopRecording();
       return;
     }
     // Saving would fail, so report the size instead.
@@ -182,7 +197,7 @@ export function PassageDetailRecord() {
       )
       .finally(() => setBigBusy(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [toolsChanged]);
+  }, [toolsChanged, takeInProgress]);
 
   // `stale` drops audio that arrives after the user moved to another passage.
   const showBlob = (url: string, stale = () => false) =>
@@ -379,6 +394,7 @@ export function PassageDetailRecord() {
         onReady={() => setBigBusy(false)}
         onSizeChange={setEstimatedSize}
         onAudioChange={handleAudioChange}
+        onRecordingChange={setTakeInProgress}
         onSelectionChange={(sel) => setSelection(sel)}
       />
       <Box

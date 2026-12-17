@@ -45,6 +45,11 @@ const initState = {
   /** Mark a tool to be saved, without asking, when the user leaves the page. */
   setSaveOnLeave: (toolId: string, saveOnLeave: boolean) => {},
   anyToolSavesOnLeave: () => false,
+  /** Keep the user on the page while a tool is mid-recording. */
+  setLeaveBlocked: (toolId: string, blocked: boolean) => {},
+  leaveBlocked: false,
+  /** Live `leaveBlocked`, for callbacks made in an earlier render. */
+  isLeaveBlocked: () => false,
   /** See leavePage in UnsavedProvider. */
   leavePage: async (
     leave: () => any,
@@ -93,6 +98,8 @@ const UnsavedProvider = (props: PropsWithChildren) => {
   // Tools saved without asking when the user leaves. Kept apart from
   // toolsChangedRef, because a tool in that list counts as unsaved.
   const saveOnLeaveRef = useRef(new Set<string>());
+  const leaveBlockersRef = useRef(new Set<string>());
+  const [leaveBlocked, setLeaveBlockedx] = useState(false);
   const getGlobal = useGetGlobal();
   const setChanged = (c: boolean) => {
     setChangedx(c);
@@ -307,6 +314,14 @@ const UnsavedProvider = (props: PropsWithChildren) => {
 
   const anyToolSavesOnLeave = () => saveOnLeaveRef.current.size > 0;
 
+  const isLeaveBlocked = () => leaveBlockersRef.current.size > 0;
+
+  const setLeaveBlocked = (toolId: string, blocked: boolean) => {
+    if (blocked) leaveBlockersRef.current.add(toolId);
+    else leaveBlockersRef.current.delete(toolId);
+    setLeaveBlockedx(isLeaveBlocked());
+  };
+
   /**
    * Leave the page by running `leave`, after saving every save-on-leave tool
    * without asking. During network loss, such a tool's unsaved changes can't
@@ -350,6 +365,7 @@ const UnsavedProvider = (props: PropsWithChildren) => {
   };
 
   const checkSavedFn = (method: () => any) => {
+    if (isLeaveBlocked()) return;
     const timeout =
       getGlobal('remoteBusy') || getGlobal('importexportBusy') || anySaving()
         ? 200
@@ -419,6 +435,9 @@ const UnsavedProvider = (props: PropsWithChildren) => {
           forceClearPending,
           setSaveOnLeave,
           anyToolSavesOnLeave,
+          setLeaveBlocked,
+          leaveBlocked,
+          isLeaveBlocked,
           leavePage,
           anySaving,
           toolChanged,

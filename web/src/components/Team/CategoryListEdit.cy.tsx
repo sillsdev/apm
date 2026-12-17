@@ -383,6 +383,9 @@ const mockUnsavedState = {
   forceClearPending: () => {},
   setSaveOnLeave: () => {},
   anyToolSavesOnLeave: () => false as const,
+  setLeaveBlocked: () => {},
+  leaveBlocked: false,
+  isLeaveBlocked: () => false as const,
   leavePage: async (leave: () => void) => {
     leave();
     return true;

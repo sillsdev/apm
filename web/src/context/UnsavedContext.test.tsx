@@ -197,3 +197,36 @@ describe('UnsavedContext leavePage', () => {
     });
   });
 });
+
+describe('UnsavedContext while a tool blocks leaving (TT-7972)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    for (const key of Object.keys(mockGlobals)) delete mockGlobals[key];
+    render(
+      <UnsavedProvider>
+        <CaptureUnsavedState />
+      </UnsavedProvider>
+    );
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('does not leave until no tool blocks it', async () => {
+    const leave = jest.fn();
+    act(() => {
+      unsaved.setLeaveBlocked(recordToolId, true);
+      unsaved.setLeaveBlocked('OtherTool', true);
+    });
+    act(() => unsaved.setLeaveBlocked('OtherTool', false));
+    expect(unsaved.leaveBlocked).toBe(true);
+
+    unsaved.checkSavedFn(leave);
+    await act(() => jest.runAllTimersAsync());
+    expect(leave).not.toHaveBeenCalled();
+
+    act(() => unsaved.setLeaveBlocked(recordToolId, false));
+    expect(unsaved.leaveBlocked).toBe(false);
+    unsaved.checkSavedFn(leave);
+    await act(() => jest.runAllTimersAsync());
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+});
