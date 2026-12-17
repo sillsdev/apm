@@ -58,6 +58,7 @@ import { orbitReset } from './crud/orbitReset';
 import { findRecords } from './crud/tryFindRecord';
 import { RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
+import { ReplaySafeJSONAPISource } from './utils/replaySafeJsonApiSource';
 type StategyError = (...args: unknown[]) => unknown;
 
 const addRemoteLinkStrategies = (coordinator: Coordinator) => {
@@ -218,7 +219,7 @@ const sourcesImpl = async (
       if (coordinator.activated) {
         await coordinator.deactivate();
       }
-      remote = new JSONAPISource({
+      remote = new ReplaySafeJSONAPISource({
         schema: memory?.schema,
         keyMap: memory?.keyMap,
         ...(isElectron ? { bucket } : {}),
