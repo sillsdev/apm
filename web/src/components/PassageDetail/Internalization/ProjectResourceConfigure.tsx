@@ -47,13 +47,17 @@ import {
 } from '../../../selector';
 import { shallowEqual, useSelector } from 'react-redux';
 import { useProjectResourceSave } from './useProjectResourceSave';
+import { chunkDisplayName, readChunkTitle } from './chunkNaming';
 import { useProjectSegmentSave } from './useProjectSegmentSave';
 import { useFullReference, IInfo } from './useFullReference';
 import { useSnackBar } from '../../../hoc/SnackBar';
 import { Button, ActionRow, LightTooltip, rowSx } from '../../../control';
 import { RecordIdentity, RecordTransformBuilder } from '@orbit/records';
 import { useOrbitData } from '../../../hoc/useOrbitData';
-import { removeUnselectedProjectResourceAssignments } from './projectResourceAssignments';
+import {
+  findProjectResourceMedia,
+  removeUnselectedProjectResourceAssignments,
+} from './projectResourceAssignments';
 
 const StyledPaper = styled(Paper)<PaperProps>(({ theme }) => ({
   backgroundColor: theme.palette.background.default,
@@ -226,7 +230,8 @@ export const ProjectResourceConfigure = (props: IProps) => {
   const [errorReporter] = useGlobal('errorReporter');
   const [, setComplete] = useGlobal('progress');
   const [data, setDatax] = useState<ICell[][]>([]);
-  const [suffix, setSuffix] = useState('');
+  // We store the suffix in the note field of the media file
+  const [suffix, setSuffix] = useState(() => media?.attributes.note ?? '');
   const [numSegments, setNumSegments] = useState(0);
   const [pastedSegments, setPastedSegments] = useState('');
   const dataRef = useRef<ICell[][]>([]);
@@ -311,10 +316,21 @@ export const ProjectResourceConfigure = (props: IProps) => {
         return { secNum, section } as IInfo;
       });
       newInfo.forEach((v) => {
+        const chunkMedia =
+          media && v.section
+            ? findProjectResourceMedia(
+                media,
+                v,
+                mediafiles,
+                sectionResources,
+                resourceTypeId
+              )
+            : undefined;
+        const title = readChunkTitle(chunkMedia?.attributes.segments);
         // `value` keeps the original reference (feeds the saved topic, copy, and
         // paste-matching); `info` drives the localized row label rendered on
         // screen, recomputed per render so it tracks language changes.
-        const cells = rowCells(['', fullReference(v), '']);
+        const cells = rowCells(['', fullReference(v), title]);
         cells[ColName.Ref].info = v;
         newData.push(cells);
       });
@@ -343,17 +359,20 @@ export const ProjectResourceConfigure = (props: IProps) => {
           }
           const limitValue = row[ColName.Limits].value;
           const refValue = row[ColName.Ref].value;
-          const topic = `${
-            media.attributes.topic ? media.attributes.topic + ' -' : ''
-          }${
-            row[ColName.Title].value ? row[ColName.Title].value : refValue
-          } ${suffix}`;
+          const title = row[ColName.Title].value ?? '';
+          const chunkName = chunkDisplayName(
+            media.attributes.topic,
+            title,
+            refValue,
+            suffix
+          );
           if (limitValue && refValue) {
             await projectResourceSave({
               t,
               media,
               i,
-              topicIn: topic,
+              topicIn: chunkName,
+              title,
               limitValue,
               mediafiles,
               sectionResources,
@@ -377,6 +396,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
             media.attributes?.segments,
             segmentsRef.current
           ),
+          suffix,
         })
           .catch((err) => {
             showMessage(err.message);

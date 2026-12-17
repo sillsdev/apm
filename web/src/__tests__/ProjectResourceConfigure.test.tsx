@@ -475,4 +475,58 @@ describe('ProjectResourceConfigure', () => {
       mockMemory.cache.query.mockImplementation(() => []);
     }
   });
+
+  it('prepopulates Title from the saved chunks and Suffix from the media note for edit of general resource', () => {
+    const recs = new Map(
+      passages.concat(sections).map((r) => [`${r.type}:${r.id}`, r])
+    );
+    mockMemory.cache.query.mockImplementation(((fn: any) =>
+      fn({
+        findRecord: ({ type, id }: { type: string; id: string }) =>
+          recs.get(`${type}:${id}`),
+        findRecords: () => [],
+      })) as any);
+    const chunk = (id: string, passage: string, label: string) =>
+      ({
+        type: 'mediafile',
+        id,
+        attributes: {
+          topic: `${label} v2`,
+          segments: JSON.stringify([
+            {
+              name: 'ProjRes',
+              regionInfo: JSON.stringify([{ start: 0, end: 5, label }]),
+            },
+          ]),
+        },
+        relationships: {
+          passage: { data: { type: 'passage', id: passage } },
+          sourceMedia: { data: { type: 'mediafile', id: 'm1' } },
+        },
+      }) as any;
+    mockMediafile.push(
+      chunk('c1', 'pa2', 'Intro part one'),
+      chunk('c2', 'pa5', 'Part two')
+    );
+    try {
+      runTest({
+        media: {
+          ...defMedia,
+          attributes: { ...defMedia.attributes, note: 'v2' },
+        },
+        items: [
+          { type: 'passage', id: 'pa2' },
+          { type: 'passage', id: 'pa5' },
+        ],
+        bookData: [{ code: 'LUK', abbr: 'Lk' }],
+      });
+      const rows = screen.getAllByRole('row');
+      expect(within(rows[1]).getByText('Intro part one')).toBeInTheDocument();
+      expect(within(rows[2]).getByText('Part two')).toBeInTheDocument();
+      expect(screen.getByLabelText('Suffix')).toHaveValue('v2');
+    } finally {
+      mockMediafile.length = 0;
+      mockMemory.cache.query.mockImplementation(() => []);
+    }
+  });
 });
