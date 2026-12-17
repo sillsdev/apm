@@ -69,18 +69,32 @@ jest.mock('../context/GlobalContext', () => ({
 const mockMediafile: MediaFile[] = [];
 const mockSectionResource: SectionResource[] = [];
 
+// When set, the player mock reports these segments on mount, the way the real
+// player loads a media file's saved segments.
+let mockMountSegments: string | undefined;
 let mockOnSegment: ((segments: string) => void) | undefined;
+
 jest.mock('../components/PassageDetail/PassageDetailPlayer', () => ({
   PassageDetailPlayer: (props: any) => {
     mockOnSegment = props.onSegment;
+    React.useEffect(() => {
+      if (mockMountSegments) props.onSegment(mockMountSegments, true);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
     return <div>PassageDetailPlayer {JSON.stringify(props)}</div>;
   },
 }));
-// Records findRecord resolves; empty by default so existing tests are unchanged.
+// Records findRecord resolves first; anything else goes to the real findRecord
+// (backed by mockMemory.cache.query), so existing tests are unchanged.
 const mockRecords = new Map<string, any>();
 jest.mock('../crud/tryFindRecord', () => ({
   ...jest.requireActual('../crud/tryFindRecord'),
-  findRecord: (_memory: any, _type: string, id: string) => mockRecords.get(id),
+  findRecord: (memory: any, type: string, id: string) =>
+    mockRecords.has(id)
+      ? mockRecords.get(id)
+      : jest
+          .requireActual('../crud/tryFindRecord')
+          .findRecord(memory, type, id),
 }));
 jest.mock(
   '../components/PassageDetail/Internalization/useProjectResourceSave',
@@ -493,6 +507,48 @@ describe('ProjectResourceConfigure', () => {
       expect(screen.getByText(/Create 3 resources/)).toBeInTheDocument();
     } finally {
       mockRecords.clear();
+    }
+  });
+
+  it('shows saved chunk start/stop times when editing an already-chunked resource', () => {
+    const recs = new Map(
+      passages.concat(sections).map((r) => [`${r.type}:${r.id}`, r])
+    );
+    mockMemory.cache.query.mockImplementation(((fn: any) =>
+      fn({
+        findRecord: ({ type, id }: { type: string; id: string }) =>
+          recs.get(`${type}:${id}`),
+        findRecords: () => [],
+      })) as any);
+    mockMountSegments = JSON.stringify({
+      regions: JSON.stringify([
+        { start: 0, end: 5 },
+        { start: 5, end: 10 },
+      ]),
+    });
+    try {
+      runTest({
+        media: defMedia,
+        items: [
+          { type: 'passage', id: 'pa2' },
+          { type: 'passage', id: 'pa5' },
+        ],
+        bookData: [{ code: 'LUK', abbr: 'Lk' }],
+      });
+      const rowFor = (reference: RegExp) =>
+        screen
+          .getAllByRole('row')
+          .find((row) => within(row).queryByText(reference)) as HTMLElement;
+      expect(
+        within(rowFor(/1:5-7/)).getByText(/^0(\.0)?-5(\.0)?/)
+      ).toBeInTheDocument();
+      expect(
+        within(rowFor(/1:8-10/)).getByText(/^5(\.0)?-10(\.0)?/)
+      ).toBeInTheDocument();
+      expect(screen.getByText('Create 2 resources')).toBeInTheDocument();
+    } finally {
+      mockMountSegments = undefined;
+      mockMemory.cache.query.mockImplementation(() => []);
     }
   });
 });

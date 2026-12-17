@@ -34,8 +34,10 @@ export function ReferenceTextRows({
         sx={{
           display: 'flex',
           flexDirection: 'column',
-          gap: 0.25,
+          // Match the resources list
+          gap: '18px',
           pt: 1,
+          pb: '2px',
           pl: showDragHandle ? MOBILE_DRAG_GUTTER : 0,
         }}
       >

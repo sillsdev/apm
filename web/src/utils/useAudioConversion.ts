@@ -8,6 +8,9 @@ import { useVoiceUrl } from '../crud/useVoiceUrl';
 import { clipAudio, normalizeAudio, replaceAudioSegment } from './audioUtils';
 import { AudioAiFunc, S3_POLL_MAX_WAIT_MS, useAudioAi } from './useAudioAi';
 import { useCheckOnline } from './useCheckOnline';
+import { useGlobal } from '../context/useGlobal';
+import { logError, Severity } from './logErrorService';
+import { toError } from './toError';
 
 interface Run {
   current: boolean;
@@ -23,6 +26,7 @@ export const useAudioConversion = () => {
   const { requestAudioAi } = useAudioAi();
   const voiceUrl = useVoiceUrl();
   const { showMessage } = useSnackBar();
+  const [reporter] = useGlobal('errorReporter');
   const t: IWsAudioPlayerStrings = useSelector(
     wsAudioPlayerSelector,
     shallowEqual
@@ -128,14 +132,24 @@ export const useAudioConversion = () => {
     audio: Blob,
     range: { start: number; end: number }
   ) => {
-    try {
-      const normalized = await normalizeAudio(audio, range.start, range.end);
-      if (!normalized) throw new Error(t.tooQuiet);
-      return normalized;
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+    const fail = (level: Severity, error: Error, message: string) => {
+      logError(level, reporter, error);
       showMessage(t.normalizeFail.replace('{0}', message), AlertSeverity.Error);
       return undefined;
+    };
+    try {
+      const normalized = await normalizeAudio(audio, range.start, range.end);
+      // Too quiet is the user's audio, not a bug: a breadcrumb is enough.
+      if (!normalized)
+        return fail(
+          Severity.info,
+          new Error('normalize: audio too quiet'),
+          t.tooQuiet
+        );
+      return normalized;
+    } catch (err) {
+      const error = toError(err);
+      return fail(Severity.error, error, error.message);
     }
   };
 

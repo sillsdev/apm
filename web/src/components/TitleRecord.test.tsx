@@ -28,8 +28,12 @@ jest.mock('../control', () => {
 });
 
 jest.mock('./MediaRecord', () => {
-  const MockMediaRecord = (props: { mediaId?: string }) => (
-    <div data-testid="media-record" data-media-id={props.mediaId ?? ''} />
+  const MockMediaRecord = (props: { mediaId?: string; hotkeys?: boolean }) => (
+    <div
+      data-testid="media-record"
+      data-media-id={props.mediaId ?? ''}
+      data-hotkeys={String(props.hotkeys ?? true)}
+    />
   );
   MockMediaRecord.displayName = 'MockMediaRecord';
   return { __esModule: true, default: MockMediaRecord };
@@ -65,6 +69,21 @@ describe('TitleRecord', () => {
     expect(screen.getByTestId('media-record')).toHaveAttribute(
       'data-media-id',
       'media-9'
+    );
+  });
+
+  it('turns off the recorder keyboard shortcuts while saving (TT-5532)', () => {
+    const { rerender } = render(<TitleRecord {...props} />);
+    expect(screen.getByTestId('media-record')).toHaveAttribute(
+      'data-hotkeys',
+      'true'
+    );
+
+    rerender(<TitleRecord {...props} saving />);
+
+    expect(screen.getByTestId('media-record')).toHaveAttribute(
+      'data-hotkeys',
+      'false'
     );
   });
 });

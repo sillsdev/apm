@@ -550,16 +550,13 @@ export const ProjectResourceConfigure = (props: IProps) => {
   };
 
   const handleSegment = (segments: string) => {
+    segmentsRef.current = segments;
     if (dataRef.current.length === 0) return;
     const regions = parseRegions(segments).regions.sort(
       (i, j) => i.start - j.start
     );
 
     setNumSegments(regions.length);
-
-    // console.log('______');
-    // regions.forEach((r) => console.log(prettySegment(r)));
-    segmentsRef.current = segments;
 
     let change = false;
     const newData = new Array<ICell[]>();

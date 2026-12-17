@@ -183,11 +183,8 @@ jest.mock('./AddResourceWizard', () => ({
 }));
 
 jest.mock('./ReferenceTextRows', () => ({ ReferenceTextRows: () => null }));
-jest.mock('./mobile components/AudioResourceCard', () => ({
-  AudioResourceCard: () => null,
-}));
-jest.mock('./mobile components/TextResourceCard', () => ({
-  TextResourceCard: ({ badge }: { badge?: string }) => (
+jest.mock('./mobile components/ResourceCard', () => ({
+  ResourceCard: ({ badge }: { badge?: string }) => (
     <div data-testid="text-card">{badge}</div>
   ),
 }));

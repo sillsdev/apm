@@ -44,6 +44,9 @@ interface IProps {
   onRecording?: (recording: boolean) => void;
   onDialogVisible?: (show: boolean) => void;
   onMediaIdChange: (mediaId: string) => void;
+  /** The recorder take is saving; the parent owns this (useTitleRecorderLock). */
+  saving: boolean;
+  onAttachingTitle: (attaching: boolean) => void;
 }
 
 const TitleTabs = (props: IProps) => {
@@ -59,6 +62,8 @@ const TitleTabs = (props: IProps) => {
     onRecording,
     onMediaIdChange,
     onDialogVisible,
+    saving: recordingSaving,
+    onAttachingTitle,
   } = props;
   const [tab, setTab] = useState(0); //verified this is not used in a function 2/18/25
   const cancelled = useRef<boolean>(false);
@@ -118,12 +123,18 @@ const TitleTabs = (props: IProps) => {
   };
   const afterSave = (success: boolean) => {
     saving.current = false;
+    onAttachingTitle(false);
     if (success) reset();
   };
   const { afterUploadCb } = useTitleSave({
     onMediaIdChange,
     afterSave,
   });
+  // useTitleSave ends every attach with afterSave, which lifts the lock.
+  const handleRecordingUploaded = (mediaId: string | undefined) => {
+    onAttachingTitle(true);
+    return afterUploadCb(mediaId);
+  };
 
   const handleSave = (e?: any) => {
     e?.stopPropagation();
@@ -223,8 +234,8 @@ const TitleTabs = (props: IProps) => {
           variant="scrollable"
           scrollButtons="auto"
         >
-          <Tab label={t.record} />
-          <Tab label={t.upload} />
+          <Tab label={t.record} disabled={recordingSaving} />
+          <Tab label={t.upload} disabled={recordingSaving} />
         </Tabs>
       </AppBar>
       {((tab || 0) === 0 || tab > last) && (
@@ -237,8 +248,9 @@ const TitleTabs = (props: IProps) => {
           recToolId={recToolId}
           onMyRecording={handleMyRecording}
           canSave={canSaveRecording}
+          saving={recordingSaving}
           handleSetCanSave={handleSetCanSave}
-          afterUploadCb={afterUploadCb}
+          afterUploadCb={handleRecordingUploaded}
           pendingRestore={titlePendingRestore}
           setStatusText={setStatusText}
           onCancel={handleClose}

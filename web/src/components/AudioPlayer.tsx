@@ -43,7 +43,11 @@ import {
   insertSilenceAudio,
 } from '../utils/audioUtils';
 import { useRecorder } from '../utils/useRecorder';
-import { useUserMedia } from '../crud/useUserMedia';
+import {
+  CaptureAcquireSupersededError,
+  useUserMedia,
+} from '../crud/useUserMedia';
+import { logError, Severity } from '../utils/logErrorService';
 import { AlertSeverity, useSnackBar } from '../hoc/SnackBar';
 import { buildCaptureConstraints } from '../crud/captureConstraints';
 import {
@@ -63,8 +67,12 @@ import VoiceConversionLogo from '../control/VoiceConversionLogo';
 import NormalizeIcon from '../control/NormalizeIcon';
 import { useAudioConversion } from '../utils/useAudioConversion';
 import { typeLimit } from '../utils/typeLimit';
+import { toError } from '../utils/toError';
+import { isUserFixableMicError } from '../utils/isUserFixableMicError';
 import { UploadType } from './UploadType';
 import { useStepTool } from '../crud/useStepTool';
+import { useOrgFeatures } from '../crud/useOrgFeatures';
+import { FeatureSlug } from './Team/FeatureSlug';
 import { parseRecordSaveAsWav } from '../crud/useWavRecorder';
 import { estimateSize, type SizePackage } from './useSizeLimit';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -369,10 +377,14 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
 
     const { recording, setRecording, isBoldWorkflow, currentstep } =
       usePassageDetailContext();
+    // Bold workflow keeps recording simple: no copy/paste or audio processing tools
+    const showAdvancedRecord = allowRecord && !isBoldWorkflow;
     const { settings: toolSettings } = useStepTool(currentstep);
     const saveAsWav = parseRecordSaveAsWav(toolSettings);
     const limitMb = typeLimit(UploadType.Media);
     const [offline] = useGlobal('offline');
+    const [reporter] = useGlobal('errorReporter');
+    const features = useOrgFeatures();
     const {
       progress: conversionProcessing,
       suppressNoise,
@@ -402,18 +414,37 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       )
     );
     const [micStream, setMicStream] = useState<MediaStream>();
+    // A superseded acquire means a newer one is already getting the mic
+    // (e.g. StrictMode's second mount), so only real failures are reported.
+    const reportRecordStartFailed = (err: unknown) => {
+      if (err instanceof CaptureAcquireSupersededError) return;
+      const error = toError(err);
+      logError(
+        isUserFixableMicError(err) ? Severity.info : Severity.error,
+        reporter,
+        error
+      );
+      showMessage(
+        t.recordStartFailed.replace('{0}', error.message),
+        AlertSeverity.Error
+      );
+    };
     useEffect(() => {
-      if (allowRecord)
-        getMic(true).then(
-          ({ stream }) => setMicStream(stream),
-          (err) => {
-            const error = err instanceof Error ? err : new Error(String(err));
-            showMessage(
-              t.recordStartFailed.replace('{0}', error.message),
-              AlertSeverity.Error
-            );
-          }
-        );
+      if (!allowRecord) return;
+      let cancelled = false;
+      getMic(true).then(
+        ({ stream }) => {
+          if (!cancelled) setMicStream(stream);
+        },
+        (err: unknown) => {
+          if (!cancelled) reportRecordStartFailed(err);
+        }
+      );
+      return () => {
+        cancelled = true;
+      };
+      // reportRecordStartFailed changes every render; it is not a new request.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [allowRecord, getMic, microphoneId]);
 
     // Recording and paste both insert audio at the cursor (or it becomes the audio when there is none).
@@ -442,11 +473,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
           }
         );
       } catch (err) {
-        const error = err instanceof Error ? err : new Error(String(err));
-        showMessage(
-          t.recordStartFailed.replace('{0}', error.message),
-          AlertSeverity.Error
-        );
+        reportRecordStartFailed(err);
         return;
       }
       setRecording(true);
@@ -1057,7 +1084,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                 <ContentCutIcon fontSize="small" />
               </IconButton>
             )}
-            {offline && allowRecord && !showRecordButton && !isBoldWorkflow && (
+            {offline && showAdvancedRecord && !showRecordButton && (
               <AudioCopyPaste
                 audio={internalAudio}
                 selection={selection}
@@ -1109,40 +1136,44 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
                   <ListItemText>{t.selectMicrophoneMenu}</ListItemText>
                 </MenuItem>
               )}
-              {allowRecord && !isBoldWorkflow && (
-                <MenuItem
-                  aria-label={`${label} reduce noise`}
-                  disabled={!hasLoadedAudio}
-                  onClick={() => {
-                    handleMenuClose();
-                    void apply(suppressNoise);
-                  }}
-                >
-                  <ListItemIcon>
-                    <NoChickenIcon sx={{ width: '14pt', height: '14pt' }} />
-                  </ListItemIcon>
-                  <ListItemText>{t.reduceNoiseAi}</ListItemText>
-                </MenuItem>
-              )}
-              {allowRecord && !isBoldWorkflow && (
-                <MenuItem
-                  aria-label={`${label} convert voice`}
-                  disabled={!hasLoadedAudio}
-                  onClick={() => {
-                    handleMenuClose();
-                    setVoiceDialogOpen(true);
-                  }}
-                >
-                  <ListItemIcon>
-                    <VoiceConversionLogo
-                      disabled={!hasLoadedAudio}
-                      sx={{ width: '14pt', height: '14pt' }}
-                    />
-                  </ListItemIcon>
-                  <ListItemText>{t.convertVoiceAi}</ListItemText>
-                </MenuItem>
-              )}
-              {allowRecord && !isBoldWorkflow && (
+              {showAdvancedRecord &&
+                features?.[FeatureSlug.NoNoise] &&
+                !offline && (
+                  <MenuItem
+                    aria-label={`${label} reduce noise`}
+                    disabled={!hasLoadedAudio}
+                    onClick={() => {
+                      handleMenuClose();
+                      void apply(suppressNoise);
+                    }}
+                  >
+                    <ListItemIcon>
+                      <NoChickenIcon sx={{ width: '14pt', height: '14pt' }} />
+                    </ListItemIcon>
+                    <ListItemText>{t.reduceNoiseAi}</ListItemText>
+                  </MenuItem>
+                )}
+              {showAdvancedRecord &&
+                features?.[FeatureSlug.DeltaVoice] &&
+                !offline && (
+                  <MenuItem
+                    aria-label={`${label} convert voice`}
+                    disabled={!hasLoadedAudio}
+                    onClick={() => {
+                      handleMenuClose();
+                      setVoiceDialogOpen(true);
+                    }}
+                  >
+                    <ListItemIcon>
+                      <VoiceConversionLogo
+                        disabled={!hasLoadedAudio}
+                        sx={{ width: '14pt', height: '14pt' }}
+                      />
+                    </ListItemIcon>
+                    <ListItemText>{t.convertVoiceAi}</ListItemText>
+                  </MenuItem>
+                )}
+              {showAdvancedRecord && features?.[FeatureSlug.Normalize] && (
                 <MenuItem
                   aria-label={`${label} normalize`}
                   disabled={!hasLoadedAudio}
