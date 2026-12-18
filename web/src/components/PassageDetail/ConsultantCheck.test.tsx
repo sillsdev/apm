@@ -8,11 +8,12 @@ import {
   waitFor,
 } from '@testing-library/react';
 import ConsultantCheck from './ConsultantCheck';
-import { SimpleWf } from '../../context/PassageDetailContext';
+import { IRow, SimpleWf } from '../../context/PassageDetailContext';
 import { ArtifactTypeSlug } from '../../crud';
 
 let mockWorkflow: SimpleWf[] = [];
 const mockSetStepComplete = jest.fn();
+let mockRowData: IRow[] = [];
 let mockCurrentStep = '';
 let mockCompare: string[] = [];
 let mockPassageStepComplete: string | null = null;
@@ -97,6 +98,7 @@ jest.mock('../../context/usePassageDetailContext', () => () => ({
   passage: { id: 'p1', attributes: { stepComplete: mockPassageStepComplete } },
   section: { id: 's1' },
   sharedResource: undefined,
+  rowData: mockRowData,
 }));
 jest.mock('../MediaPlayer', () => {
   const MockMediaPlayer = () => <div>MediaPlayer</div>;
@@ -167,6 +169,7 @@ describe('ConsultantCheck', () => {
   beforeEach(cleanup);
   afterEach(() => {
     mockWorkflow = [];
+    mockRowData = [];
     mockCurrentStep = '';
     mockCompare = [];
     mockPassageStepComplete = null;
@@ -403,5 +406,139 @@ describe('ConsultantCheck', () => {
     ];
     render(<ConsultantCheck />);
     expect(screen.queryAllByText('Phrase Back Translation')).toHaveLength(1);
+  });
+
+  describe('when the back translation is from an earlier version', () => {
+    const vernacular = (id: string, versionNumber: number) =>
+      ({
+        artifactTypeSlug: 'vernacular',
+        isVernacular: true,
+        mediafile: { id, attributes: { versionNumber } },
+      }) as unknown as IRow;
+    const phraseBackTranslation = (sourceId: string) =>
+      ({
+        artifactTypeSlug: ArtifactTypeSlug.PhraseBackTranslation,
+        isVernacular: false,
+        mediafile: {
+          id: `bt-${sourceId}`,
+          attributes: { versionNumber: 1 },
+          relationships: {
+            sourceMedia: { data: { type: 'mediafile', id: sourceId } },
+          },
+        },
+      }) as unknown as IRow;
+    const priorRows = [
+      vernacular('v2', 2),
+      vernacular('v1', 1),
+      phraseBackTranslation('v1'),
+    ];
+    const recordAndPbt = [
+      { id: '1', label: 'Record' },
+      { id: '2', label: 'Phrase Back Translation' },
+    ];
+
+    beforeEach(() => {
+      mockWorkflow = recordAndPbt;
+      mockRowData = priorRows;
+      mockCurrentStep = 'check';
+    });
+
+    it('does not let the back translation be marked checked', () => {
+      render(<ConsultantCheck />);
+      expect(screen.getByTestId('pri-button')).toBeDisabled();
+    });
+
+    it('still lets the vernacular be marked checked', () => {
+      render(<ConsultantCheck />);
+      fireEvent.click(screen.getByRole('tab', { name: 'Vernacular' }));
+      expect(screen.getByTestId('pri-button')).toBeEnabled();
+    });
+
+    it('does not let compared items be marked checked together', () => {
+      mockCompare = ['vernacular', 'backtranslation'];
+      render(<ConsultantCheck />);
+      expect(screen.getByTestId('pri-button')).toBeDisabled();
+    });
+
+    it('does not complete the step when the back translation was approved earlier', async () => {
+      mockPassageStepComplete =
+        '{"completed":[],"approved":["backtranslation"]}';
+      render(<ConsultantCheck />);
+      fireEvent.click(screen.getByRole('tab', { name: 'Vernacular' }));
+      fireEvent.click(screen.getByTestId('pri-button'));
+      await waitFor(() => expect(mockUpdateRecord).toHaveBeenCalledTimes(1));
+      expect(mockSetStepComplete).not.toHaveBeenCalled();
+    });
+
+    it('allows it again once the current version has a back translation', () => {
+      mockRowData = [...priorRows, phraseBackTranslation('v2')];
+      render(<ConsultantCheck />);
+      expect(screen.getByTestId('pri-button')).toBeEnabled();
+    });
+  });
+
+  describe('approvals across vernacular versions', () => {
+    const vernacular = (id: string, versionNumber: number) =>
+      ({
+        artifactTypeSlug: 'vernacular',
+        isVernacular: true,
+        mediafile: { id, attributes: { versionNumber } },
+      }) as unknown as IRow;
+    const approvedOn = (approvedVersion?: number) =>
+      JSON.stringify({
+        completed: [],
+        approved: ['vernacular'],
+        approvedVersion,
+      });
+
+    beforeEach(() => {
+      mockWorkflow = [{ id: '1', label: 'Record' }];
+      mockCurrentStep = 'check';
+    });
+
+    it('saves the version the approval was made on', async () => {
+      mockRowData = [vernacular('v2', 2), vernacular('v1', 1)];
+      render(<ConsultantCheck />);
+      fireEvent.click(screen.getByTestId('pri-button'));
+      await waitFor(() => expect(mockUpdateRecord).toHaveBeenCalledTimes(1));
+      const saved = JSON.parse(
+        mockUpdateRecord.mock.calls[0][0].attributes.stepComplete
+      );
+      expect(saved).toMatchObject({
+        approved: ['vernacular'],
+        approvedVersion: 2,
+      });
+    });
+
+    it('keeps an approval made on the current version', () => {
+      mockRowData = [vernacular('v2', 2), vernacular('v1', 1)];
+      mockPassageStepComplete = approvedOn(2);
+      render(<ConsultantCheck />);
+      expect(screen.getByTestId('alt-button')).toBeInTheDocument();
+    });
+
+    it('resets an approval made on an earlier version', () => {
+      mockRowData = [vernacular('v2', 2), vernacular('v1', 1)];
+      mockPassageStepComplete = approvedOn(1);
+      render(<ConsultantCheck />);
+      expect(screen.getByTestId('pri-button')).toBeInTheDocument();
+    });
+
+    it('resets an approval saved without a version once there is a version 2', () => {
+      mockRowData = [vernacular('v2', 2), vernacular('v1', 1)];
+      mockPassageStepComplete = approvedOn();
+      render(<ConsultantCheck />);
+      expect(screen.getByTestId('pri-button')).toBeInTheDocument();
+    });
+
+    it('resets the approval when a new version arrives while open', () => {
+      mockRowData = [vernacular('v1', 1)];
+      mockPassageStepComplete = approvedOn(1);
+      const { rerender } = render(<ConsultantCheck />);
+      expect(screen.getByTestId('alt-button')).toBeInTheDocument();
+      mockRowData = [vernacular('v2', 2), vernacular('v1', 1)];
+      rerender(<ConsultantCheck />);
+      expect(screen.getByTestId('pri-button')).toBeInTheDocument();
+    });
   });
 });
