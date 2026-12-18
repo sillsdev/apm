@@ -1,4 +1,4 @@
-const roundToFiveDecimals = (n: number) => Math.round(n * 100000) / 100000;
+import { roundToFiveDecimals } from './roundToFiveDecimals';
 
 /** Smallest segment we allow a boundary drag to leave behind. Keeps a segment
  *  from collapsing (or inverting) when its shared boundary is pushed all the

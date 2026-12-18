@@ -187,7 +187,7 @@ export function SelectSections(props: IProps) {
         overflow: 'hidden',
       }}
     >
-      <Box sx={{ ...rowSx, justifyContent: 'flex-start', pb: 1 }}>
+      <Box sx={[rowSx, { justifyContent: 'flex-start', pb: 1 }]}>
         <Button
           id="select-sections-all"
           onClick={toggleAll}
@@ -255,6 +255,7 @@ export function SelectSections(props: IProps) {
           </TableBody>
         </Table>
       </StyledPaper>
+      {/* TODO cleanup: consider unifying or pulling out the action footer between here, ResourceUploadStep, and ProjectResourceConfigure */}
       <ActionRow>
         {onBack && (
           <Button
@@ -265,7 +266,7 @@ export function SelectSections(props: IProps) {
             {ta.back}
           </Button>
         )}
-        <Box sx={{ ...rowSx, ml: 'auto', alignItems: 'center', gap: 1 }}>
+        <Box sx={[rowSx, { ml: 'auto', alignItems: 'center', gap: 1 }]}>
           {uploading && <CircularProgress size={20} color="primary" />}
           <Button
             id="select-sections-next"

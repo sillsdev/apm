@@ -102,3 +102,11 @@ try {
   // import.meta may not be available in all contexts
   // This is fine, the code will handle it
 }
+
+// Code coverage: vite-plugin-istanbul fills window.__coverage__ for src/**.
+// The spec iframe reloads per spec file, so its counters cover exactly this
+// spec; send them once, after all its tests. See cypress/support/coverage.ts.
+after(() => {
+  const data = (window as { __coverage__?: unknown }).__coverage__;
+  if (data) cy.task('coverage:merge', data, { log: false });
+});

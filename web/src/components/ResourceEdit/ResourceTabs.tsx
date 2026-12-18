@@ -373,6 +373,7 @@ export function ResourceTabs({
       </Box>
       <TabPanel value={value} index={0}>
         <ResourceOverview
+          key={`${sharedResRec?.id ?? 'new'}-${isNote}`}
           mode={DialogMode.add} //ignored
           dialogmode={
             readOnly

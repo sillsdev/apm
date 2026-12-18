@@ -12,7 +12,7 @@ jest.mock('react-redux', () => ({
 
 const mockShowMessage = jest.fn();
 jest.mock('../hoc/SnackBar', () => ({
-  AlertSeverity: { Error: 'error', Warning: 'warning' },
+  AlertSeverity: jest.requireActual('../hoc/useSnackBar').AlertSeverity,
   useSnackBar: () => ({ showMessage: mockShowMessage }),
 }));
 
@@ -39,11 +39,28 @@ jest.mock('../selector', () => ({
 jest.mock('../utils', () => ({
   infoMsg: jest.fn((err: Error, msg: string) => ({ err, msg })),
   logError: jest.fn(),
-  Severity: { error: 'error' },
+  Severity: { error: 'error', info: 'info' },
 }));
 
 jest.mock('../context/TokenProvider', () => ({
   TokenContext: React.createContext({ state: { accessToken: 'tok' } }),
+}));
+
+jest.mock('../utils/logErrorService', () => ({
+  logError: jest.fn(),
+  Severity: { info: 0, error: 1, retry: 2 },
+}));
+
+const mockCompressAudioFile = jest.fn(
+  (file: File, _mimeType?: string, _onError?: (err: Error) => void) =>
+    Promise.resolve(file)
+);
+jest.mock('../utils/compressAudioFile', () => ({
+  compressAudioFile: (
+    file: File,
+    mimeType?: string,
+    onError?: (err: Error) => void
+  ) => mockCompressAudioFile(file, mimeType, onError),
 }));
 
 let mockMediaFiles: MediaFileD[] = [];
@@ -108,6 +125,8 @@ const mockState = {
   mediaTab: {
     uploadComplete: '{0} of {1} files uploaded successfully.',
     uploadFailed: 'Upload Failed!',
+    pendingUploadQueuedHint: 'See {0}.',
+    fileTooBig: '{0} is {1}MB, over the {2}MB limit.',
   },
   shared: {
     mediaAttached: 'Media attached',
@@ -171,6 +190,7 @@ describe('useMediaUpload', () => {
     afterUploadCb: jest.Mock;
     beforeUpload?: () => Promise<void>;
     pendingRestore?: () => unknown;
+    mimeType?: string;
   }) {
     const { renderHook } = require('@testing-library/react');
     const { useMediaUpload } = require('./useMediaUpload');
@@ -184,6 +204,7 @@ describe('useMediaUpload', () => {
         pendingRestore: props.pendingRestore,
         afterUploadCb: props.afterUploadCb,
         beforeUpload: props.beforeUpload,
+        mimeType: props.mimeType,
       })
     );
   }
@@ -247,6 +268,50 @@ describe('useMediaUpload', () => {
     expect(afterUploadCb).toHaveBeenCalledWith('media-1');
   });
 
+  it('uploads each file as compressAudioFile returns it for the mimeType', async () => {
+    const compressed = makeFile('rec.ogg');
+    mockCompressAudioFile.mockResolvedValueOnce(compressed);
+    const { result } = renderUploadHook({
+      artifactId: null,
+      passageId: 'psg-1',
+      afterUploadCb: jest.fn().mockResolvedValue(undefined),
+      mimeType: 'audio/ogg',
+    });
+
+    void result.current([makeFile()]);
+    const nextUpload = await waitForNextUpload();
+
+    expect(mockCompressAudioFile).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'rec.webm' }),
+      'audio/ogg',
+      expect.any(Function)
+    );
+    const uploadProps = (nextUpload as jest.Mock).mock.calls.at(-1)![0];
+    expect(uploadProps.files[0]).toBe(compressed);
+    expect(uploadProps.record.originalFile).toBe('rec.ogg');
+  });
+
+  it('logs a failed conversion at info level', async () => {
+    const { logError } = jest.requireMock('../utils') as {
+      logError: jest.Mock;
+    };
+    const convertError = new Error('convert failed');
+    mockCompressAudioFile.mockImplementationOnce((file, _mimeType, onError) => {
+      onError?.(convertError);
+      return Promise.resolve(file);
+    });
+    const { result } = renderUploadHook({
+      artifactId: null,
+      passageId: 'psg-1',
+      afterUploadCb: jest.fn().mockResolvedValue(undefined),
+    });
+
+    void result.current([makeFile()]);
+    await waitForNextUpload();
+
+    expect(logError).toHaveBeenCalledWith('info', mockReporter, convertError);
+  });
+
   it('pulls the mediafile before afterUploadCb, and only once', async () => {
     // afterUploadCb consumers (e.g. ProvideRights) map the remote id to a local
     // id via the keyMap; that only works once the mediafile has been pulled.
@@ -296,6 +361,68 @@ describe('useMediaUpload', () => {
       '0 of 1 files uploaded successfully.'
     );
     expect(afterUploadCb).toHaveBeenCalledWith('');
+  });
+
+  it('silent success: no snackbar, afterUploadCb still runs', async () => {
+    const afterUploadCb = jest.fn().mockResolvedValue(undefined);
+    const { result } = renderUploadHook({
+      artifactId: null,
+      passageId: 'psg-1',
+      afterUploadCb,
+    });
+
+    await completeUpload(
+      (files) => result.current(files, true),
+      [makeFile()],
+      0,
+      true,
+      { stringId: 'media-1' }
+    );
+
+    expect(mockShowMessage).not.toHaveBeenCalled();
+    expect(afterUploadCb).toHaveBeenCalledWith('media-1');
+  });
+
+  it('silent failure: no snackbar, still rejects', async () => {
+    const afterUploadCb = jest.fn().mockResolvedValue(undefined);
+    const { result } = renderUploadHook({
+      artifactId: null,
+      passageId: 'psg-1',
+      afterUploadCb,
+    });
+
+    await expect(
+      completeUpload(
+        (files) => result.current(files, true),
+        [makeFile()],
+        0,
+        false,
+        undefined
+      )
+    ).rejects.toThrow('Upload Failed!');
+
+    expect(mockShowMessage).not.toHaveBeenCalled();
+    expect(afterUploadCb).toHaveBeenCalledWith('');
+  });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])('terminal failure with silent=%p: %p warnings', async (silent, count) => {
+    const { result } = renderUploadHook({
+      artifactId: null,
+      passageId: 'psg-1',
+      afterUploadCb: jest.fn().mockResolvedValue(undefined),
+    });
+
+    void result.current([makeFile()], silent);
+    const nextUpload = await waitForNextUpload();
+    const { onTerminalFailure } = (nextUpload as jest.Mock).mock.calls.at(
+      -1
+    )![0];
+    onTerminalFailure({ cloudRowDeleted: true });
+
+    expect(mockShowMessage).toHaveBeenCalledTimes(count);
   });
 
   it('offline success: createMedia, snackbar, afterUploadCb with created id, no pullTableList', async () => {
@@ -592,5 +719,61 @@ describe('useMediaUpload', () => {
       mockReporter,
       infoMsg.mock.results.at(-1)?.value
     );
+  });
+
+  describe('upload errors', () => {
+    type UploadCb = (
+      n: number,
+      success: boolean,
+      data?: unknown,
+      errorMessage?: string
+    ) => void;
+
+    /** The cb nextUpload was given for the file at index n. */
+    async function uploadCbFor(n: number): Promise<UploadCb> {
+      const { nextUpload } = require('../store');
+      const calls = (nextUpload as jest.Mock).mock.calls;
+      for (let i = 0; i < 50 && calls.length <= n; i++) await Promise.resolve();
+      expect(calls.length).toBeGreaterThan(n);
+      return calls[n][0].cb as UploadCb;
+    }
+
+    it('a single file that fails reports its own error instead of the summary', async () => {
+      const { result } = renderUploadHook({
+        artifactId: null,
+        passageId: 'psg-1',
+        afterUploadCb: jest.fn().mockResolvedValue(undefined),
+      });
+      const tooBig = 'rec.webm is 31.29MB, over the 20MB limit.';
+
+      const uploadPromise = result.current([makeFile()]);
+      (await uploadCbFor(0))(0, false, undefined, 'rec.webm:toobig:31.29');
+
+      await expect(uploadPromise).rejects.toThrow(tooBig);
+      expect(mockShowMessage).toHaveBeenCalledWith(tooBig, 'error');
+      expect(mockShowMessage).not.toHaveBeenCalledWith(
+        '0 of 1 files uploaded successfully.'
+      );
+    });
+
+    it('several files that fail still show the summary and the general failure', async () => {
+      const { result } = renderUploadHook({
+        artifactId: null,
+        passageId: 'psg-1',
+        afterUploadCb: jest.fn().mockResolvedValue(undefined),
+      });
+
+      const uploadPromise = result.current([
+        makeFile('a.webm'),
+        makeFile('b.webm'),
+      ]);
+      (await uploadCbFor(0))(0, false, undefined, 'a.webm:toobig:31.29');
+      (await uploadCbFor(1))(1, false, undefined, 'b.webm:toobig:32.50');
+
+      await expect(uploadPromise).rejects.toThrow('Upload Failed!');
+      expect(mockShowMessage).toHaveBeenLastCalledWith(
+        '0 of 2 files uploaded successfully.'
+      );
+    });
   });
 });

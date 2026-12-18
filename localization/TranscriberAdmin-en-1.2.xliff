@@ -377,16 +377,16 @@
             <source>Linked</source>
             <target/>
             <context-group>
-               <context context-type="sourcefile">resourceRows.ts</context>
+               <context context-type="sourcefile">useRowTypeLabel.ts</context>
             </context-group>
          </trans-unit>
-      	<trans-unit id="artifactType.projectresource">
-      		<source>General Resource</source>
-      		<target/>
-      		<context-group>
-      			<context context-type="sourcefile">AlertDialog.tsx</context>
-      		</context-group>
-      	</trans-unit>
+         <trans-unit id="artifactType.projectresource">
+            <source>General Resource</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">useArtifactType.ts</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="artifactType.qanda">
             <source>Community Test Question and Answer</source>
             <target/>
@@ -5183,6 +5183,13 @@
                <context context-type="sourcefile">HelpMenu.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="main.goOnlineReplaces">
+            <source>Going online sends the work you did offline to the server. If the same transcriptions or passages were changed on the web while you were offline, those web changes will be replaced.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">GoOnlineWarning.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="main.googleSamples">
             <source>Sample Google spreadsheets</source>
             <target/>
@@ -6171,7 +6178,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="mediaUpload.linkTask">
-            <source>Enter a URI link for a resource.</source>
+            <source>Enter a URL for a resource.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaUploadDialog.tsx</context>
@@ -6353,13 +6360,6 @@
       			<context context-type="sourcefile">AddResource.tsx</context>
       		</context-group>
       	</trans-unit>
-      	<trans-unit id="passageDetailArtifacts.action">
-            <source>Action</source>
-            <target/>
-            <context-group>
-               <context context-type="sourcefile">AddResource.tsx</context>
-            </context-group>
-         </trans-unit>
          <trans-unit id="passageDetailArtifacts.activity">
             <source>Add Activity</source>
             <target/>
@@ -6486,13 +6486,6 @@
       			<context context-type="sourcefile">PassageMedia.tsx</context>
       		</context-group>
       	</trans-unit>
-         <trans-unit id="passageDetailArtifacts.completed">
-            <source>Completed</source>
-            <target/>
-            <context-group>
-               <context context-type="sourcefile">PassageMedia.tsx</context>
-            </context-group>
-         </trans-unit>
       	<trans-unit id="passageDetailArtifacts.configure">
       		<source>Configure General</source>
       		<target/>
@@ -6630,7 +6623,7 @@
       		<source>General</source>
       		<target/>
       		<context-group>
-      			<context context-type="sourcefile">PassageDetailsArtifactsMobile.tsx</context>
+      			<context context-type="sourcefile">useRowTypeLabel.ts</context>
       		</context-group>
       	</trans-unit>
       	<trans-unit id="passageDetailArtifacts.generalResources">
@@ -6850,13 +6843,6 @@
                <context context-type="sourcefile">AddResource.tsx</context>
             </context-group>
          </trans-unit>
-         <trans-unit id="passageDetailArtifacts.resource">
-            <source>Resource</source>
-            <target/>
-            <context-group>
-               <context context-type="sourcefile">AddResource.tsx</context>
-            </context-group>
-         </trans-unit>
          <trans-unit id="passageDetailArtifacts.resources">
             <source>Resources</source>
             <target/>
@@ -6976,13 +6962,6 @@
                <context context-type="sourcefile">AddResource.tsx</context>
             </context-group>
          </trans-unit>
-      	<trans-unit id="passageDetailArtifacts.type">
-      		<source>Type</source>
-      		<target/>
-      		<context-group>
-      			<context context-type="sourcefile">PassageMedia.tsx</context>
-      		</context-group>
-      	</trans-unit>
       	<trans-unit id="passageDetailArtifacts.tip1a">
       		<source>Available for:</source>
       		<target/>
@@ -7160,7 +7139,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="passageRecord.toobig">
-            <source>File is too large ({0}MB). File Limit is {1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaRecord.tsx</context>
@@ -7174,7 +7153,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="passageRecord.toobigwarn">
-            <source>File is near size limit {0}/{1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">MediaRecord.tsx</context>
@@ -8442,7 +8421,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="publishLevel.bibleRequired">
-            <source>You must have set up a Bible Id and Name in the Team Settings to publish to {0} or {1}.</source>
+            <source>A Bible Id and Bible Name are required to publish to {0} or {1}.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">ConfirmPublishDialog.tsx</context>
@@ -9386,6 +9365,13 @@
                <context context-type="sourcefile">Access.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="shared.ok">
+            <source>OK</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">MicrophoneDialog.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="shared.paratextchapterSpan">
             <source>Passage {0}.{1} {2}: Passage must not span chapters.</source>
             <target/>
@@ -10207,10 +10193,17 @@
             </context-group>
          </trans-unit>
          <trans-unit id="transcriber.aiWillContinue">
-            <source>The AI will continue to work on the transcription even if you close this progress box. Click the {0} button to open the progress box on this workflow step to see the results. Use the settings gear on {0} button to see the transcription using a different language.</source>
+            <source>The AI will continue to work on the transcription even if you close this progress box. Click the {0} button to open the progress box on this workflow step to see the results.</source>
             <target/>
             <context-group>
-               <context context-type="sourcefile">Transcriber.tsx</context>
+               <context context-type="sourcefile">AsrProgress.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.aiWillContinueDifferentLanguage">
+            <source>Use the settings gear on {0} button to see the transcription using a different language.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AsrProgress.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="transcriber.asrChooseLanguage">
@@ -10218,6 +10211,20 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">AsrSettings.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.asrFailure">
+            <source>FAILURE</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AsrProgress.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.asrInsert">
+            <source>Insert</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">TranscribeAsrDialogs.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="transcriber.asrMethod">
@@ -10241,6 +10248,34 @@
                <context context-type="sourcefile">AsrSettings.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="transcriber.asrPending">
+            <source>PENDING</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AsrProgress.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.asrQueued">
+            <source>QUEUED</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AsrProgress.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.asrReplace">
+            <source>Replace</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">TranscribeAsrDialogs.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.asrReplaceExisting">
+            <source>Replace the existing transcription with the new auto transcription, or insert it so both are available?</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">TranscribeAsrDialogs.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="transcriber.asrRequestFailed">
             <source>Speech recognition settings could not be loaded.</source>
             <target/>
@@ -10260,6 +10295,20 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">SelectAsrLanguage.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.asrStarted">
+            <source>STARTED</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AsrProgress.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.asrSuccess">
+            <source>SUCCESS</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">AsrProgress.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="transcriber.asrTeamDefaultSaved">
@@ -10512,6 +10561,13 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">addCard.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="transcriber.unknownUser">
+            <source>unknown</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">Transcriber.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="transcriber.updateByOther2">
@@ -11234,6 +11290,13 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">PassageDetailMarkVerse.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="verse.outsideVersification">
+            <source>WARNING: This reference is outside our versification system.</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">PassageDetailMarkVerses.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="verse.pasteFormat">
@@ -12609,6 +12672,13 @@
                <context context-type="sourcefile">passageDetail.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="workflowSteps.upload">
+            <source>Upload</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">passageDetail.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="workflowSteps.markVerses">
             <source>Mark Verses</source>
             <target/>
@@ -12771,7 +12841,7 @@
           </context-group>
         </trans-unit>
          <trans-unit id="wsAudioPlayer.convertVoiceAi">
-            <source>Convert Voice (AI)</source>
+            <source>Convert Voice (AI)...</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">wsAudioPlayer.tsx</context>
@@ -12840,6 +12910,13 @@
                <context context-type="sourcefile">wsAudioPlayer.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="wsAudioPlayer.microphoneListFailed">
+            <source>Could not get the list of microphones.</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">MicrophoneDialog.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="wsAudioPlayer.moreOptions">
             <source>More Options</source>
             <target/>
@@ -12901,6 +12978,13 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">wsAudioPlayer.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="wsAudioPlayer.playingInProgress">
+            <source>Playing in progress</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">useWaveSurfer.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="wsAudioPlayer.playTip">
@@ -12973,6 +13057,13 @@
                <context context-type="sourcefile">wsAudioPlayer.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="wsAudioPlayer.resetAudio">
+            <source>Reset Audio</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">AudioPlayer.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="wsAudioPlayer.resetSegments">
             <source>Reset</source>
             <target/>
@@ -13002,7 +13093,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="wsAudioPlayer.selectMicrophoneMenu">
-            <source>Select Microphone</source>
+            <source>Select Microphone...</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">wsAudioPlayer.tsx</context>

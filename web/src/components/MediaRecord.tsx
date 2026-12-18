@@ -31,7 +31,7 @@ import { JSONParse } from '../utils';
 import { UploadType } from './UploadType';
 import { mb } from '../utils/mb';
 import { toError } from '../utils/toError';
-import { useRecordSizeLimit } from './useRecordSizeLimit';
+import { useSizeLimit } from './useSizeLimit';
 import { useRecordSave } from './useRecordSave';
 import { shallowEqual, useSelector } from 'react-redux';
 import { passageRecordSelector, sharedSelector } from '../selector';
@@ -78,14 +78,12 @@ export interface IProps {
   allowDeltaVoice?: boolean | undefined;
   /** When false, hide the Download item in the recorder's more menu. Default true if omitted. */
   allowDownload?: boolean;
-  setCanSave: (canSave: boolean) => void;
+  setCanSave?: ((canSave: boolean) => void) | undefined;
   /**
    * Reports whether a usable take is loaded in the waveform, independent of
    * whether it counts as an unsaved change. Unlike `setCanSave`, this stays true
    * after a take has been uploaded (the upload clears the dirty flags but leaves
-   * the take shown). The deferred add-resource wizard uses it to keep its "Next"
-   * button live when the user steps back to the still-mounted Record step after
-   * the take already uploaded once.
+   * the take shown).
    */
   // TODO cleanup: combine a bunch of these props that describe what stage the recording is in
   // into one lifecycle prop that sets the current stage as e.g. Recording, Saving, Loading, Unsaved, etc. Maybe even HasValidTake or HasInvalidTake?
@@ -403,7 +401,7 @@ function MediaRecord(props: IProps) {
     rejectionMessage,
     rejectTake,
     clearRejection,
-  } = useRecordSizeLimit({
+  } = useSizeLimit({
     audioBlob,
     recording,
     waveformDuration,
@@ -444,7 +442,7 @@ function MediaRecord(props: IProps) {
   // TODO cleanup: (claude thinks we should do this, I'm not sure it will be as simple
   // as claude thinks, but don't have time to look into it now)
   // MediaRecord runs its own upload pipeline, separate from its
-  // host's (e.g. PassageRecordPanel already holds the upload tab's `uploadMethod`).
+  // host's (e.g. ResourceRecordPanel already holds the upload tab's `uploadMethod`).
   // That's why pendingRestore/beforeUpload/finish/afterUploadCb/uploadType are all
   // threaded through here just to feed this copy, and why the record and upload
   // tabs drifted (this hardcoded Media until the general-resource Retry fix).
@@ -586,7 +584,7 @@ function MediaRecord(props: IProps) {
       waveformDuration > 0 &&
       !sizeBlocksSave &&
       !alreadyQueued;
-    setCanSave(needsSave);
+    setCanSave?.(needsSave);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     wantsSaveVisible,
@@ -600,11 +598,6 @@ function MediaRecord(props: IProps) {
     queuedTake,
   ]);
 
-  // A usable take is loaded in the waveform — the same readiness canSave
-  // requires, but without the (pendingSave || filechanged) dirty gate. A
-  // successful upload clears those flags (so canSave drops) yet leaves the take
-  // shown; this stays true so the deferred wizard's Next button survives a Back
-  // to the already-uploaded Record step.
   const hasTake =
     waveformDuration > 0 &&
     blobReady &&

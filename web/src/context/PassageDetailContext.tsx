@@ -7,7 +7,7 @@ import React, {
   useCallback,
 } from 'react';
 // see: https://upmostly.com/tutorials/how-to-use-the-usecontext-hook-in-react
-import { useGetGlobal, useGlobal } from '../context/useGlobal';
+import { useGlobal } from '../context/useGlobal';
 import { useRenderProfiler } from '../utils/perf';
 import { useParams } from 'react-router-dom';
 import { shallowEqual } from 'react-redux';
@@ -44,7 +44,6 @@ import {
 } from '../crud/useOrgDefaults';
 import { related } from '../crud/related';
 import { remoteId, remoteIdGuid } from '../crud/remoteId';
-import { useArtifactCategory } from '../crud/useArtifactCategory';
 import { useArtifactType } from '../crud/useArtifactType';
 import { BlobStatus, useFetchMediaBlob } from '../crud/useFetchMediaBlob';
 import { useFilteredSteps } from '../crud/useFilteredSteps';
@@ -66,7 +65,7 @@ import { useSnackBar } from '../hoc/SnackBar';
 import { completeStepAfterSave } from './completeStepAfterSave';
 import { useStepCompleteWriter } from './useStepCompleteWriter';
 import * as actions from '../store';
-import LimitedMediaPlayer from '../components/LimitedMediaPlayer';
+import { audioManager, useIsAudioPlaying } from '../utils/audioManager';
 import {
   getResources,
   mediaRows,
@@ -98,18 +97,13 @@ import { isPassageNavigationBlocked } from './passageDetailNavigationBlocked';
 export interface IRow {
   id: string;
   sequenceNum: number;
-  version: number;
   mediafile: MediaFileD;
-  playItem: string;
   artifactName: string;
-  artifactType: string;
-  /** Raw artifact type slug (e.g. 'resource', 'sharedresource') behind artifactType. */
   artifactTypeSlug: string;
   /** Media is (or derives from) a general/project resource -- see generalResourceMedia. */
   isGeneralResource: boolean;
-  artifactCategory: string;
+  artifactCategorySlug: string;
   done: boolean;
-  editAction: React.JSX.Element | null;
   resource: SectionResourceD | null;
   passageId: string;
   isVernacular: boolean;
@@ -155,10 +149,6 @@ const initState = {
   setCommentPlaying: (_playing: boolean, _ended?: boolean) => {},
   commentPlayId: '',
   setCommentPlayId: (_mediaId: string) => {},
-  oldVernacularPlayItem: '',
-  oldVernacularStart: 0,
-  oldVernacularPlaying: false,
-  handleOldVernacularPlayEnd: () => {},
   rowData: Array<IRow>(),
 
   loading: false,
@@ -305,8 +295,7 @@ const PassageDetailProvider = (props: IProps) => {
   const fetching = useRef('');
   const segmentsCbs = useRef<((segments: string) => void)[]>([]);
   const filteredOrgSteps = useFilteredSteps();
-  const { localizedArtifactType, getTypeId } = useArtifactType();
-  const { localizedArtifactCategory } = useArtifactCategory();
+  const { getTypeId } = useArtifactType();
   const { localizedWorkStep } = useOrgWorkflowSteps();
   const mediaStart = useRef<number | undefined>(undefined);
   const mediaEnd = useRef<number | undefined>(undefined);
@@ -315,7 +304,7 @@ const PassageDetailProvider = (props: IProps) => {
   const currentSegmentIndexRef = useRef(-1);
   /** Change token for the current segment; see initState.currentSegmentSeq. */
   const currentSegmentSeqRef = useRef(0);
-  const { startSave, startClear, waitForSave, forceClearPending } =
+  const { startSave, startClear, waitForSave, forceClearPending, leavePage } =
     useContext(UnsavedContext).state;
   const highlightRef = useRef<number | undefined>(undefined);
   const refreshRef = useRef<number>(0);
@@ -324,7 +313,6 @@ const PassageDetailProvider = (props: IProps) => {
   const settingSegmentRef = useRef(false);
   const inPlayerRef = useRef<string | undefined>(undefined);
   const { getOrgDefault } = useOrgDefaults();
-  const getGlobal = useGetGlobal();
   const { canPublish } = useProjectPermissions();
   const teamWorkflowProcess = useTeamWorkflowProcess(org);
   const isBoldWorkflow = teamWorkflowProcess === BOLD_WORKFLOW_PROCESS;
@@ -361,10 +349,8 @@ const PassageDetailProvider = (props: IProps) => {
         playing: false,
         itemPlaying: false,
         commentPlaying: false,
-        oldVernacularPlaying: false,
         playItem: '',
         commentPlayId: '',
-        oldVernacularPlayItem: '',
         highlightDiscussion: undefined,
       };
     });
@@ -393,18 +379,13 @@ const PassageDetailProvider = (props: IProps) => {
 
   const setCurrentStep = (stepId: string) => {
     if (isNavigationBlocked()) return;
-    if (getGlobal('changed')) {
-      setConfirm(stepId);
-    } else {
-      attemptSetCurrentStep(stepId);
-    }
+    void leavePage(
+      () => attemptSetCurrentStep(stepId),
+      () => setConfirm(stepId)
+    );
   };
 
-  const passageNavigate = usePassageNavigate(
-    () => {},
-    setCurrentStep,
-    isNavigationBlocked
-  );
+  const passageNavigate = usePassageNavigate(() => {}, isNavigationBlocked);
 
   const forceRefresh = (rowData?: IRow[]) => {
     refreshRef.current = refreshRef.current + 1;
@@ -506,26 +487,28 @@ const PassageDetailProvider = (props: IProps) => {
 
   const setRecording = (recording: boolean) => {
     recordingRef.current = recording;
+    // audioManager bridge: recording also stops any audioManager player.
+    if (recording) audioManager.pause();
     setState((state: ICtxState) => {
       return {
         ...state,
         playing: false, //stop the vernacular
         itemPlaying: false,
         commentPlaying: false,
-        oldVernacularPlaying: false,
         recording,
       };
     });
   };
   const setCommentRecording = (commentRecording: boolean) => {
     commentRecordingRef.current = commentRecording;
+    // audioManager bridge: recording also stops any audioManager player.
+    if (commentRecording) audioManager.pause();
     setState((state: ICtxState) => {
       return {
         ...state,
         playing: false, //stop the vernacular
         itemPlaying: false,
         commentPlaying: false,
-        oldVernacularPlaying: false,
         commentRecording,
       };
     });
@@ -535,19 +518,19 @@ const PassageDetailProvider = (props: IProps) => {
   const setPlaying = (playing: boolean) => {
     //if this is called from a callback, we don't know the state
     //if (playing !== state.playing) {
-    if (playing)
+    if (playing) {
+      // audioManager bridge: this player starting pauses any audioManager
+      // player (the reverse is the useIsAudioPlaying effect below).
+      audioManager.pause();
       setState((state: ICtxState) => {
         return {
           ...state,
           playing,
           itemPlaying: false,
           commentPlaying: false,
-          oldVernacularPlaying: false,
-          oldVernacularPlayItem: '',
-          oldVernacularStart: 0,
         };
       });
-    else
+    } else
       setState((state: ICtxState) => {
         if (!state.playing) return state;
         return {
@@ -558,17 +541,15 @@ const PassageDetailProvider = (props: IProps) => {
   };
   const setItemPlaying = (itemPlaying: boolean) => {
     if (itemPlaying !== state.itemPlaying) {
+      // audioManager bridge: this player starting pauses any audioManager
+      // player (the reverse is the useIsAudioPlaying effect below).
+      if (itemPlaying) audioManager.pause();
       setState((state: ICtxState) => {
         return {
           ...state,
           itemPlaying,
           playing: itemPlaying ? false : state.playing,
           commentPlaying: itemPlaying ? false : state.commentPlaying,
-          oldVernacularPlaying: itemPlaying
-            ? false
-            : state.oldVernacularPlaying,
-          oldVernacularPlayItem: itemPlaying ? '' : state.oldVernacularPlayItem,
-          oldVernacularStart: itemPlaying ? 0 : state.oldVernacularStart,
         };
       });
     }
@@ -578,6 +559,9 @@ const PassageDetailProvider = (props: IProps) => {
     ended: boolean = false
   ) => {
     if (commentPlaying !== state.commentPlaying) {
+      // audioManager bridge: this player starting pauses any audioManager
+      // player (the reverse is the useIsAudioPlaying effect below).
+      if (commentPlaying) audioManager.pause();
       setState((state: ICtxState) => {
         return {
           ...state,
@@ -585,12 +569,6 @@ const PassageDetailProvider = (props: IProps) => {
           commentPlayId: ended ? '' : state.commentPlayId,
           playing: commentPlaying ? false : state.playing,
           itemPlaying: commentPlaying ? false : state.itemPlaying,
-          oldVernacularPlaying: commentPlaying
-            ? false
-            : state.oldVernacularPlaying,
-          oldVernacularPlayItem: commentPlaying
-            ? ''
-            : state.oldVernacularPlayItem,
         };
       });
     }
@@ -610,18 +588,6 @@ const PassageDetailProvider = (props: IProps) => {
 
   const handleCommentTogglePlay = () => {
     setCommentPlaying(!state.commentPlaying);
-  };
-  const handleOldVernacularPlayEnd = () => {
-    mediaStart.current = undefined;
-    mediaEnd.current = undefined;
-    setState((state: ICtxState) => {
-      return {
-        ...state,
-        oldVernacularPlaying: false,
-        oldVernacularPlayItem: '',
-        oldVernacularStart: 0,
-      };
-    });
   };
   const setPDBusy = (busy: boolean) => {
     setState((state: ICtxState) => {
@@ -748,8 +714,6 @@ const PassageDetailProvider = (props: IProps) => {
           categories,
           userResources,
           user,
-          localizedCategory: localizedArtifactCategory,
-          localizedType: localizedArtifactType,
         });
         i = newRows.length - 1;
       } else {
@@ -804,21 +768,6 @@ const PassageDetailProvider = (props: IProps) => {
           currentSegmentIndex: resetBlob ? 0 : state.currentSegmentIndex,
         };
       });
-    } else if (mediaStart.current !== undefined && !r.isResource) {
-      //play just the segment of an old one
-      setState((state: ICtxState) => {
-        return {
-          ...state,
-          index: i,
-          selected,
-          playing: false,
-          commentPlaying: false,
-          itemPlaying: false,
-          oldVernacularPlayItem: r.mediafile.id,
-          oldVernacularStart: mediaStart.current || 0,
-          rowData: newRows.length > 0 ? newRows : rowData,
-        };
-      });
     } else if (r.isComment || r.isKeyTerm) {
       setState((state: ICtxState) => {
         return {
@@ -870,22 +819,12 @@ const PassageDetailProvider = (props: IProps) => {
     mediaStart.current = undefined;
     mediaEnd.current = undefined;
     mediaPosition.current = undefined;
-    handleOldVernacularPlayEnd();
   };
 
   const setMediaSelected = (id: string, start: number, end: number) => {
     mediaStart.current = start;
     mediaEnd.current = end;
     setSelected(id, PlayInPlayer.no, state.rowData);
-  };
-
-  const handleLoaded = () => {
-    setState((state: ICtxState) => {
-      return {
-        ...state,
-        oldVernacularPlaying: true,
-      };
-    });
   };
 
   const setCurrentSegment = (
@@ -967,6 +906,7 @@ const PassageDetailProvider = (props: IProps) => {
               section: s as SectionD,
               sharedResource,
               psgCompleted: [...complete],
+              currentstep: '',
             };
           });
         } else {
@@ -1055,10 +995,6 @@ const PassageDetailProvider = (props: IProps) => {
       psgId = related(sr, 'passage');
     }
     const allMedia = getAllMediaRecs(psgId ?? passageId, memory);
-    const localize = {
-      localizedCategory: localizedArtifactCategory,
-      localizedType: localizedArtifactType,
-    };
     const pres = getProjectResources();
     let newData = mediaRows({
       artifactTypes,
@@ -1066,7 +1002,6 @@ const PassageDetailProvider = (props: IProps) => {
       userResources,
       mediafiles: allMedia.concat(pres) as MediaFileD[],
       user,
-      ...localize,
     });
 
     const sectId = related(passRec, 'section');
@@ -1079,7 +1014,6 @@ const PassageDetailProvider = (props: IProps) => {
         mediafiles,
         res,
         user,
-        ...localize,
       }).sort((i, j) => i.sequenceNum - j.sequenceNum)
     );
 
@@ -1103,6 +1037,24 @@ const PassageDetailProvider = (props: IProps) => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sectionResources, mediafiles, pasId, userResources]);
+
+  // Bridge to audioManager until the players driven by these flags move onto
+  // it: when one of its players starts, stop ours. (Ours starting pauses its
+  // player; see setPlaying, setItemPlaying and setCommentPlaying.)
+  const managedAudioPlaying = useIsAudioPlaying();
+  useEffect(() => {
+    if (!managedAudioPlaying) return;
+    setState((state: ICtxState) =>
+      state.playing || state.itemPlaying || state.commentPlaying
+        ? {
+            ...state,
+            playing: false,
+            itemPlaying: false,
+            commentPlaying: false,
+          }
+        : state
+    );
+  }, [managedAudioPlaying]);
 
   useEffect(() => {
     let delayedPlay: NodeJS.Timeout | undefined = undefined;
@@ -1138,6 +1090,7 @@ const PassageDetailProvider = (props: IProps) => {
     return () => {
       forceClearPending();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -1191,7 +1144,6 @@ const PassageDetailProvider = (props: IProps) => {
           handleItemTogglePlay,
           handleCommentPlayEnd,
           handleCommentTogglePlay,
-          handleOldVernacularPlayEnd,
           setDiscussionMarkers,
           handleHighlightDiscussion,
           forceRefresh,
@@ -1211,14 +1163,6 @@ const PassageDetailProvider = (props: IProps) => {
       }}
     >
       {props.children}
-      {/*this is only used to play old vernacular file segments*/}
-      <LimitedMediaPlayer
-        srcMediaId={state.oldVernacularPlayItem}
-        requestPlay={state.oldVernacularPlaying}
-        onEnded={handleOldVernacularPlayEnd}
-        onLoaded={handleLoaded}
-        limits={{ start: mediaStart.current, end: mediaEnd.current }}
-      />
       {confirm !== '' && (
         <Confirm
           title={wfStr.unsaved}

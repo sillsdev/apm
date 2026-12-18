@@ -2,11 +2,14 @@
 
 import { schemaMock } from '../test-helpers/schemaMock';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import ProjectResourceConfigure from '../components/PassageDetail/Internalization/ProjectResourceConfigure';
 import { MediaFile, MediaFileD, SectionResource } from '../model';
 import { UnsavedProvider } from '../context/UnsavedContext';
 import { PropsWithChildren } from 'react';
 import { InitializedRecord } from '@orbit/records';
+import { useProjectResourceSave } from '../components/PassageDetail/Internalization/useProjectResourceSave';
+import { useProjectSegmentSave } from '../components/PassageDetail/Internalization/useProjectSegmentSave';
 
 // Mock schema to avoid import.meta issues in Jest
 const mockMemory = {
@@ -71,11 +74,52 @@ jest.mock('../context/GlobalContext', () => ({
 const mockMediafile: MediaFile[] = [];
 const mockSectionResource: SectionResource[] = [];
 
+// When set, the player mock reports these segments on mount, the way the real
+// player loads a media file's saved segments.
+let mockMountSegments: string | undefined;
+let mockOnSegment: ((segments: string) => void) | undefined;
+let mockPlayerProps: any;
+
 jest.mock('../components/PassageDetail/PassageDetailPlayer', () => ({
-  PassageDetailPlayer: (props: any) => (
-    <div>PassageDetailPlayer {JSON.stringify(props)}</div>
-  ),
+  PassageDetailPlayer: (props: any) => {
+    mockOnSegment = props.onSegment;
+    mockPlayerProps = props;
+    React.useEffect(() => {
+      if (mockMountSegments) props.onSegment(mockMountSegments, true);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    return <div>PassageDetailPlayer {JSON.stringify(props)}</div>;
+  },
 }));
+// Records findRecord resolves first; anything else goes to the real findRecord
+// (backed by mockMemory.cache.query), so existing tests are unchanged.
+const mockRecords = new Map<string, any>();
+jest.mock('../crud/tryFindRecord', () => ({
+  ...jest.requireActual('../crud/tryFindRecord'),
+  findRecord: (memory: any, type: string, id: string) =>
+    mockRecords.has(id)
+      ? mockRecords.get(id)
+      : jest
+          .requireActual('../crud/tryFindRecord')
+          .findRecord(memory, type, id),
+  findRecords: (memory: any, type: string) => {
+    const recs = [...mockRecords.values()].filter((r) => r.type === type);
+    return recs.length > 0
+      ? recs
+      : jest.requireActual('../crud/tryFindRecord').findRecords(memory, type);
+  },
+}));
+jest.mock(
+  '../components/PassageDetail/Internalization/projectResourceAssignments',
+  () => ({
+    ...jest.requireActual(
+      '../components/PassageDetail/Internalization/projectResourceAssignments'
+    ),
+    removeUnselectedProjectResourceAssignments: jest.fn(() =>
+      Promise.resolve()
+    ),
+  })
+);
 jest.mock(
   '../components/PassageDetail/Internalization/useProjectResourceSave',
   () => ({
@@ -95,11 +139,15 @@ jest.mock('../control', () => ({
       {children}
     </div>
   ),
-  Button: ({ children }: PropsWithChildren) => (
-    <div>
+  Button: ({
+    children,
+    onClick,
+    disabled,
+  }: PropsWithChildren<{ onClick?: () => void; disabled?: boolean }>) => (
+    <button onClick={onClick} disabled={disabled}>
       <span>Button</span>
       {children}
-    </div>
+    </button>
   ),
   GrowingSpacer: () => <div>GrowingSpacer</div>,
   LightTooltip: ({ children }: PropsWithChildren) => (
@@ -426,5 +474,283 @@ describe('ProjectResourceConfigure', () => {
 
     // Since the mock data might not be fully populated, just verify the structure exists
     expect(tbody?.children[1].children.length).toBe(3);
+  });
+
+  describe('chunking into section and passage rows (TT-6936)', () => {
+    const bookData = [{ code: 'LUK', abbr: 'Lk' }];
+    const setPlan = (flat: boolean) =>
+      mockRecords.set('pl1', { type: 'plan', id: 'pl1', attributes: { flat } });
+    const addSection = (id: string, n: number, passageIds: string[]) =>
+      mockRecords.set(id, {
+        ...defSec,
+        attributes: { ...defSec.attributes, sequencenum: n, name: `Sec ${n}` },
+        id,
+        relationships: {
+          ...defSec.relationships,
+          passages: {
+            data: passageIds.map((p) => ({ type: 'passage', id: p })),
+          },
+        },
+      });
+    const addPassage = (
+      id: string,
+      sectionId: string,
+      n: number,
+      ref: string
+    ) =>
+      mockRecords.set(id, {
+        ...defPass,
+        id,
+        attributes: { ...defPass.attributes, sequencenum: n, reference: ref },
+        relationships: {
+          ...defPass.relationships,
+          section: { data: { type: 'section', id: sectionId } },
+        },
+      });
+    /** Flat plan: section fsN holds one passage fpN with reference refs[N-1]. */
+    const setupFlat = (refs: string[]) => {
+      setPlan(true);
+      refs.forEach((ref, i) => {
+        addSection(`fs${i + 1}`, i + 1, [`fp${i + 1}`]);
+        addPassage(`fp${i + 1}`, `fs${i + 1}`, 1, ref);
+      });
+      return refs.map((_, i) => ({ type: 'section', id: `fs${i + 1}` }));
+    };
+    const sendSegments = (regions: { start: number; end: number }[]) =>
+      act(() => {
+        mockOnSegment?.(JSON.stringify({ regions: JSON.stringify(regions) }));
+      });
+    const threeSegments = [
+      { start: 0, end: 9.5 },
+      { start: 9.5, end: 19.5 },
+      { start: 19.5, end: 29 },
+    ];
+    const rows = () =>
+      within(screen.getByTestId('proj-res-sheet')).getAllByRole('row');
+    const cellText = (col: number) =>
+      rows()
+        .slice(1)
+        .map((r) => within(r).getAllByRole('cell')[col].textContent?.trim());
+
+    afterEach(() => {
+      mockRecords.clear();
+      jest.mocked(useProjectResourceSave).mockReset();
+      jest.mocked(useProjectSegmentSave).mockReset();
+    });
+
+    it('puts each segment on its section row in a flat plan', () => {
+      const items = setupFlat(['4:10-19', '4:20-29', '4:30-39']);
+      runTest({ media: defMedia, items, bookData });
+      sendSegments(threeSegments);
+      // header + one row per section; no extra "unused segment" rows
+      expect(rows()).toHaveLength(4);
+      expect(cellText(0)).toEqual(['0.0-9.5', '9.5-19.5', '19.5-29.0']);
+      // Reference column shows each flat section's passage reference
+      expect(cellText(1)).toEqual(['Lk 4:10-19', 'Lk 4:20-29', 'Lk 4:30-39']);
+      expect(screen.getByText(/Create 3 resources/)).toBeInTheDocument();
+    });
+
+    it('labels a flat section whose passage has no reference by its name', () => {
+      const items = setupFlat(['4:10-19', '']);
+      runTest({ media: defMedia, items, bookData });
+      expect(cellText(1)).toEqual(['Lk 4:10-19', 'Sec 2']);
+    });
+
+    it('pastes back the segments copied from a flat plan', async () => {
+      const writeText = jest.fn(() => Promise.resolve());
+      Object.assign(navigator, { clipboard: { writeText } });
+      const items = setupFlat(['4:10-19', '4:20-29', '4:30-39']);
+      runTest({ media: defMedia, items, bookData });
+      sendSegments(threeSegments);
+      await act(async () => {
+        fireEvent.click(screen.getByText('Copy to Clipboard'));
+      });
+      const copied = (writeText.mock.calls as unknown as string[][])[0][0];
+      expect(copied.split('\n')).toHaveLength(3);
+      // select a cell so the sheet listens for paste
+      fireEvent.mouseDown(within(rows()[1]).getAllByRole('cell')[0]);
+      fireEvent.mouseUp(within(rows()[1]).getAllByRole('cell')[0]);
+      const paste = new Event('paste', { bubbles: true }) as any;
+      paste.clipboardData = { getData: () => copied };
+      act(() => {
+        document.dispatchEvent(paste);
+      });
+      expect(screen.queryByText('Paste No Change')).toBeNull();
+      expect(
+        JSON.parse(
+          JSON.parse(mockPlayerProps.suggestedSegments.segments).regions
+        )
+      ).toEqual(threeSegments);
+    });
+
+    it('saves one resource per flat section row', async () => {
+      const save = jest.fn(() => Promise.resolve());
+      jest.mocked(useProjectResourceSave).mockReturnValue(save as any);
+      jest
+        .mocked(useProjectSegmentSave)
+        .mockReturnValue(jest.fn(() => Promise.resolve()) as any);
+      const items = setupFlat(['4:10-19', '4:20-29']);
+      runTest({ media: defMedia, items, bookData });
+      sendSegments(threeSegments.slice(0, 2));
+      await act(async () => {
+        fireEvent.click(screen.getByText(/Create 2 resources/));
+      });
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(
+        save.mock.calls.map((c: any) => [
+          c[0].i.section.id,
+          c[0].i.passage,
+          c[0].limitValue.trim(),
+        ])
+      ).toEqual([
+        ['fs1', undefined, '0.0-9.5'],
+        ['fs2', undefined, '9.5-19.5'],
+      ]);
+    });
+
+    it('spans a non-flat section header over its passage rows', () => {
+      setPlan(false);
+      addSection('hs1', 1, ['hp1', 'hp2']);
+      addPassage('hp1', 'hs1', 1, '4:1-5');
+      addPassage('hp2', 'hs1', 2, '4:6-9');
+      runTest({
+        media: defMedia,
+        items: [
+          { type: 'section', id: 'hs1' },
+          { type: 'passage', id: 'hp1' },
+          { type: 'passage', id: 'hp2' },
+        ],
+        bookData,
+      });
+      sendSegments(threeSegments.slice(0, 2));
+      expect(rows()).toHaveLength(4);
+      expect(cellText(0)).toEqual(['0.0-19.5', '0.0-9.5', '9.5-19.5']);
+      expect(cellText(1)).toEqual(['Sec 1', 'Lk 4:1-5', 'Lk 4:6-9']);
+    });
+
+    it('gives a non-flat section with no selected passages its own segment', () => {
+      setPlan(false);
+      addSection('hs0', 1, ['hp0']);
+      addPassage('hp0', 'hs0', 1, '3:1-5');
+      addSection('hs1', 2, ['hp1', 'hp2']);
+      addPassage('hp1', 'hs1', 1, '4:1-5');
+      addPassage('hp2', 'hs1', 2, '4:6-9');
+      runTest({
+        media: defMedia,
+        items: [
+          { type: 'section', id: 'hs0' },
+          { type: 'section', id: 'hs1' },
+          { type: 'passage', id: 'hp1' },
+          { type: 'passage', id: 'hp2' },
+        ],
+        bookData,
+      });
+      sendSegments(threeSegments);
+      expect(rows()).toHaveLength(5);
+      expect(cellText(0)).toEqual([
+        '0.0-9.5',
+        '9.5-29.0',
+        '9.5-19.5',
+        '19.5-29.0',
+      ]);
+      // a non-flat section keeps its name, not a passage reference
+      expect(cellText(1)[0]).toBe('Sec 1');
+    });
+  });
+
+  it('shows saved chunk start/stop times when editing an already-chunked resource', () => {
+    const recs = new Map(
+      passages.concat(sections).map((r) => [`${r.type}:${r.id}`, r])
+    );
+    mockMemory.cache.query.mockImplementation(((fn: any) =>
+      fn({
+        findRecord: ({ type, id }: { type: string; id: string }) =>
+          recs.get(`${type}:${id}`),
+        findRecords: () => [],
+      })) as any);
+    mockMountSegments = JSON.stringify({
+      regions: JSON.stringify([
+        { start: 0, end: 5 },
+        { start: 5, end: 10 },
+      ]),
+    });
+    try {
+      runTest({
+        media: defMedia,
+        items: [
+          { type: 'passage', id: 'pa2' },
+          { type: 'passage', id: 'pa5' },
+        ],
+        bookData: [{ code: 'LUK', abbr: 'Lk' }],
+      });
+      const rowFor = (reference: RegExp) =>
+        screen
+          .getAllByRole('row')
+          .find((row) => within(row).queryByText(reference)) as HTMLElement;
+      expect(
+        within(rowFor(/1:5-7/)).getByText(/^0(\.0)?-5(\.0)?/)
+      ).toBeInTheDocument();
+      expect(
+        within(rowFor(/1:8-10/)).getByText(/^5(\.0)?-10(\.0)?/)
+      ).toBeInTheDocument();
+      expect(screen.getByText('Create 2 resources')).toBeInTheDocument();
+    } finally {
+      mockMountSegments = undefined;
+      mockMemory.cache.query.mockImplementation(() => []);
+    }
+  });
+
+  it('prepopulates Title from the saved chunks and Suffix from the media note for edit of general resource', () => {
+    const recs = new Map(
+      passages.concat(sections).map((r) => [`${r.type}:${r.id}`, r])
+    );
+    mockMemory.cache.query.mockImplementation(((fn: any) =>
+      fn({
+        findRecord: ({ type, id }: { type: string; id: string }) =>
+          recs.get(`${type}:${id}`),
+        findRecords: () => [],
+      })) as any);
+    const chunk = (id: string, passage: string, label: string) =>
+      ({
+        type: 'mediafile',
+        id,
+        attributes: {
+          topic: `${label} v2`,
+          segments: JSON.stringify([
+            {
+              name: 'ProjRes',
+              regionInfo: JSON.stringify([{ start: 0, end: 5, label }]),
+            },
+          ]),
+        },
+        relationships: {
+          passage: { data: { type: 'passage', id: passage } },
+          sourceMedia: { data: { type: 'mediafile', id: 'm1' } },
+        },
+      }) as any;
+    mockMediafile.push(
+      chunk('c1', 'pa2', 'Intro part one'),
+      chunk('c2', 'pa5', 'Part two')
+    );
+    try {
+      runTest({
+        media: {
+          ...defMedia,
+          attributes: { ...defMedia.attributes, note: 'v2' },
+        },
+        items: [
+          { type: 'passage', id: 'pa2' },
+          { type: 'passage', id: 'pa5' },
+        ],
+        bookData: [{ code: 'LUK', abbr: 'Lk' }],
+      });
+      const rows = screen.getAllByRole('row');
+      expect(within(rows[1]).getByText('Intro part one')).toBeInTheDocument();
+      expect(within(rows[2]).getByText('Part two')).toBeInTheDocument();
+      expect(screen.getByLabelText('Suffix')).toHaveValue('v2');
+    } finally {
+      mockMediafile.length = 0;
+      mockMemory.cache.query.mockImplementation(() => []);
+    }
   });
 });

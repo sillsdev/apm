@@ -1,20 +1,41 @@
 /// <reference types="jest" />
 import React from 'react';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { RecordTransformBuilder } from '@orbit/records';
+import type { SizePackage } from '../useSizeLimit';
 
 const mockSetStepComplete = jest.fn().mockResolvedValue(undefined);
-const mockGotoNextStep = jest.fn();
+const mockStepComplete = jest.fn((_stepId: string) => false);
 const mockMemoryUpdate = jest.fn().mockResolvedValue(undefined);
+const mockStartRecording = jest.fn().mockResolvedValue(undefined);
+const mockIsAutosavePending = jest.fn();
+const mockClearPendingUploads = jest.fn();
+const mockSetSaveOnLeave = jest.fn();
+// Output artifact slugs linked to the take that survives a reset; null = none survives.
+const mockSurvivingOutputs = jest.fn(
+  (_passageId: string, _removedId: string): ReadonlySet<string> | null => null
+);
+const mockCanDoVernacular = jest.fn(() => true);
 
 const PENDING_WARN_TEXT =
   'A recording for this passage is already pending upload. Recording it again will replace the existing pending recording. Do you want to continue?';
 
-let capturedMediaRecordProps: {
-  afterUploadCb: (mediaId: string | undefined) => Promise<void>;
-  onRecordingCleared?: () => void | Promise<void>;
+const CLEAR_ARGS = [expect.anything(), 'plan1', 'p1'];
+// Pending upload rows store server ids, not the local ids the step holds.
+const REMOTE_IDS: Record<string, string> = { plan1: '101', p1: '201' };
+
+let capturedPlayerProps: {
+  onAudioChange?: (audio: Blob | null) => void;
+  onSizeChange?: (size: SizePackage) => void;
   allowRecord?: boolean;
-  onBeforeStartRecord?: () => boolean | Promise<boolean>;
+  showCut?: boolean;
+  showTrash?: boolean;
+} | null = null;
+
+let capturedSaveProps: { enabled?: boolean } | null = null;
+
+let capturedUploaderProps: {
+  finish?: (mediaRemoteIds?: string[]) => Promise<void>;
 } | null = null;
 
 const linkedSharedResource = {
@@ -38,11 +59,18 @@ const passageDetailCtx = {
   sharedResource: undefined as unknown,
   mediafileId: 'mf1',
   recording: false,
-  setRecording: jest.fn(),
   currentstep: 'step-record',
   isBoldWorkflow: true,
   setStepComplete: mockSetStepComplete,
-  gotoNextStep: mockGotoNextStep,
+  stepComplete: mockStepComplete,
+  orgWorkflowSteps: [
+    ['step-record', 1, 'record'],
+    ['step-careful', 2, 'carefulSpeech'],
+    ['step-done', 3, 'done'],
+  ].map(([id, sequencenum, tool]) => ({
+    id,
+    attributes: { sequencenum, tool: JSON.stringify({ tool }) },
+  })),
 };
 
 jest.mock(
@@ -50,23 +78,50 @@ jest.mock(
   () => () => passageDetailCtx
 );
 
-jest.mock('../MediaRecord', () => ({
-  __esModule: true,
-  default: (props: {
-    afterUploadCb: (mediaId: string | undefined) => Promise<void>;
-    onRecordingCleared?: () => void | Promise<void>;
-    allowRecord?: boolean;
-    onBeforeStartRecord?: () => boolean | Promise<boolean>;
-  }) => {
-    capturedMediaRecordProps = props;
-    return <div data-testid="media-record" />;
+// The real player needs wavesurfer.js, whose ESM-only dist files jest can't load.
+jest.mock('../AudioPlayer', () => {
+  const ReactActual = jest.requireActual<typeof import('react')>('react');
+  const MockAudioPlayer = ReactActual.forwardRef(
+    (
+      props: {
+        onAudioChange?: (audio: Blob | null) => void;
+        onSizeChange?: (size: SizePackage) => void;
+      },
+      ref
+    ) => {
+      capturedPlayerProps = props;
+      ReactActual.useImperativeHandle(ref, () => ({
+        startRecording: mockStartRecording,
+        setTime: jest.fn(),
+      }));
+      return <div data-testid="audio-player" />;
+    }
+  );
+  MockAudioPlayer.displayName = 'MockAudioPlayer';
+  return {
+    __esModule: true,
+    AudioPlayer: MockAudioPlayer,
+  };
+});
+
+jest.mock('./usePassageAudioSave', () => ({
+  usePassageAudioSave: (props: { enabled?: boolean }) => {
+    capturedSaveProps = props;
+    return {
+      save: jest.fn().mockResolvedValue(undefined),
+      saving: false,
+    };
   },
 }));
 
 jest.mock(
   '../Uploader',
   () =>
-    function MockUploader(props: { isOpen?: boolean }) {
+    function MockUploader(props: {
+      isOpen?: boolean;
+      finish?: (mediaRemoteIds?: string[]) => Promise<void>;
+    }) {
+      capturedUploaderProps = props;
       return props.isOpen ? <div data-testid="uploader-open" /> : null;
     }
 );
@@ -88,16 +143,14 @@ jest.mock('../AlertDialog', () => ({
     </div>
   ),
 }));
-jest.mock('../Sheet/AudacityManager', () => () => null);
 jest.mock('../../hoc/BigDialog', () => () => null);
 jest.mock('../AudioTab/VersionDlg', () => () => null);
+// Recording needs a speaker, so name one as the real control would on load.
 jest.mock('../SpeakerName', () => {
   const ReactActual = jest.requireActual<typeof import('react')>('react');
-  const MockSpeakerName = (props: {
-    onRights?: (hasRights: boolean) => void;
-  }) => {
+  const MockSpeakerName = (props: { onChange?: (name: string) => void }) => {
     ReactActual.useEffect(() => {
-      props.onRights?.(true);
+      props.onChange?.('Speaker');
     }, []);
     return null;
   };
@@ -107,8 +160,16 @@ jest.mock('../SpeakerName', () => {
     default: MockSpeakerName,
   };
 });
+const mockVersionCount = jest.fn(() => 1);
 jest.mock('../AudioTab/usePassageVersionAudioRows', () => ({
   usePassageVernacularVersionCount: () => 1,
+}));
+jest.mock('./useSurvivingTakeOutputs', () => ({
+  useSurvivingTakeOutputs: () => ({
+    outputsOfSurvivingTake: (passageId: string, removedId: string) =>
+      mockSurvivingOutputs(passageId, removedId),
+    transcriptionTypeOf: () => 'vernacular',
+  }),
 }));
 jest.mock('../../control', () => ({
   Button: (props: {
@@ -123,17 +184,15 @@ jest.mock('../../control', () => ({
     ) : null,
 }));
 
-jest.mock('../../hoc/useOrbitData', () => ({
-  useOrbitData: () => [],
-}));
-
 jest.mock('../../context/useGlobal', () => ({
   useGlobal: (key: string) => {
     if (key === 'memory') {
-      return [{ keyMap: {}, update: mockMemoryUpdate }, jest.fn()];
+      const keyMap = {
+        idToKey: (_table: string, _key: string, id: string) => REMOTE_IDS[id],
+      };
+      return [{ keyMap, update: mockMemoryUpdate }, jest.fn()];
     }
     if (key === 'plan') return ['plan1', jest.fn()];
-    if (key === 'offline') return [false, jest.fn()];
     if (key === 'errorReporter') return [jest.fn(), jest.fn()];
     if (key === 'importexportBusy') return [false, jest.fn()];
     return [undefined, jest.fn()];
@@ -146,20 +205,21 @@ jest.mock('../../context/UnsavedContext', () => {
     UnsavedContext: ReactActual.createContext({
       state: {
         startSave: jest.fn(),
+        saveCompleted: jest.fn(),
         toolChanged: jest.fn(),
         toolsChanged: 0,
         saveRequested: jest.fn(() => false),
         clearRequested: jest.fn(() => false),
         clearCompleted: jest.fn(),
         waitForSave: jest.fn(),
+        setSaveOnLeave: mockSetSaveOnLeave,
       },
     }),
   };
 });
 
 jest.mock('../../crud', () => ({
-  VernacularTag: null,
-  findRecord: jest.fn(),
+  getVernacularMediaRec: jest.fn(() => undefined),
   related: jest.fn(
     (
       rec: {
@@ -175,31 +235,46 @@ jest.mock('../../crud', () => ({
     }
   ),
   remoteIdGuid: jest.fn((_t: string, id: string) => id),
-  remoteIdNum: jest.fn(() => NaN),
-  MediaSt: { FETCHED: 'FETCHED' },
+  MediaSt: { FETCHED: 'FETCHED', ERROR: 'ERROR' },
   useFetchMediaUrl: () => ({
     fetchMediaUrl: jest.fn(),
     mediaState: { id: 'mf1', status: 'FETCHED' },
   }),
-  useSharedResRead: () => ({ getSharedResource: () => undefined }),
+}));
+
+jest.mock('../../crud/autosaveMedia', () => ({
+  isAutosaveMedia: () => false,
+  isAutosavePending: mockIsAutosavePending,
+}));
+
+jest.mock('../../store/upload/pendingMediaUploads', () => ({
+  ...jest.requireActual<
+    typeof import('../../store/upload/pendingMediaUploads')
+  >('../../store/upload/pendingMediaUploads'),
+  clearPendingUploads: mockClearPendingUploads,
 }));
 
 jest.mock('../../crud/useStepTool', () => ({
+  ...jest.requireActual('../../crud/useStepTool'),
   useStepTool: () => ({ settings: {} }),
+}));
+
+jest.mock('../../crud/useWavRecorder', () => ({
+  parseRecordCaptureAudioProcessing: () => ({
+    echoCancellation: false,
+    noiseSuppression: false,
+  }),
+  parseRecordSaveAsWav: () => false,
 }));
 
 jest.mock('../../utils/useStepPermission', () => ({
   useStepPermissions: () => ({
-    canDoVernacular: () => true,
+    canDoVernacular: () => mockCanDoVernacular(),
   }),
 }));
 
 jest.mock('../../utils', () => ({
-  useMobile: () => ({ isMobile: false }),
-}));
-
-jest.mock('../../utils/passageDefaultFilename', () => ({
-  passageDefaultFilename: () => 'file.ogg',
+  loadBlobAsync: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock('../../selector', () => ({
@@ -211,6 +286,15 @@ jest.mock('../../selector', () => ({
   })),
   mediaTabSelector: jest.fn(() => ({
     pendingUploadExistsWarn: PENDING_WARN_TEXT,
+  })),
+  wsAudioPlayerSelector: jest.fn(() => ({
+    record: 'Record [{0}]',
+    stopTip: 'Stop [{0}]',
+    pauseTip: 'Pause [{0}]',
+  })),
+  passageRecordSelector: jest.fn(() => ({
+    toobig: 'Too big {0}MB/{1}MB',
+    toobigwarn: 'Near {0}/{1}MB',
   })),
 }));
 
@@ -234,18 +318,21 @@ import { PassageDetailRecord } from './PassageDetailRecord';
 
 const renderRecord = () => render(<PassageDetailRecord />);
 
+const recordButton = () =>
+  document.querySelector<HTMLElement>('[aria-label="record"]');
+
 const seedPendingForCurrentPassage = () => {
   appendPendingMediaUpload({
     localAbsolutePath: '/pending/luke.mp3',
     fileSize: 100,
     uploadType: UploadType.Media,
     record: {
-      planId: 'plan1',
+      planId: REMOTE_IDS.plan1,
       versionNumber: 1,
       originalFile: 'luke.mp3',
       contentType: 'audio/mpeg',
       artifactTypeId: '',
-      passageId: 'p1',
+      passageId: REMOTE_IDS.p1,
       userId: 'user-1',
       recordedbyUserId: 'user-1',
       sourceMediaId: '',
@@ -254,51 +341,91 @@ const seedPendingForCurrentPassage = () => {
   });
 };
 
+const resetState = () => {
+  jest.clearAllMocks();
+  localStorage.clear();
+  capturedPlayerProps = null;
+  capturedUploaderProps = null;
+  capturedSaveProps = null;
+  mockStepComplete.mockReturnValue(false);
+  mockSurvivingOutputs.mockReturnValue(null);
+  mockCanDoVernacular.mockReturnValue(true);
+  passageDetailCtx.isBoldWorkflow = true;
+  passageDetailCtx.mediafileId = 'mf1';
+  passageDetailCtx.currentstep = 'step-record';
+  passageDetailCtx.sharedResource = undefined;
+};
+
 describe('PassageDetailRecord BOLD step completion', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    localStorage.clear();
-    capturedMediaRecordProps = null;
-    passageDetailCtx.isBoldWorkflow = true;
-    passageDetailCtx.mediafileId = 'mf1';
-    passageDetailCtx.currentstep = 'step-record';
-    passageDetailCtx.sharedResource = undefined;
-  });
+  beforeEach(resetState);
 
-  it('auto-completes and advances after successful save when BOLD', async () => {
+  it('completes the step when audio changes when BOLD', () => {
     renderRecord();
-    expect(capturedMediaRecordProps).not.toBeNull();
+    expect(capturedPlayerProps).not.toBeNull();
 
-    await act(async () => {
-      await capturedMediaRecordProps!.afterUploadCb('new-media-id');
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(new Blob(['audio']));
     });
 
     expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', true);
-    expect(mockGotoNextStep).toHaveBeenCalled();
   });
 
-  it('does not auto-complete after save when not BOLD', async () => {
+  it('does not complete the step when audio changes when not BOLD', () => {
     passageDetailCtx.isBoldWorkflow = false;
     renderRecord();
 
-    await act(async () => {
-      await capturedMediaRecordProps!.afterUploadCb('new-media-id');
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(new Blob(['audio']));
     });
 
     expect(mockSetStepComplete).not.toHaveBeenCalled();
-    expect(mockGotoNextStep).not.toHaveBeenCalled();
+  });
+
+  it('does not complete a step that is already complete', () => {
+    mockStepComplete.mockReturnValue(true);
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(new Blob(['audio']));
+    });
+
+    expect(mockSetStepComplete).not.toHaveBeenCalled();
+  });
+
+  it('completes the step and clears pending uploads after Load File uploads media', async () => {
+    renderRecord();
+
+    await act(async () => {
+      await capturedUploaderProps!.finish!(['new-media-id']);
+    });
+
+    expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', true);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(...CLEAR_ARGS);
+  });
+
+  it('does not complete the step when Load File uploads nothing', async () => {
+    renderRecord();
+
+    await act(async () => {
+      await capturedUploaderProps!.finish!([]);
+    });
+
+    expect(mockSetStepComplete).not.toHaveBeenCalled();
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
   });
 
   it('marks step incomplete and deletes mediafile when recording cleared', async () => {
     renderRecord();
-    expect(capturedMediaRecordProps?.onRecordingCleared).toBeDefined();
 
-    await act(async () => {
-      await capturedMediaRecordProps!.onRecordingCleared!();
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
     });
 
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      mockIsAutosavePending
+    );
     expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', false);
-    expect(mockMemoryUpdate).toHaveBeenCalled();
     const updateFn = mockMemoryUpdate.mock.calls[0][0] as (
       tr: RecordTransformBuilder
     ) => unknown;
@@ -314,23 +441,97 @@ describe('PassageDetailRecord BOLD step completion', () => {
     });
   });
 
-  it('does not pass onRecordingCleared when not BOLD', () => {
-    passageDetailCtx.isBoldWorkflow = false;
+  it('marks a complete Careful speech step incomplete when the source recording is cleared (TT-7461)', () => {
+    mockStepComplete.mockImplementation(
+      (stepId: string) => stepId !== 'step-done'
+    );
     renderRecord();
-    expect(capturedMediaRecordProps?.onRecordingCleared).toBeUndefined();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).toHaveBeenCalledWith('step-careful', false);
+    expect(mockSetStepComplete).not.toHaveBeenCalledWith('step-done', false);
+  });
+
+  it('clears a dependent step when the surviving older take lacks its data (review A)', () => {
+    mockStepComplete.mockImplementation(
+      (stepId: string) => stepId !== 'step-done'
+    );
+    mockSurvivingOutputs.mockReturnValue(new Set<string>());
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).toHaveBeenCalledWith('step-careful', false);
+  });
+
+  it('keeps dependent steps complete when the surviving older take has their data', () => {
+    mockStepComplete.mockImplementation(
+      (stepId: string) => stepId !== 'step-done'
+    );
+    mockSurvivingOutputs.mockReturnValue(new Set(['carefulspeech']));
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    // The surviving take is the one left once the cleared take is gone.
+    expect(mockSurvivingOutputs.mock.calls[0]?.[1]).toBe('mf1');
+    expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', false);
+    expect(mockSetStepComplete).not.toHaveBeenCalledWith('step-careful', false);
+  });
+
+  it('leaves dependent steps alone when the source recording is cleared outside BOLD', () => {
+    passageDetailCtx.isBoldWorkflow = false;
+    mockStepComplete.mockReturnValue(true);
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).not.toHaveBeenCalled();
+  });
+});
+
+describe('PassageDetailRecord save on leave', () => {
+  beforeEach(resetState);
+
+  it('is not saved on leave while it has no audio to save', () => {
+    renderRecord();
+
+    expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', false);
+  });
+
+  it('is saved on leave once the audio changes', () => {
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(new Blob(['audio']));
+    });
+
+    expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', true);
+  });
+
+  it('stops being saved on leave when it unmounts', () => {
+    const { unmount } = renderRecord();
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(new Blob(['audio']));
+    });
+
+    unmount();
+
+    expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', false);
   });
 });
 
 describe('PassageDetailRecord linked note play-only (TT-5873)', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    localStorage.clear();
-    capturedMediaRecordProps = null;
-    passageDetailCtx.isBoldWorkflow = true;
-    passageDetailCtx.mediafileId = 'mf1';
-    passageDetailCtx.currentstep = 'step-record';
-    passageDetailCtx.sharedResource = undefined;
-  });
+  beforeEach(resetState);
 
   it('keeps Load File and recording enabled on the source note', async () => {
     passageDetailCtx.sharedResource = sourceOwnedSharedResource;
@@ -338,38 +539,67 @@ describe('PassageDetailRecord linked note play-only (TT-5873)', () => {
 
     await waitFor(() => {
       expect(document.getElementById('pdRecordLoadFile')).not.toBeNull();
-      expect(capturedMediaRecordProps?.allowRecord).toBe(true);
+      expect(recordButton()).not.toBeNull();
     });
     expect(
-      document.querySelector('[data-testid="media-record"]')
+      document.querySelector('[data-testid="audio-player"]')
     ).not.toBeNull();
   });
 
   it('disables Load File and recording on a linked note while keeping playback', async () => {
+    // Versions only shows outside BOLD when there are several versions.
+    passageDetailCtx.isBoldWorkflow = false;
+    mockVersionCount.mockReturnValue(2);
     passageDetailCtx.sharedResource = linkedSharedResource;
     renderRecord();
 
     await waitFor(() => {
-      expect(capturedMediaRecordProps).not.toBeNull();
+      expect(capturedPlayerProps).not.toBeNull();
     });
     expect(document.getElementById('pdRecordLoadFile')).toBeNull();
-    expect(capturedMediaRecordProps?.allowRecord).toBe(false);
+    expect(recordButton()).toBeNull();
+    expect(document.getElementById('pdRecordVersions')).toBeNull();
+    expect(capturedPlayerProps).toMatchObject({
+      allowRecord: false,
+      showCut: false,
+      showTrash: false,
+    });
     expect(
-      document.querySelector('[data-testid="media-record"]')
+      document.querySelector('[data-testid="audio-player"]')
     ).not.toBeNull();
   });
 });
 
-describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    localStorage.clear();
-    capturedMediaRecordProps = null;
-    passageDetailCtx.isBoldWorkflow = true;
-    passageDetailCtx.mediafileId = 'mf1';
-    passageDetailCtx.currentstep = 'step-record';
-    passageDetailCtx.sharedResource = undefined;
+describe('PassageDetailRecord reset permission', () => {
+  beforeEach(resetState);
+
+  it('offers Reset Audio to a user who can record', () => {
+    renderRecord();
+    expect(capturedPlayerProps!.showTrash).toBe(true);
   });
+
+  it('does not offer Reset Audio to a user who can only play the recording', () => {
+    mockCanDoVernacular.mockReturnValue(false);
+    renderRecord();
+    expect(capturedPlayerProps!.showTrash).toBe(false);
+  });
+
+  it('changes no step and deletes nothing when a play-only user clears the audio', () => {
+    mockCanDoVernacular.mockReturnValue(false);
+    mockStepComplete.mockReturnValue(true);
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).not.toHaveBeenCalled();
+    expect(mockMemoryUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
+  beforeEach(resetState);
 
   it('opens Load File immediately when there is no pending upload', async () => {
     renderRecord();
@@ -382,9 +612,10 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
     expect(
       document.querySelector('[data-testid="uploader-open"]')
     ).not.toBeNull();
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
   });
 
-  it('warns on Load File when a pending upload exists; No cancels; Yes opens Uploader', async () => {
+  it('warns on Load File when a pending upload exists; No cancels; Yes opens Uploader and keeps pending', async () => {
     seedPendingForCurrentPassage();
     renderRecord();
 
@@ -404,6 +635,7 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
       document.getElementById('alertNo')?.click();
     });
     expect(document.querySelector('[data-testid="uploader-open"]')).toBeNull();
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
 
     await act(async () => {
       document.getElementById('pdRecordLoadFile')?.click();
@@ -419,45 +651,44 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
         document.querySelector('[data-testid="uploader-open"]')
       ).not.toBeNull();
     });
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
+    expect(mockStartRecording).not.toHaveBeenCalled();
   });
 
-  it('allows onBeforeStartRecord immediately when there is no pending upload', async () => {
+  it('starts recording immediately when there is no pending upload', async () => {
     renderRecord();
-    expect(capturedMediaRecordProps?.onBeforeStartRecord).toBeDefined();
-    let allowed: boolean | undefined;
+
     await act(async () => {
-      allowed = await capturedMediaRecordProps!.onBeforeStartRecord!();
+      recordButton()?.click();
     });
-    expect(allowed).toBe(true);
+
+    expect(mockStartRecording).toHaveBeenCalledTimes(1);
     expect(
       document.querySelector('[data-testid="pending-warn-confirm"]')
     ).toBeNull();
   });
 
-  it('warns before record start when pending exists; No blocks; Yes allows', async () => {
+  it('warns before record start when pending exists; No blocks; Yes records and clears pending', async () => {
     seedPendingForCurrentPassage();
     renderRecord();
-    expect(capturedMediaRecordProps?.onBeforeStartRecord).toBeDefined();
 
-    let blockedPromise: Promise<boolean>;
     await act(async () => {
-      blockedPromise = Promise.resolve(
-        capturedMediaRecordProps!.onBeforeStartRecord!()
-      );
+      recordButton()?.click();
     });
     await waitFor(() => {
       expect(document.getElementById('alertNo')).not.toBeNull();
     });
+    expect(document.body.textContent).toContain(PENDING_WARN_TEXT);
+    expect(mockStartRecording).not.toHaveBeenCalled();
+
     await act(async () => {
       document.getElementById('alertNo')?.click();
     });
-    expect(await blockedPromise!).toBe(false);
+    expect(mockStartRecording).not.toHaveBeenCalled();
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
 
-    let allowedPromise: Promise<boolean>;
     await act(async () => {
-      allowedPromise = Promise.resolve(
-        capturedMediaRecordProps!.onBeforeStartRecord!()
-      );
+      recordButton()?.click();
     });
     await waitFor(() => {
       expect(document.getElementById('alertYes')).not.toBeNull();
@@ -465,6 +696,29 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
     await act(async () => {
       document.getElementById('alertYes')?.click();
     });
-    expect(await allowedPromise!).toBe(true);
+
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(...CLEAR_ARGS);
+    expect(mockStartRecording).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-testid="uploader-open"]')).toBeNull();
+  });
+});
+
+describe('PassageDetailRecord upload size', () => {
+  beforeEach(resetState);
+
+  it('shows the size error and stops the automatic save when the audio is over the limit', () => {
+    renderRecord();
+    expect(capturedSaveProps?.enabled).toBe(true);
+
+    act(() => {
+      capturedPlayerProps!.onSizeChange!({
+        status: 'over',
+        bytes: 2_500_000,
+        limitMb: 2,
+      });
+    });
+
+    expect(screen.getByText('Too big 2.50MB/2MB')).toBeInTheDocument();
+    expect(capturedSaveProps?.enabled).toBe(false);
   });
 });

@@ -1,51 +1,33 @@
-import { RefObject } from 'react';
-import { Box } from '@mui/material';
+import { useState } from 'react';
+import { Box, DialogActions, Typography } from '@mui/material';
+import { shallowEqual, useSelector } from 'react-redux';
 import MediaUploadContent from '../../MediaUploadContent';
-import PassageRecordPanel, { IDeferredUpload } from '../../PassageRecordPanel';
-import { useMediaUpload, VernacularTag } from '../../../crud';
+import ResourceRecordPanel from './ResourceRecordPanel';
+import UploadRecordToggle, { AudioAddMode } from './UploadRecordToggle';
+import { useMediaUpload } from '../../../crud';
 import { splitFaithbridgeValue } from '../../../utils/contentType';
 import { UploadType } from '../../UploadType';
-import type { PendingRestoreInput } from '../../../store/upload/pendingMediaUploads';
-
-interface IProps {
-  active: boolean;
-  isAudioMode: boolean; //shows a Record option as well as upload
-  uploadType: UploadType;
-  artifactId?: string | null | undefined;
-  speaker?: string | undefined;
-  onSpeaker?: ((speaker: string) => void) | undefined;
-  eafUrl?: string | undefined;
-  inValue?: string | undefined;
-  defaultFilename: string;
-  ready?: boolean | undefined; // false disables the save/upload button
-  validationMessage?: string | undefined;
-  metaData?: React.JSX.Element | undefined;
-  finish?: ((mediaRemoteIds?: string[]) => void | Promise<void>) | undefined;
-  beforeUpload?: (() => Promise<void>) | undefined;
-  cancelled: RefObject<boolean>;
-  pendingRestore?: PendingRestoreInput | undefined;
-  onFiles?: ((files: File[]) => void) | undefined;
-  deferred?: IDeferredUpload | undefined; // for the general-resource flow which defers uploading the media until the next step
-  onStartRecording?: (() => void) | undefined;
-}
+import { useResourceUploadContext } from './ResourceUploadContext';
+import { Button } from '../../../control';
+import {
+  IMediaUploadStrings,
+  IPassageDetailArtifactsStrings,
+} from '../../../model';
+import { mediaUploadSelector, resourceSelector } from '../../../selector';
 
 /**
- * The add-resource wizard's step-1 body: the Upload/Record UI, embedded (no
- * dialog of its own) so the wizard shows/hides it as a step and it stays mounted
- * across the flow — a recorded take survives Next→Back. Drives the shared
- * useMediaUpload pipeline directly (the standalone dialog path is Uploader).
+ * The add-resource wizard's step-1 body, embedded so the
+ * wizard shows/hides it as a step and it stays mounted across the flow — a
+ * recorded take survives Next→Back.
  */
-export function ResourceUploadStep(props: IProps) {
+export function ResourceUploadStep() {
   const {
-    active,
-    isAudioMode,
+    isAddingAudioResource,
     uploadType,
-    artifactId: artifactIdProp,
+    artifactId,
     speaker,
-    onSpeaker,
     eafUrl,
     inValue,
-    defaultFilename,
     ready,
     validationMessage,
     metaData,
@@ -54,10 +36,25 @@ export function ResourceUploadStep(props: IProps) {
     cancelled,
     pendingRestore,
     onFiles,
-    deferred,
-    onStartRecording,
-  } = props;
-  const artifactId = artifactIdProp ?? VernacularTag;
+    controlsRef,
+    onNext,
+  } = useResourceUploadContext();
+  const tu: IMediaUploadStrings = useSelector(
+    mediaUploadSelector,
+    shallowEqual
+  );
+  const tr: IPassageDetailArtifactsStrings = useSelector(
+    resourceSelector,
+    shallowEqual
+  );
+
+  const [mode, setMode] = useState(AudioAddMode.Upload);
+  // Blocks switching to Upload while a recording is in progress.
+  const [isRecording, setIsRecording] = useState(false);
+  // Whether the active source has content to submit. The footer combines it
+  // with `ready`, the wizard's own form validity (title; one general resource
+  // at a time).
+  const [hasSubmittableContent, setHasSubmittableContent] = useState(false);
 
   // A Faithbridge link arrives as `url||transcript` in inValue; split it here
   const faithbridge =
@@ -86,6 +83,16 @@ export function ResourceUploadStep(props: IProps) {
     await finish?.(mediaRemoteIds);
   };
 
+  const handleModeChange = (nextMode: AudioAddMode) => {
+    if (isRecording && nextMode === AudioAddMode.Upload) return;
+    onFiles?.([]);
+    setHasSubmittableContent(false);
+    setMode(nextMode);
+  };
+
+  const handleSubmit =
+    onNext ?? (() => controlsRef.current.handleAddOrSave?.());
+
   return (
     <Box
       sx={{
@@ -95,49 +102,71 @@ export function ResourceUploadStep(props: IProps) {
         display: 'flex',
         flexDirection: 'column',
         minHeight: 0,
-        // The bodies' DialogActions sit inside the wizard's DialogContent, which
-        // already pads the edges; drop their own padding (and the record save
-        // button's margin) so both tabs' footer positions matches the other Wizard steps'
-        // ActionRow
-        '& > .MuiDialogActions-root': { p: 0, pb: 1 },
-        '& > .MuiDialogActions-root > .MuiButton-root': { m: 0 },
       }}
     >
-      {isAudioMode ? (
-        <PassageRecordPanel
-          active={active}
-          onStartRecording={onStartRecording}
-          artifactId={artifactId}
-          finish={recordFinish}
-          metaData={metaData}
-          ready={ready}
-          defaultFilename={defaultFilename}
-          speaker={speaker}
-          onSpeaker={onSpeaker}
-          uploadType={uploadType}
-          uploadMethod={uploadMedia}
-          deferred={deferred}
-          onFiles={onFiles}
-          validationMessage={validationMessage}
-          pendingRestore={pendingRestore}
-          beforeUpload={beforeUpload}
-        />
-      ) : (
-        <MediaUploadContent
-          noWrapper
-          hideCancel
-          onVisible={() => {}}
-          uploadType={uploadType}
-          multiple
-          uploadMethod={uploadMedia}
-          metaData={metaData}
-          ready={ready}
-          speaker={speaker}
-          onFiles={onFiles}
-          inValue={effectiveInValue}
-          validationMessage={validationMessage}
-        />
-      )}
+      <Box
+        sx={{
+          flex: '1 1 auto',
+          minHeight: 0,
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 2,
+        }}
+      >
+        {isAddingAudioResource && (
+          <UploadRecordToggle
+            mode={mode}
+            onModeChange={handleModeChange}
+            disableUpload={isRecording}
+          />
+        )}
+        {isAddingAudioResource && mode === AudioAddMode.Record ? (
+          <ResourceRecordPanel
+            finish={recordFinish}
+            setHasSubmittableContent={setHasSubmittableContent}
+            onRecordingChange={setIsRecording}
+          />
+        ) : (
+          <MediaUploadContent
+            embedded
+            uploadType={uploadType}
+            controlsRef={controlsRef}
+            onSaveDisabled={(disabled) => setHasSubmittableContent(!disabled)}
+            multiple
+            uploadMethod={uploadMedia}
+            speaker={speaker}
+            onFiles={onFiles}
+            inValue={effectiveInValue}
+            // Deferred: the file uploads later from SelectSections and must
+            // still show if the user steps Back here.
+            keepFilesAfterSubmit={Boolean(onNext)}
+          />
+        )}
+        {metaData}
+      </Box>
+      {/* Padding/margins match the other wizard steps' ActionRow. */}
+      <DialogActions sx={{ p: 0, pb: 1 }}>
+        {validationMessage && (
+          <Typography
+            variant="body2"
+            color="error"
+            sx={{ mr: 1, textAlign: 'right' }}
+          >
+            {validationMessage}
+          </Typography>
+        )}
+        <Button
+          id="uploadSave"
+          onClick={handleSubmit}
+          variant="contained"
+          color="primary"
+          disabled={ready === false || !hasSubmittableContent}
+          sx={{ m: 0, minWidth: '96px' }}
+        >
+          {onNext ? tr.next : tu.upload}
+        </Button>
+      </DialogActions>
     </Box>
   );
 }

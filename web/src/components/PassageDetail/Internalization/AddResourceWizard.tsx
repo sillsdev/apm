@@ -1,4 +1,5 @@
 import ResourceUploadStep from './ResourceUploadStep';
+import { ResourceUploadContext } from './ResourceUploadContext';
 import BigDialog from '../../../hoc/BigDialog';
 import { BigDialogBp } from '../../../hoc/BigDialogBp';
 import SelectSections from './SelectSections';
@@ -51,7 +52,7 @@ export function AddResourceWizard({
                 ? w.t.selectPassagesSub.replace('{0}', getOrganizedBy(false))
                 : w.t.editingFile.replace(
                     '{0}',
-                    safeFileBasename(w.projMedia?.attributes?.originalFile)
+                    safeFileBasename(w.media?.attributes?.originalFile)
                   )}
             </Typography>
           ) : undefined
@@ -66,7 +67,7 @@ export function AddResourceWizard({
       >
         <>
           {/* Step 1: stays mounted across the flow (gets css-hidden on other steps) so a
-                recorded take survives Next→Back (see PassageRecordPanel).*/}
+                recorded take survives Next→Back (see ResourceRecordPanel).*/}
           {launchSource.kind !== WizardLaunchKind.EditGeneralResource && (
             <Box
               sx={{
@@ -76,43 +77,46 @@ export function AddResourceWizard({
                 minHeight: 0,
               }}
             >
-              <ResourceUploadStep
-                onStartRecording={() => w.setRecordingStarted(true)}
-                isAudioMode={w.isAddingAudioResource}
-                active={w.step === WizardStep.Upload}
-                finish={w.afterUpload}
-                beforeUpload={w.handleBeforeUpload}
-                cancelled={w.cancelled}
-                artifactId={w.artifactId}
-                uploadType={w.uploadType}
-                ready={w.resourceReady}
-                speaker={w.speaker}
-                onSpeaker={w.setSpeaker}
-                inValue={w.markdownValue}
-                eafUrl={w.eafUrl}
-                defaultFilename={w.filename}
-                pendingRestore={w.resourcePendingRestore}
-                onFiles={w.setResourceUploadFiles}
-                deferred={
-                  w.uploadType === UploadType.ProjectResource
-                    ? { onNext: w.handleUploadStepNext, submitRef: w.submitRef }
-                    : undefined
-                }
-                validationMessage={w.resourceUploadValidationMessage}
-                metaData={
-                  <ResourceData
-                    uploadType={w.uploadType}
-                    initCategory=""
-                    onCategoryChange={w.handleCategory}
-                    catCommitRef={w.addCategorySaveRef}
-                    initDescription={w.initDescription}
-                    onDescriptionChange={w.handleDescription}
-                    resourceKind={w.resourceKind}
-                    onPassResChange={w.handlePassRes}
-                    allowGeneralResourceOption={w.isAddingAudioResource}
-                  />
-                }
-              />
+              <ResourceUploadContext.Provider
+                value={{
+                  active: w.step === WizardStep.Upload,
+                  isAddingAudioResource: w.isAddingAudioResource,
+                  onStartRecording: () => w.setRecordingStarted(true),
+                  uploadType: w.uploadType,
+                  artifactId: w.artifactId,
+                  defaultFilename: w.defaultFilename,
+                  eafUrl: w.eafUrl,
+                  inValue: w.inValue,
+                  speaker: w.speaker,
+                  onSpeaker: w.setSpeaker,
+                  ready: w.ready,
+                  validationMessage: w.validationMessage,
+                  onFiles: w.setResourceUploadFiles,
+                  metaData: (
+                    <ResourceData
+                      uploadType={w.uploadType}
+                      onCategoryChange={w.handleCategory}
+                      categorySaveRef={w.categorySaveRef}
+                      initDescription={w.initDescription}
+                      onDescriptionChange={w.handleDescription}
+                      resourceKind={w.resourceKind}
+                      onResourceKindChange={w.handleResourceKind}
+                      allowGeneralResourceOption={w.isAddingAudioResource}
+                    />
+                  ),
+                  finish: w.afterUpload,
+                  beforeUpload: w.handleBeforeUpload,
+                  cancelled: w.cancelled,
+                  pendingRestore: w.pendingRestore,
+                  controlsRef: w.controlsRef,
+                  onNext:
+                    w.uploadType === UploadType.ProjectResource
+                      ? w.handleUploadStepNext
+                      : undefined,
+                }}
+              >
+                <ResourceUploadStep />
+              </ResourceUploadContext.Provider>
             </Box>
           )}
           {/* Step 2: SelectSections stays mounted while the dialog is open
@@ -129,7 +133,7 @@ export function AddResourceWizard({
             <SelectSections
               initialItems={w.initialItems}
               // If we went to step 3 and then Back, no need to re-upload the media.
-              uploadsOnNext={w.isAddingAudioResource && !w.projMedia}
+              uploadsOnNext={w.isAddingAudioResource && !w.media}
               uploading={w.uploading}
               onSelect={w.handleSectionsSelected}
               onBack={
@@ -146,11 +150,11 @@ export function AddResourceWizard({
               // maxWidth:100% clamps it to fill, extending the waveform to the
               // dialog's edge.
               width={configureWidth}
-              media={w.projMedia}
-              items={w.projIdentity}
-              candidateItems={w.projCandidate}
+              media={w.media}
+              items={w.items}
+              candidateItems={w.candidateItems}
               resourceTypeId={w.resourceType}
-              onOpen={onClose}
+              onClose={onClose}
               onBack={
                 w.isAddingAudioResource ? w.handleConfigureBack : undefined
               }

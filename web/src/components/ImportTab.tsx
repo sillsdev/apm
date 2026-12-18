@@ -424,7 +424,11 @@ export function ImportTab(props: IProps) {
   };
   const handleActionConfirmed = () => {
     setImporting(true);
-    handleElectronImport(importProjectToElectron, orbitError);
+    // a bad PTF can fail before the import action reports errors
+    handleElectronImport(importProjectToElectron, orbitError).catch(
+      (err: Error) =>
+        setImporting(false, translateError(errorStatus(-1, err.message)))
+    );
     setConfirmAction('');
   };
   const handleActionRefused = () => {
@@ -1210,8 +1214,8 @@ export function ImportTab(props: IProps) {
 
           {uploadVisible && selectedImportType !== UploadType.Burrito && (
             <MediaUploadDialog
-              visible={uploadVisible}
-              onVisible={setUploadVisible}
+              isOpen={uploadVisible}
+              onClose={() => setUploadVisible(false)}
               uploadType={selectedImportType}
               uploadMethod={
                 selectedImportType === UploadType.PTF

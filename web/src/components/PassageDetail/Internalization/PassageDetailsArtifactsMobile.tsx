@@ -9,12 +9,10 @@ import {
   ISharedStrings,
 } from '../../../model';
 import { arrayMoveImmutable as arrayMove } from 'array-move';
-import { PlayInPlayer } from '../../../context/PlayInPlayer';
 import AddResource from './AddResource';
 import { IRow } from '../../../context/PassageDetailContext';
 import { Button, GrowingSpacer } from '../../../control';
-import { AudioResourceCard } from './mobile components/AudioResourceCard';
-import { TextResourceCard } from './mobile components/TextResourceCard';
+import { ResourceCard } from './mobile components/ResourceCard';
 import {
   useSecResCreate,
   useMediaResCreate,
@@ -27,13 +25,14 @@ import {
   useOrganizedBy,
   findRecord,
   useArtifactCategory,
+  useLocalizedArtifactCategory,
   IArtifactCategory,
   ArtifactCategoryType,
   usePlanType,
-  useRole,
   ArtifactTypeSlug,
   mediaFileName,
 } from '../../../crud';
+import { useRowTypeLabel } from './useRowTypeLabel';
 import BigDialog from '../../../hoc/BigDialog';
 import { BigDialogBp } from '../../../hoc/BigDialogBp';
 import MediaDisplay from '../../MediaDisplay';
@@ -49,7 +48,7 @@ import { Box, Stack, Typography, MenuItem, MenuList } from '@mui/material';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import { ReplaceRelatedRecord } from '../../../model/baseModel';
 import Confirm from '../../AlertDialog';
-import { getSegments, NamedRegions, isUrl, useMobile } from '../../../utils';
+import { isUrl, useMobile } from '../../../utils';
 import { useOrbitData } from '../../../hoc/useOrbitData';
 import { useSnackBar } from '../../../hoc/SnackBar';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -98,16 +97,9 @@ export function PassageDetailArtifactsMobile() {
     rowData,
     section,
     passage,
-    setSelected,
-    playItem,
-    setPlayItem,
-    setMediaSelected,
-    itemPlaying,
-    setItemPlaying,
     currentstep,
     toggleDone,
     forceRefresh,
-    handleItemPlayEnd,
     sharedResource,
   } = usePassageDetailContext();
   const { getOrganizedBy } = useOrganizedBy();
@@ -121,7 +113,6 @@ export function PassageDetailArtifactsMobile() {
   const { getArtifactCategorys } = useArtifactCategory();
   const catRef = useRef<IArtifactCategory[]>([]);
   const [findOpen, setFindOpen] = useState(false);
-  const [sortKey, setSortKey] = useState(0);
   const [displayId, setDisplayId] = useState('');
   const [link, setLink] = useState<string>();
   const [markDown, setMarkDoan] = useState('');
@@ -144,9 +135,9 @@ export function PassageDetailArtifactsMobile() {
   const mediaRef = useRef<MediaFileD | undefined>(undefined);
   const textRef = useRef<string | undefined>(undefined);
   const catIdRef = useRef<string | undefined>(undefined);
-  // commit() handle for the edit dialog's SelectArtifactCategory. Called at save
+  // saveCategory() handle for the edit dialog's SelectArtifactCategory. Called at save
   // to create a new category.
-  const editCatCommitRef = useRef<(() => Promise<string>) | null>(null);
+  const editCategorySaveRef = useRef<(() => Promise<string>) | null>(null);
   const descriptionRef = useRef<string>('');
 
   const [resourceKind, setResourceKindx] = useState(
@@ -160,8 +151,6 @@ export function PassageDetailArtifactsMobile() {
 
   const [allResources, setAllResources] = useState(false);
   const [confirm, setConfirm] = useState('');
-  const [mediaStart, setMediaStart] = useState<number | undefined>();
-  const [mediaEnd, setMediaEnd] = useState<number | undefined>();
   const { removeKey } = storedCompareKey(passage, section);
   const [plan] = useGlobal('plan'); //will be constant here
   const planType = usePlanType();
@@ -178,18 +167,14 @@ export function PassageDetailArtifactsMobile() {
     () => hasPermission && (!offline || offlineOnly),
     [hasPermission, offline, offlineOnly]
   );
-  const { userIsAdmin } = useRole();
-  // Admins see badges for resources that are linked (shared) or general; other users don't.
+  const rowTypeLabel = useRowTypeLabel();
+  const localizedArtifactCategory = useLocalizedArtifactCategory();
+  // Every resource except a plain one carries a type badge. A general resource
+  // chunk has the plain `resource` type, so it is checked separately.
   const typeBadge = (row: IRow) =>
-    !userIsAdmin
-      ? undefined
-      : // The badge stays short: "General" where the Type column says
-        // "General Resource".
-        row.isGeneralResource
-        ? t.general
-        : row.artifactTypeSlug === ArtifactTypeSlug.SharedResource
-          ? row.artifactType
-          : undefined;
+    row.isGeneralResource || row.artifactTypeSlug !== ArtifactTypeSlug.Resource
+      ? rowTypeLabel(row)
+      : undefined;
   const [biblebrainClose, setBiblebrainClose] = useState(false);
   const [editCloseConfirmation, setEditCloseConfirmation] = useState(false);
   const handleLink = useHandleLink({ passage, setLink });
@@ -213,32 +198,6 @@ export function PassageDetailArtifactsMobile() {
   // two resolve the same records (see useResourceArtifactTypes).
   const { projResourceTypeIds } = useResourceArtifactTypes();
 
-  const handlePlay = (id: string) => {
-    if (id === playItem) {
-      setItemPlaying(!itemPlaying);
-    } else {
-      const row = rowData.find((r) => r.id === id);
-      if (row) {
-        const segs = getSegments(
-          NamedRegions.ProjectResource,
-          row.mediafile.attributes.segments
-        );
-        const regions = JSON.parse(segs);
-        if (regions.length > 0) {
-          const { start, end } = regions[0];
-          setMediaStart(start);
-          setMediaEnd(end);
-          setMediaSelected(id, start, end);
-          return;
-        } else {
-          setMediaStart(undefined);
-          setMediaEnd(undefined);
-        }
-      }
-      setSelected(id, PlayInPlayer.no);
-    }
-  };
-
   const handleDisplayId = (id: string) => {
     setDisplayId(id);
   };
@@ -261,6 +220,15 @@ export function PassageDetailArtifactsMobile() {
       rowData.find((r) => r.id === id)?.mediafile?.attributes?.originalFile ??
         ''
     );
+  };
+
+  const handleView = (id: string) => {
+    const contentType = mediaContentType(
+      rowData.find((r) => r.id === id)?.mediafile
+    );
+    if (contentType === UriLinkType) handleLinkId(id);
+    else if (contentType === MarkDownType) handleMarkDownId(id);
+    else handleDisplayId(id);
   };
 
   const handleDone = async (id: string, res: SectionResourceD | null) => {
@@ -413,8 +381,8 @@ export function PassageDetailArtifactsMobile() {
   const handleEditSave = async () => {
     // Create the category now (at save) if the user typed a new one; on blur it
     // was only resolved against existing categories.
-    if (editCatCommitRef.current) {
-      const catId = await editCatCommitRef.current();
+    if (editCategorySaveRef.current) {
+      const catId = await editCategorySaveRef.current();
       catIdRef.current = catId;
     }
     if (editResource) {
@@ -513,17 +481,24 @@ export function PassageDetailArtifactsMobile() {
     r?.isResource &&
     (allResources || r.passageId === '' || r.passageId === passage.id);
 
-  const [selectedRows, setSelectedRows] = useState<IRow[]>(
+  // Held while a sync is busy so the cards don't change mid-sync.
+  const [shownRows, setShownRows] = useState<IRow[]>(
     rowData.filter(listFilter)
   );
 
   useEffect(() => {
     if (!busy && !remoteBusy) {
-      setSelectedRows(rowData.filter(listFilter));
-      setSortKey((sortKey) => sortKey + 1);
+      setShownRows(rowData.filter(listFilter));
     }
+    // listFilter is a new function every render; its inputs (allResources,
+    // passage.id) are listed instead.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowData, allResources, busy, remoteBusy]);
+  }, [rowData, allResources, passage.id, busy, remoteBusy]);
+
+  // Remount the list (resetting the drag state) only when its order or members
+  // change. Other row updates, like marking one complete, must not remount the
+  // cards, or a card's audio player would stop mid-play.
+  const listKey = shownRows.map((r) => r.id).join('|');
 
   const onSortEnd = ({
     oldIndex,
@@ -632,15 +607,6 @@ export function PassageDetailArtifactsMobile() {
     );
   };
 
-  const handlePassRes = (newValue: ResourceTypeEnum) => {
-    setResourceKind(newValue);
-  };
-
-  const handleEnded = () => {
-    setPlayItem('');
-    handleItemPlayEnd();
-  };
-
   const isScripture = useMemo(
     () => planType(plan)?.scripture,
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -648,8 +614,8 @@ export function PassageDetailArtifactsMobile() {
   );
 
   return (
-    <Box sx={{ maxWidth: '800px', margin: '0 auto' }}>
-      <Stack sx={{ width: '100%' }} direction="row" spacing={1}>
+    <Box sx={{ width: '100%', maxWidth: '800px', margin: '0 auto' }}>
+      <Stack sx={{ width: '100%', pt: 2 }} direction="row" spacing={1}>
         {isScripture && (
           <Box>
             <Button onClick={() => handleFindVisible(true)}>
@@ -671,13 +637,12 @@ export function PassageDetailArtifactsMobile() {
       </Stack>
       <Box sx={{ width: '100%' }}>
         <ReferenceTextRows
-          variant="card"
           showDragHandle={modifiable}
           expandedId={expandedArtifactNameId}
           setExpandedId={setExpandedArtifactNameId}
         />
         <VertListDnd
-          key={`sort-${sortKey}`}
+          key={`sort-${listKey}`}
           onDrop={onSortEnd}
           dragHandle
           dragHandleRegion="top-half"
@@ -687,42 +652,23 @@ export function PassageDetailArtifactsMobile() {
           itemPaddingX={0}
           isDragDisabled={!modifiable}
         >
-          {selectedRows.map((value) => (
+          {shownRows.map((value) => (
             <Box key={`item-${value.id}`} sx={{ width: '100%' }}>
-              {/^audio/.test(mediaContentType(value.mediafile)) ? (
-                <AudioResourceCard
-                  row={value}
-                  subtitle={value.artifactCategory || undefined}
-                  badge={typeBadge(value)}
-                  isPlaying={playItem === value.id && itemPlaying}
-                  onPlay={handlePlay}
-                  expandedId={expandedArtifactNameId}
-                  setExpandedId={setExpandedArtifactNameId}
-                  onDone={handleDone}
-                  onEdit={modifiable ? handleEdit : undefined}
-                  onDelete={modifiable ? handleDelete : undefined}
-                  onEnded={handleEnded}
-                  limits={{ start: mediaStart ?? 0, end: mediaEnd ?? 0 }}
-                />
-              ) : (
-                <TextResourceCard
-                  row={value}
-                  subtitle={value.artifactCategory || undefined}
-                  badge={typeBadge(value)}
-                  expandedId={expandedArtifactNameId}
-                  setExpandedId={setExpandedArtifactNameId}
-                  onView={
-                    mediaContentType(value.mediafile) === UriLinkType
-                      ? handleLinkId
-                      : mediaContentType(value.mediafile) === MarkDownType
-                        ? handleMarkDownId
-                        : handleDisplayId
-                  }
-                  onDone={handleDone}
-                  onEdit={modifiable ? handleEdit : undefined}
-                  onDelete={modifiable ? handleDelete : undefined}
-                />
-              )}
+              <ResourceCard
+                row={value}
+                onView={handleView}
+                // TODO cleanup: reconsider all these props below
+                subtitle={
+                  localizedArtifactCategory(value.artifactCategorySlug) ||
+                  undefined
+                }
+                badge={typeBadge(value)}
+                expandedId={expandedArtifactNameId}
+                setExpandedId={setExpandedArtifactNameId}
+                onDone={handleDone}
+                onEdit={modifiable ? handleEdit : undefined}
+                onDelete={modifiable ? handleDelete : undefined}
+              />
             </Box>
           ))}
         </VertListDnd>
@@ -731,11 +677,12 @@ export function PassageDetailArtifactsMobile() {
         <AddResourceWizard
           launchSource={wizardLaunchSource}
           onClose={() => setWizardIsOpen(false)}
-          configureWidth={800}
+          // TODO cleanup: see the Research dialog's note on sizing by width.
+          configureWidth={isMobileWidth ? 800 : undefined}
         />
       )}
       <BigDialog
-        title={`Research - ${passageRef(passage) || ''}`.trim()}
+        title={`${t.research} - ${passageRef(passage) || ''}`.trim()}
         titleVariant="h6"
         description={
           <Typography sx={{ color: 'text.secondary' }}>
@@ -744,17 +691,26 @@ export function PassageDetailArtifactsMobile() {
         }
         isOpen={findOpen}
         onOpen={handleFindVisible}
-        bp={BigDialogBp.mobile}
-        mobilePaperWidth="min(356px, calc(100vw - 4px))"
-        dialogContentSx={{
-          px: '3px',
-          pb: '4px',
-          display: 'flex',
-          flexDirection: 'column',
-          flex: '1 1 auto',
-          minHeight: 0,
-          overflow: 'hidden',
-        }}
+        // Phone-sized at phone width, the old desktop size otherwise.
+        // TODO cleanup: let BigDialog take a responsive bp, e.g.
+        // bp={{ xs: BigDialogBp.mobile, sm: BigDialogBp.sm }}, applied with
+        // theme.breakpoints in StyledDialog (replacing its nested ternary with a
+        // per-bp style lookup), so callers don't branch on isMobileWidth.
+        {...(isMobileWidth
+          ? {
+              bp: BigDialogBp.mobile,
+              mobilePaperWidth: 'min(356px, calc(100vw - 4px))',
+              dialogContentSx: {
+                px: '3px',
+                pb: '4px',
+                display: 'flex',
+                flexDirection: 'column',
+                flex: '1 1 auto',
+                minHeight: 0,
+                overflow: 'hidden',
+              },
+            }
+          : { bp: BigDialogBp.sm })}
       >
         <FindTabs
           onClose={() => handleFindVisible(false)}
@@ -789,17 +745,18 @@ export function PassageDetailArtifactsMobile() {
         onCancel={handleEditCancel}
         bp={BigDialogBp.mobile}
         showBottomCancelButton={false}
+        disableBackdropClose
       >
         <ResourceData
           media={mediaRef.current}
           uploadType={uploadType}
-          initCategory={catIdRef.current || ''}
+          initCategory={catIdRef.current}
           onCategoryChange={handleCategory}
-          catCommitRef={editCatCommitRef}
+          categorySaveRef={editCategorySaveRef}
           initDescription={descriptionRef.current}
           onDescriptionChange={handleDescription}
           resourceKind={resourceKind}
-          onPassResChange={handlePassRes}
+          onResourceKindChange={setResourceKind}
           allowGeneralResourceOption={false}
           onTextChange={handleTextChange}
           wrapPreviewOverflow

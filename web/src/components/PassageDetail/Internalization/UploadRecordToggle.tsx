@@ -10,14 +10,14 @@ export enum AudioAddMode {
 
 interface IProps {
   mode: AudioAddMode;
-  onMode: (mode: AudioAddMode) => void;
+  onModeChange: (mode: AudioAddMode) => void;
   disableUpload?: boolean | undefined;
 }
 
 // Upload | Record toggle shown at the top of the "Add Audio Resource" dialog.
 export function UploadRecordToggle({
   mode,
-  onMode,
+  onModeChange,
   disableUpload = false,
 }: IProps) {
   const t: IPassageDetailArtifactsStrings = useSelector(
@@ -40,7 +40,7 @@ export function UploadRecordToggle({
         size="small"
         value={mode}
         onChange={(_e, val) => {
-          if (val) onMode(val as AudioAddMode);
+          if (val) onModeChange(val as AudioAddMode);
         }}
         aria-label="upload or record"
         sx={(theme) => ({

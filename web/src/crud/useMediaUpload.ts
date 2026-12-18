@@ -27,6 +27,7 @@ import { toError } from '../utils/toError';
 import path from 'path-browserify';
 import type { PendingRestoreInput } from '../store/upload/pendingMediaUploads';
 import { findRecords } from './tryFindRecord';
+import { compressAudioFile } from '../utils/compressAudioFile';
 
 /**
  * The values that become the uploaded mediafile (its attributes and
@@ -87,6 +88,11 @@ export interface IMediaUploadProps {
   /** Opt in to passage filename versioning (upload tab); recordings omit it. */
   versionFilenames?: boolean | undefined;
   importList?: File[] | undefined;
+  /**
+   * Target save file type. Omit for normal compression, supply 'audio/wav'
+   * to skip compression, or supply another type to convert to that before saving.
+   */
+  mimeType?: string;
 }
 
 /**
@@ -109,6 +115,7 @@ export const useMediaUpload = ({
   skipImportExportWait,
   versionFilenames,
   importList,
+  mimeType,
 }: IMediaUploadProps) => {
   const dispatch = useDispatch();
   const uploadFiles = (files: File[]) =>
@@ -286,7 +293,7 @@ export const useMediaUpload = ({
   // standard library has a component for this, and ask the UX designers
   // what the UX should be.
   // Surface a per-file upload error (unsupported type / too big / network).
-  const showUploadError = (raw: string) => {
+  const showUploadError = (raw: string, silent: boolean) => {
     let msg = raw;
     if (raw.indexOf('unsupported') > 0)
       msg = t.unsupported.replace(
@@ -302,7 +309,8 @@ export const useMediaUpload = ({
         )
         .replace('{2}', typeLimit(effectiveType).toString());
     }
-    showMessage(msg, AlertSeverity.Error);
+    if (!silent) showMessage(msg, AlertSeverity.Error);
+    return msg;
   };
 
   /** Pull uploaded mediafiles from the server so their remote ids map to
@@ -318,16 +326,18 @@ export const useMediaUpload = ({
   };
 
   /**
-   * Upload one file; resolves its mediaId ('' on normal failure). Ids pulled
-   * here (for afterUploadCb) are added to `pulled` so `run` doesn't re-pull them.
+   * Upload one file; resolves its mediaId ('' on normal failure) and the
+   * error it reported. Ids pulled here (for afterUploadCb) are
+   * added to `pulled` so `run` doesn't re-pull them.
    */
   const uploadOne = (
     files: File[],
     n: number,
     gate: boolean,
-    pulled: Set<string>
+    pulled: Set<string>,
+    silent: boolean
   ) =>
-    new Promise<string>((resolve, reject) => {
+    new Promise<{ id: string; error: string }>((resolve, reject) => {
       const vndRecord = buildRecord(files[n] as File);
       nextUpload({
         record: vndRecord,
@@ -338,7 +348,9 @@ export const useMediaUpload = ({
         errorReporter: reporter,
         uploadType: effectiveType,
         cb: (idx, upOk, data, errorMessage) => {
-          if (errorMessage) showUploadError(errorMessage);
+          const error = errorMessage
+            ? showUploadError(errorMessage, silent)
+            : '';
           void (async () => {
             try {
               const id = await itemComplete(idx, upOk, data, files);
@@ -357,7 +369,7 @@ export const useMediaUpload = ({
                   // follow-up failed; the upload itself is finished.
                 }
               }
-              resolve(id);
+              resolve({ id, error });
             } catch (e) {
               reject(e);
             }
@@ -375,45 +387,63 @@ export const useMediaUpload = ({
           ? () => Boolean(getGlobal('importexportBusy'))
           : undefined,
         onTerminalFailure: (info) => {
-          showMessage(
-            formatUploadTerminalFailureMessage(t, info),
-            AlertSeverity.Warning
-          );
+          if (!silent)
+            showMessage(
+              formatUploadTerminalFailureMessage(t, info),
+              AlertSeverity.Warning
+            );
         },
       });
     });
 
-  const run = async (files: File[]): Promise<boolean> => {
+  /** `silent` suppresses the upload's snackbar messages (e.g. autosave). */
+  const run = async (files: File[], silent = false): Promise<boolean> => {
     if (!files || files.length === 0) return false;
     if (beforeUpload) await beforeUpload();
-    const staged = applyVersionSuffix(files);
+
+    const filesToSave = await Promise.all(
+      files.map((f) =>
+        compressAudioFile(f, mimeType, (err) =>
+          logError(Severity.info, reporter, err)
+        )
+      )
+    );
+
+    const staged = applyVersionSuffix(filesToSave);
     if (!NON_FILE_UPLOAD_TYPES.includes(effectiveType)) uploadFiles(staged);
     const startedBusy = Boolean(getGlobal('importexportBusy'));
     if (!noBusy) setBusy(true);
 
     const ids: string[] = [];
     const pulled = new Set<string>();
+    let lastError = '';
     for (let n = 0; n < staged.length; n += 1) {
       if (cancelled?.current) break;
       // A thrown bookkeeping error (offline createMedia) aborts the batch; a
       // normal upload failure resolves '' and we carry on to the next file.
-      const id = await uploadOne(
+      const { id, error } = await uploadOne(
         staged,
         n,
         !skipImportExportWait && n === 0 && startedBusy,
-        pulled
+        pulled,
+        silent
       );
       if (id) ids.push(id);
+      if (error) lastError = error;
       setComplete(Math.min(((n + 1) * 100) / staged.length, 100));
     }
 
     await pullMedia(ids.filter((id) => !pulled.has(id)));
     uploadComplete();
-    showMessage(
-      t.uploadComplete
-        .replace('{0}', String(ids.length))
-        .replace('{1}', String(staged.length))
-    );
+
+    const singleFileError =
+      staged.length === 1 && ids.length === 0 ? lastError : '';
+    if (!silent && !singleFileError)
+      showMessage(
+        t.uploadComplete
+          .replace('{0}', String(ids.length))
+          .replace('{1}', String(staged.length))
+      );
     setComplete(0);
     if (!noBusy) setBusy(false);
     if (cancelled) cancelled.current = ids.length <= 0;
@@ -430,7 +460,7 @@ export const useMediaUpload = ({
         );
       }
     }
-    if (ids.length === 0) throw new Error(t.uploadFailed);
+    if (ids.length === 0) throw new Error(singleFileError || t.uploadFailed);
     return true;
   };
 

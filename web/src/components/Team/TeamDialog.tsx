@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useGlobal } from '../../context/useGlobal';
+import { useReportError } from '../../utils/useReportError';
 import Confirm from '../AlertDialog';
 import {
   TextField,
@@ -33,17 +34,15 @@ import {
   orgDefaultTtsVoices,
   orgDefaultWorkflowProgression,
   WorkflowProgression,
-  pubDataCopyright,
   pubDataLangProps,
-  pubDataNoteLabel,
   related,
-  resolveBibleForSave,
-  useBible,
   useOrgDefaults,
 } from '../../crud';
 import PublishExpansion from '../PublishExpansion';
 import { UnsavedContext } from '../../context/UnsavedContext';
-import { useUserCanPublish, useJsonParams, waitForIt } from '../../utils';
+import { useUserCanPublish, useJsonParams } from '../../utils';
+import { useBibleSettings } from './useBibleSettings';
+import { useWaitForAllSaves } from '../../context/useWaitForToolSaves';
 import { useOrbitData } from '../../hoc/useOrbitData';
 import { RecordIdentity } from '@orbit/records';
 import TeamSettings from './TeamSettings';
@@ -79,23 +78,13 @@ interface IProps extends IDialog<ITeamDialog> {
 export function TeamDialog(props: IProps) {
   const { mode, values, isOpen, disabled, onOpen, onCommit, onDelete } = props;
   const { pathname } = useLocation();
-  const bibles = useOrbitData<BibleD[]>('bible');
   const organizations = useOrbitData<OrganizationD[]>('organization');
   const projects = useOrbitData<ProjectD[]>('project');
   const [name, setName] = React.useState('');
-  const [iso, setIso] = React.useState('');
-  const [bible, setBible] = React.useState<BibleD | undefined>(values?.bible);
-  const [bibleId, setBibleId] = React.useState('');
-  const [readonly, setReadonly] = useState(false);
-  const [owner, setOwner] = useState('');
-  const [bibleIdError, setBibleIdError] = useState('');
-  const [bibleName, setBibleName] = React.useState('');
-  const [description, setDescription] = React.useState('');
   const [defaultParams, setDefaultParams] = React.useState('');
+  // The language picked in the publishing section, as its JSON.
+  const [langProps, setLangProps] = useState<string>();
   const [view, setView] = useState('');
-  const bibleMediafileRef = useRef('');
-  const isoMediafileRef = useRef('');
-  const [publishingData, setPublishingData] = React.useState('{}');
   const { setParam } = useJsonParams();
   const [changed, setChanged] = React.useState(false);
   const ctx = React.useContext(TeamContext);
@@ -112,9 +101,10 @@ export function TeamDialog(props: IProps) {
   const [features, setFeatures] = useState<IFeatures>({});
   // Add mode only: edit mode saves voices to the team's defaults directly.
   const [ttsVoices, setTtsVoices] = useState<TtsVoiceSettings>();
-  const { anySaving, toolsChanged, startSave, clearRequested } =
-    useContext(UnsavedContext).state;
-  const { getBible, getBibleOwner, getOrgBible } = useBible();
+  const { toolsChanged, clearRequested } = useContext(UnsavedContext).state;
+  const waitForAllSaves = useWaitForAllSaves();
+  const reportError = useReportError();
+  const bibleSettings = useBibleSettings(values?.team, isOpen);
   const { canUserPublish } = useUserCanPublish();
   const { showMessage } = useSnackBar();
 
@@ -135,15 +125,11 @@ export function TeamDialog(props: IProps) {
   const reset = () => {
     setName('');
     setDefaultParams('');
+    setLangProps(undefined);
     setChanged(false);
     setProcess(undefined);
     setSaving(false);
     setConfirm(false);
-    setBibleId('');
-    setBibleIdError('');
-    setBible(undefined);
-    setDescription('');
-    setPublishingData('');
     setWorkflowProgression(WorkflowProgression.Passage);
     setPermissions(false);
     setFeatures({});
@@ -167,155 +153,87 @@ export function TeamDialog(props: IProps) {
     setRecordingx(recording);
     recordingRef.current = recording;
   };
-  const setBibleMediafile = (value: string) => {
-    bibleMediafileRef.current = value;
-  };
-  const setIsoMediafile = (value: string) => {
-    isoMediafileRef.current = value;
-  };
-  const handleCommit = (process: string | undefined) => () => {
+  const handleCommit = (process: string | undefined) => async () => {
     if (savingRef.current) return;
     setSaving(true);
-    startSave();
-    //wait a beat for the save to register
-    setTimeout(() => {
-      waitForIt(
-        'anySaving',
-        () => !anySaving(),
-        () => false,
-        10000
-      ).finally(() => {
-        const current =
-          mode === DialogMode.edit && values?.team
-            ? values.team
-            : ({ attributes: {} } as OrganizationD);
-        // Dialogs opened from TeamSettings (voice conversion, Reference Text
-        // voices) save org defaults straight to memory, so start from the
-        // record there rather than the copy this dialog opened with.
-        const latest = current.id
-          ? (findRecord(memory, 'organization', current.id) as
-              OrganizationD | undefined)
-          : undefined;
-        let df = setParam(
-          orgDefaultWorkflowProgression,
-          workflowProgression,
-          latest?.attributes?.defaultParams ??
-            current.attributes?.defaultParams ??
-            defaultParams
-        );
-        df = setParam(orgDefaultFeatures, features, df);
-        df = setParam(orgDefaultPermissions, permissions, df);
-        if (ttsVoices) {
-          df = setParam(orgDefaultTtsVoices, ttsVoices.ranking, df);
-          df = setParam(orgDefaultTtsFilterRefText, ttsVoices.filter, df);
-        }
-        const team = {
-          ...current,
-          attributes: {
-            ...current.attributes,
-            name: name.trim(),
-            defaultParams: df,
-          },
-        } as OrganizationD;
+    try {
+      await waitForAllSaves();
+    } catch (err) {
+      reportError(err);
+      setSaving(false);
+      return;
+    }
+    const current =
+      mode === DialogMode.edit && values?.team
+        ? values.team
+        : ({ attributes: {} } as OrganizationD);
+    // Dialogs opened from TeamSettings (voice conversion, Reference Text
+    // voices) save org defaults straight to memory, so start from the
+    // record there rather than the copy this dialog opened with.
+    const latest = current.id
+      ? (findRecord(memory, 'organization', current.id) as
+          OrganizationD | undefined)
+      : undefined;
+    let df = setParam(
+      orgDefaultWorkflowProgression,
+      workflowProgression,
+      latest?.attributes?.defaultParams ??
+        current.attributes?.defaultParams ??
+        defaultParams
+    );
+    df = setParam(orgDefaultFeatures, features, df);
+    df = setParam(orgDefaultPermissions, permissions, df);
+    if (langProps !== undefined)
+      df = setParam(orgDefaultLangProps, langProps, df);
+    if (ttsVoices) {
+      df = setParam(orgDefaultTtsVoices, ttsVoices.ranking, df);
+      df = setParam(orgDefaultTtsFilterRefText, ttsVoices.filter, df);
+    }
+    const team = {
+      ...current,
+      attributes: {
+        ...current.attributes,
+        name: name.trim(),
+        defaultParams: df,
+      },
+    } as OrganizationD;
 
-        let newbible: BibleD | undefined = undefined;
-        if (bibleId.length > 0 && bibleIdError === '') {
-          const base = resolveBibleForSave(
-            bibleId,
-            getBible(bibleId),
-            bible,
-            owner,
-            team.id
-          );
-          if (base)
-            newbible = {
-              ...base,
-              attributes: {
-                ...base.attributes,
-                bibleId,
-                bibleName,
-                description,
-                iso,
-                publishingData,
-              },
-            } as BibleD;
-        }
-        onCommit(
-          {
-            team,
-            bible: newbible,
-            bibleMediafile: bibleMediafileRef.current,
-            isoMediafile: isoMediafileRef.current,
-            process: process || defaultWorkflow,
-            resetProjectPermissions: resetProjects,
-          },
-          async () => {
-            reset();
-          }
-        );
-      });
-    }, 100);
+    onCommit(
+      {
+        team,
+        ...bibleSettings.getSaveValues(team.id),
+        process: process || defaultWorkflow,
+        resetProjectPermissions: resetProjects,
+      },
+      async () => {
+        reset();
+      }
+    );
   };
   const setValue = (what: string, value: string, init?: boolean) => {
-    switch (what) {
-      case 'iso':
-        setIso(value);
-        break;
-      case 'bibleId':
-        setBibleId(value);
-        break;
-      case 'bibleIdError':
-        setBibleIdError(value);
-        break;
-      case 'bibleName':
-        setBibleName(value);
-        break;
-      case 'description':
-        setDescription(value);
-        break;
-      case 'bibleMediafile':
-        setBibleMediafile(value);
-        break;
-      case 'isoMediafile':
-        setIsoMediafile(value);
-        break;
-      case pubDataCopyright:
-        setPublishingData(
-          setParam(pubDataCopyright, value, publishingData) || ''
-        );
-        break;
-      case pubDataNoteLabel:
-        setPublishingData(
-          setParam(pubDataNoteLabel, value, publishingData) || ''
-        );
-        break;
-      case pubDataLangProps:
-        setDefaultParams(
-          setParam(orgDefaultLangProps, value, defaultParams) || ''
-        );
-        setPublishingData(
-          setParam(pubDataLangProps, value, publishingData) || ''
-        );
-        break;
-      case orgDefaultWorkflowProgression:
-        setWorkflowProgression(value);
-        break;
-      case orgDefaultPermissions:
-        const newPermission = value === 'true';
-        setPermissions(newPermission);
-        setResetProjects(newPermission !== savedPermission && !newPermission);
-        break;
-      case 'noNoise':
-      case 'deltaVoice':
-      case 'aiTranscribe':
-      case 'normalize':
-        setFeatures({ ...features, [what]: value === 'true' });
-        break;
-      case 'refresh':
-        break;
-      default:
-        return;
-    }
+    // The language is both the team default and the Bible's.
+    if (what === pubDataLangProps) setLangProps(value);
+    if (!bibleSettings.setValue(what, value))
+      switch (what) {
+        case orgDefaultWorkflowProgression:
+          setWorkflowProgression(value);
+          break;
+        case orgDefaultPermissions:
+          const newPermission = value === 'true';
+          setPermissions(newPermission);
+          setResetProjects(newPermission !== savedPermission && !newPermission);
+          break;
+        case 'noNoise':
+        case 'deltaVoice':
+        case 'aiTranscribe':
+        case 'normalize':
+          setFeatures({ ...features, [what]: value === 'true' });
+          break;
+        case 'refresh':
+          break;
+        default:
+          return;
+      }
     if (!init) {
       setChanged(true);
     }
@@ -377,7 +295,6 @@ export function TeamDialog(props: IProps) {
           setPermissions(permission as boolean);
           setSavedPermission(permission as boolean);
           setName(values.team.attributes?.name || '');
-          setBible(getOrgBible(values.team.id));
         }
       }
     } else reset();
@@ -399,46 +316,6 @@ export function TeamDialog(props: IProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [values, isOpen]);
 
-  useEffect(() => {
-    if (isOpen)
-      if (bibleId && bibleId.length > 5) {
-        const existing = getBible(bibleId);
-        if (existing) {
-          if (bible !== existing) setBible(existing);
-        } else if (owner && owner !== values?.team.id) {
-          setBible({
-            type: 'bible',
-            attributes: {
-              bibleId,
-              bibleName,
-              description,
-              iso,
-              publishingData,
-            },
-          } as BibleD);
-        }
-      }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bibleId]);
-
-  useEffect(() => {
-    setReadonly((owner && owner !== values?.team.id) || bibleId.length === 0);
-  }, [owner, bibleIdError, bibleId, values]);
-
-  useEffect(() => {
-    if (bible) {
-      setBibleId(bible.attributes?.bibleId || '');
-      setIso(bible?.attributes?.iso || '');
-      setBibleName(bible?.attributes?.bibleName || '');
-      setDescription(bible?.attributes?.description || '');
-      setIsoMediafile(related(bible, 'isoMediafile') as string);
-      setBibleMediafile(related(bible, 'bibleMediafile') as string);
-      setPublishingData(bible?.attributes?.publishingData || '{}');
-      setOwner(bible.id ? getBibleOwner(bible.id) : '');
-    } else setOwner('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bible]);
-
   if (view !== '' && view !== pathname) {
     return <StickyRedirect to={view} />;
   }
@@ -448,7 +325,7 @@ export function TeamDialog(props: IProps) {
       <Dialog
         id="teamDialog"
         open={isOpen}
-        onClose={handleClose}
+        onClose={saving ? undefined : handleClose}
         aria-labelledby="teamDlg"
         disableEnforceFocus
       >
@@ -474,6 +351,7 @@ export function TeamDialog(props: IProps) {
               required
               onChange={handleChange}
               fullWidth
+              disabled={saving}
             />
           )}
           <TeamSettings
@@ -486,23 +364,17 @@ export function TeamDialog(props: IProps) {
             process={
               mode === DialogMode.add ? process || defaultWorkflow : undefined
             }
+            disabled={saving}
           />
           {mode !== DialogMode.add && canUserPublish && (
             <PublishExpansion
               t={t}
               team={values?.team}
-              bible={bible}
               onChanged={setChanged}
               onRecording={setRecording}
               setValue={setValue}
-              bibles={bibles}
-              readonly={readonly}
-              foreignOwner={Boolean(owner && owner !== values?.team.id)}
-              ownerName={
-                owner && owner !== values?.team.id
-                  ? organizations.find((o) => o.id === owner)?.attributes?.name
-                  : undefined
-              }
+              disabled={saving}
+              {...bibleSettings.expansionProps}
             />
           )}
           {mode === DialogMode.add && (
@@ -518,6 +390,7 @@ export function TeamDialog(props: IProps) {
                   : ''
               }
               onChange={handleProcess}
+              disabled={saving}
               sx={{ my: 2, width: '300px' }}
             >
               {processOptions
@@ -571,7 +444,7 @@ export function TeamDialog(props: IProps) {
               !name.trim() ||
               nameInUse(name) ||
               !changed ||
-              (bibleIdError !== '' && bibleId.length > 0)
+              bibleSettings.hasInvalidId
             }
           >
             {mode === DialogMode.add ? t.add : t.save}

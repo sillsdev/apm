@@ -109,6 +109,7 @@ type MountOpts = {
   process?: string;
   workflowProcess?: string;
   withSetTtsVoices?: boolean;
+  disabled?: boolean;
 };
 
 const mountSettings = (opts: MountOpts = {}) => {
@@ -117,6 +118,7 @@ const mountSettings = (opts: MountOpts = {}) => {
     process,
     workflowProcess = defaultWorkflow,
     withSetTtsVoices = mode === DialogMode.add,
+    disabled,
   } = opts;
   const records: RecordsByKey = {
     ...adminRecords(TEAM_ID),
@@ -167,6 +169,7 @@ const mountSettings = (opts: MountOpts = {}) => {
               setValue={setValue}
               setTtsVoices={setTtsVoices}
               process={process}
+              disabled={disabled}
             />
           </TeamContext.Provider>
         </DataProvider>
@@ -196,5 +199,17 @@ describe('TeamSettings Reference Text Voices', () => {
     });
     cy.contains('Settings').click();
     cy.get('#ttsVoices').should('not.exist');
+  });
+});
+
+describe('TeamSettings disabled (TT-7924)', () => {
+  it('locks every setting while the team saves', () => {
+    mountSettings({ disabled: true });
+    cy.contains('Settings').click();
+    cy.get('#panel0a-content input').should('have.length.greaterThan', 0);
+    cy.get('#panel0a-content input').each((input) =>
+      cy.wrap(input).should('be.disabled')
+    );
+    cy.get('#ttsVoices').should('be.disabled');
   });
 });

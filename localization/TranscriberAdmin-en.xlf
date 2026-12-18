@@ -4444,6 +4444,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="main.goOnlineReplaces">
+         <segment>
+            <source>Going online sends the work you did offline to the server. If the same transcriptions or passages were changed on the web while you were offline, those web changes will be replaced.</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="main.googleSamples">
          <segment>
             <source>Sample Google spreadsheets</source>
@@ -5292,7 +5298,7 @@
       </unit>
       <unit id="mediaUpload.linkTask">
          <segment>
-            <source>Enter a URI link for a resource.</source>
+            <source>Enter a URL for a resource.</source>
             <target/>
          </segment>
       </unit>
@@ -5446,12 +5452,6 @@
             <target/>
          </segment>
       </unit>
-      <unit id="passageDetailArtifacts.action">
-         <segment>
-            <source>Action</source>
-            <target/>
-         </segment>
-      </unit>
       <unit id="passageDetailArtifacts.activity">
          <segment>
             <source>Add Activity</source>
@@ -5557,12 +5557,6 @@
       <unit id="passageDetailArtifacts.clipboard">
          <segment>
             <source>clipboard</source>
-            <target/>
-         </segment>
-      </unit>
-      <unit id="passageDetailArtifacts.completed">
-         <segment>
-            <source>Completed</source>
             <target/>
          </segment>
       </unit>
@@ -5872,12 +5866,6 @@
             <target/>
          </segment>
       </unit>
-      <unit id="passageDetailArtifacts.resource">
-         <segment>
-            <source>Resource</source>
-            <target/>
-         </segment>
-      </unit>
       <unit id="passageDetailArtifacts.resources">
          <segment>
             <source>Resources</source>
@@ -5977,12 +5965,6 @@
       <unit id="passageDetailArtifacts.transcription">
          <segment>
             <source>AI Audio Resource Transcript</source>
-            <target/>
-         </segment>
-      </unit>
-      <unit id="passageDetailArtifacts.type">
-         <segment>
-            <source>Type</source>
             <target/>
          </segment>
       </unit>
@@ -6138,7 +6120,7 @@
       </unit>
       <unit id="passageRecord.toobig">
          <segment>
-            <source>File is too large ({0}MB). File Limit is {1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
          </segment>
       </unit>
@@ -6150,7 +6132,7 @@
       </unit>
       <unit id="passageRecord.toobigwarn">
          <segment>
-            <source>File is near size limit {0}/{1}MB</source>
+            <source>Estimated size: {0}/{1}MB.</source>
             <target/>
          </segment>
       </unit>
@@ -7236,7 +7218,7 @@
       </unit>
       <unit id="publishLevel.bibleRequired">
          <segment>
-            <source>You must have set up a Bible Id and Name in the Team Settings to publish to {0} or {1}.</source>
+            <source>A Bible Id and Bible Name are required to publish to {0} or {1}.</source>
             <target/>
          </segment>
       </unit>
@@ -8044,6 +8026,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="shared.ok">
+         <segment>
+            <source>OK</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="shared.paratextchapterSpan">
          <segment>
             <source>Passage {0}.{1} {2}: Passage must not span chapters.</source>
@@ -8748,13 +8736,31 @@
       </unit>
       <unit id="transcriber.aiWillContinue">
          <segment>
-            <source>The AI will continue to work on the transcription even if you close this progress box. Click the {0} button to open the progress box on this workflow step to see the results. Use the settings gear on {0} button to see the transcription using a different language.</source>
+            <source>The AI will continue to work on the transcription even if you close this progress box. Click the {0} button to open the progress box on this workflow step to see the results.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.aiWillContinueDifferentLanguage">
+         <segment>
+            <source>Use the settings gear on {0} button to see the transcription using a different language.</source>
             <target/>
          </segment>
       </unit>
       <unit id="transcriber.asrChooseLanguage">
          <segment>
             <source>Choose the language of this recording for automatic transcription.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.asrFailure">
+         <segment>
+            <source>FAILURE</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.asrInsert">
+         <segment>
+            <source>Insert</source>
             <target/>
          </segment>
       </unit>
@@ -8776,6 +8782,30 @@
             <target/>
          </segment>
       </unit>
+      <unit id="transcriber.asrPending">
+         <segment>
+            <source>PENDING</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.asrQueued">
+         <segment>
+            <source>QUEUED</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.asrReplace">
+         <segment>
+            <source>Replace</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.asrReplaceExisting">
+         <segment>
+            <source>Replace the existing transcription with the new auto transcription, or insert it so both are available?</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="transcriber.asrRequestFailed">
          <segment>
             <source>Speech recognition settings could not be loaded.</source>
@@ -8791,6 +8821,18 @@
       <unit id="transcriber.asrSaveTeamDefault">
          <segment>
             <source>Save as team default</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.asrStarted">
+         <segment>
+            <source>STARTED</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.asrSuccess">
+         <segment>
+            <source>SUCCESS</source>
             <target/>
          </segment>
       </unit>
@@ -9007,6 +9049,12 @@
       <unit id="transcriber.transliterate">
          <segment>
             <source>Transliterate to Latin script</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="transcriber.unknownUser">
+         <segment>
+            <source>unknown</source>
             <target/>
          </segment>
       </unit>
@@ -9625,6 +9673,12 @@
       <unit id="verse.outsideReferences">
          <segment>
             <source>ERROR: Some verses are outside passage: ({0})</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="verse.outsideVersification">
+         <segment>
+            <source>WARNING: This reference is outside our versification system.</source>
             <target/>
          </segment>
       </unit>
@@ -10804,6 +10858,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="workflowSteps.upload">
+         <segment>
+            <source>Upload</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="workflowSteps.markVerses">
          <segment>
             <source>Mark Verses</source>
@@ -10944,7 +11004,7 @@
       </unit>
       <unit id="wsAudioPlayer.convertVoiceAi">
          <segment>
-            <source>Convert Voice (AI)</source>
+            <source>Convert Voice (AI)...</source>
             <target/>
          </segment>
       </unit>
@@ -11002,6 +11062,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="wsAudioPlayer.microphoneListFailed">
+         <segment>
+            <source>Could not get the list of microphones.</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="wsAudioPlayer.moreOptions">
          <segment>
             <source>More Options</source>
@@ -11053,6 +11119,12 @@
       <unit id="wsAudioPlayer.pauseTip">
          <segment>
             <source>Pause [{0}]</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="wsAudioPlayer.playingInProgress">
+         <segment>
+            <source>Playing in progress</source>
             <target/>
          </segment>
       </unit>
@@ -11116,6 +11188,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="wsAudioPlayer.resetAudio">
+         <segment>
+            <source>Reset Audio</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="wsAudioPlayer.resetSegments">
          <segment>
             <source>Reset</source>
@@ -11142,7 +11220,7 @@
       </unit>
       <unit id="wsAudioPlayer.selectMicrophoneMenu">
          <segment>
-            <source>Select Microphone</source>
+            <source>Select Microphone...</source>
             <target/>
          </segment>
       </unit>

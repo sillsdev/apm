@@ -11,6 +11,7 @@ yarn.lock
 
 # testing
 /coverage
+/coverage-cy
 
 # production
 /build

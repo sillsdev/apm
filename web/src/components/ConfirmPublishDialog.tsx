@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { useGlobal } from '../context/useGlobal';
 import {
+  ICardsStrings,
   IAlertStrings,
   IMediaTabStrings,
   IPlanSheetStrings,
@@ -27,6 +27,7 @@ import DialogActions from '@mui/material/DialogActions';
 import { shallowEqual, useSelector } from 'react-redux';
 import {
   alertSelector,
+  cardsSelector,
   mediaTabSelector,
   passageTypeSelector,
   planSheetSelector,
@@ -36,14 +37,16 @@ import {
 } from '../selector';
 import {
   PublishLevelEnum,
-  useBible,
+  publishDefaults,
   useOrganizedBy,
-  usePublishDestination,
+  usesBible,
 } from '../crud';
+import { useBibleRequiredText, useBibleSetup } from './useBibleSetup';
+import BibleSetupDialog from './Team/BibleSetupDialog';
 import ShowLink from '../control/ShowLink';
 import { PublishDestinationEnum } from '../crud';
 import { PassageTypeEnum } from '../model/passageType';
-import { Akuo, Aquifer, ObtHelps } from '../assets/brands';
+import { Akuo, Aquifer } from '../assets/brands';
 import { Button } from '../control/Button';
 
 interface IProps {
@@ -92,21 +95,21 @@ function ConfirmPublishDialog(props: IProps) {
     publishLevelSelector,
     shallowEqual
   );
-  const { getDefaults } = usePublishDestination();
   const p: IPublishToStrings = useSelector(publishToSelector, shallowEqual);
   const { getOrganizedBy } = useOrganizedBy();
-  const [org] = useGlobal('organization');
-  const { getOrgBible } = useBible();
-  const hasBible = useMemo(() => {
-    if (!org) return false;
-    const bible = getOrgBible(org);
-    return (bible?.attributes.bibleName ?? '') !== '';
-  }, [getOrgBible, org]);
+  const { hasBible, needsBible, setupTeam } = useBibleSetup(
+    hasPublishing,
+    sharedProject
+  );
+  const bibleRequired = useBibleRequiredText();
+  const cardStrings: ICardsStrings = useSelector(cardsSelector, shallowEqual);
+  // Opens by itself only for publishing rows; otherwise the warning offers a button.
+  const [setupOpen, setSetupOpen] = useState(hasPublishing);
   const [open, setOpen] = useState(true);
   const [propagate, setPropagate] = useState(true);
   const [value, setValuex] = useState(
     current.length === 0 && !noDefaults
-      ? getDefaults(hasPublishing, sharedProject)
+      ? publishDefaults(hasPublishing, sharedProject, hasBible)
       : current
   );
   const [doingIt, setDoingIt] = useState(false);
@@ -122,6 +125,7 @@ function ConfirmPublishDialog(props: IProps) {
   const [akuoValue, setAkuoValue] = useState<PublishLevelEnum>(
     calcAkuoValue(value)
   );
+  const obtChosen = value.includes(PublishDestinationEnum.OBTHelps);
   const usePlanLabels = context === 'plan';
   const organizedLabel = getOrganizedBy(true);
   const organizedPluralLabel = getOrganizedBy(false);
@@ -282,13 +286,6 @@ function ConfirmPublishDialog(props: IProps) {
       );
     }
   };
-  const needsBibleId = useMemo(
-    () =>
-      value.includes(PublishDestinationEnum.OBTHelps) ||
-      value.includes(PublishDestinationEnum.AkuoBeta) ||
-      value.includes(PublishDestinationEnum.AkuoPublic),
-    [value]
-  );
   const handlePropagateChange = (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -339,10 +336,17 @@ function ConfirmPublishDialog(props: IProps) {
       <DialogTitle id="alertDlg">{dialogTitle}</DialogTitle>
       <DialogContent>
         <DialogContent id="alertJsx">
-          {hasPublishing && !hasBible && (
+          {needsBible && (
             <Typography variant="h6" id="bible" color={'error'}>
-              {l.bibleRequired.replace('{0}', Akuo).replace('{1}', ObtHelps)}
+              {bibleRequired}
             </Typography>
+          )}
+          {setupTeam && !setupOpen && (
+            <Box>
+              <Button id="bibleSetup" onClick={() => setSetupOpen(true)}>
+                {cardStrings.publishing}
+              </Button>
+            </Box>
           )}
           {hasPublishing && (
             <>
@@ -370,10 +374,12 @@ function ConfirmPublishDialog(props: IProps) {
                   sx={{ m: 1 }}
                   control={
                     <Checkbox
-                      checked={hasBible && akuoValue !== PublishLevelEnum.None}
+                      checked={akuoValue !== PublishLevelEnum.None}
                       onChange={handleAkuoChange}
                       value={Akuo}
-                      disabled={!hasBible}
+                      disabled={
+                        !hasBible && akuoValue === PublishLevelEnum.None
+                      }
                     />
                   }
                   label={Akuo}
@@ -414,20 +420,22 @@ function ConfirmPublishDialog(props: IProps) {
                   label={p.Internalization}
                   disabled={passageType === PassageTypeEnum.CHAPTERNUMBER}
                 />
-                <FormControlLabel
-                  sx={{ m: 1 }}
-                  control={
-                    <Checkbox
-                      checked={value.includes(PublishDestinationEnum.OBTHelps)}
-                      onChange={handleCheckboxChange(
-                        PublishDestinationEnum.OBTHelps
-                      )}
-                      value="OBTHelps"
-                      disabled={!hasBible}
-                    />
-                  }
-                  label="obthelps.org"
-                />
+                {hasPublishing && (
+                  <FormControlLabel
+                    sx={{ m: 1 }}
+                    control={
+                      <Checkbox
+                        checked={obtChosen}
+                        onChange={handleCheckboxChange(
+                          PublishDestinationEnum.OBTHelps
+                        )}
+                        value="OBTHelps"
+                        disabled={!hasBible && !obtChosen}
+                      />
+                    }
+                    label="obthelps.org"
+                  />
+                )}
               </>
             )}
           </FormControl>
@@ -443,19 +451,27 @@ function ConfirmPublishDialog(props: IProps) {
           color="primary"
           disabled={doingIt}
         >
-          {value === current ? sharedStrings.cancel : alertStrings.no}
+          {sharedStrings.cancel}
         </Button>
         <Button
           id="alertYes"
           onClick={handleYes}
           variant="contained"
           color="primary"
-          disabled={value === current || (!hasBible && needsBibleId) || doingIt}
+          disabled={
+            value === current || (!hasBible && usesBible(value)) || doingIt
+          }
           autoFocus
         >
           {alertStrings.yes}
         </Button>
       </DialogActions>
+      {setupTeam && setupOpen && (
+        <BibleSetupDialog
+          team={setupTeam}
+          onClose={() => setSetupOpen(false)}
+        />
+      )}
     </Dialog>
   );
 }

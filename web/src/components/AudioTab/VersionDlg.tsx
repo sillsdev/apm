@@ -7,6 +7,7 @@ import {
   useRef,
 } from 'react';
 import { useGlobal } from '../../context/useGlobal';
+import { findRecord, getVernacularMediaRec } from '../../crud';
 import { MediaFileD, ISharedStrings } from '../../model';
 import AudioTable from './AudioTable';
 import { ActionRow } from '../StepEditor';
@@ -15,10 +16,13 @@ import { useOrbitData } from '../../hoc/useOrbitData';
 import { shallowEqual, useSelector } from 'react-redux';
 import { doSort } from '../../utils/index';
 import type { GridSortModel } from '@mui/x-data-grid';
-import { Box } from '@mui/material';
+import { Box, CircularProgress } from '@mui/material';
 import { sharedSelector } from '../../selector/selectors';
 import { Button } from '../../control';
 import { usePassageVersionAudioRows } from './usePassageVersionAudioRows';
+import { useDataChanges } from '../../utils/useDataChanges';
+import { logError, Severity } from '../../utils/logErrorService';
+import { toError } from '../../utils/toError';
 
 interface IProps {
   passId: string;
@@ -26,7 +30,7 @@ interface IProps {
   hasPublishing: boolean;
   /** Close parent dialog (e.g. BigDialog X or after action). */
   close?: () => void;
-  /** After the chosen file is promoted to latest version (orbit updated). */
+  /** Fired after the current version changes. */
   onVersionApplied?: () => void;
 }
 export const VersionDlg = (props: IProps) => {
@@ -37,10 +41,32 @@ export const VersionDlg = (props: IProps) => {
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
+  const [offline] = useGlobal('offline');
+  const [reporter] = useGlobal('errorReporter');
+  const forceDataChanges = useDataChanges();
+  const [syncing, setSyncing] = useState(!offline);
   const [playItem, setPlayItem] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const { data, sectionArr, shared, readonly, handleRefresh } =
     usePassageVersionAudioRows(passId, playItem);
+
+  // An autosave's new audio changes its version only on the server, so sync
+  // before showing the versions.
+  useEffect(() => {
+    if (offline) return;
+    let cancelled = false;
+    forceDataChanges()
+      .catch((err: unknown) => logError(Severity.error, reporter, toError(err)))
+      .finally(() => {
+        if (cancelled) return;
+        handleRefresh();
+        setSyncing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const versions = useMemo(
     () => data.map((d) => parseInt(d.version || '0', 10)),
     [data]
@@ -65,7 +91,7 @@ export const VersionDlg = (props: IProps) => {
     if (prev !== null && prev > 0 && data.length === 0) {
       close?.();
     }
-  }, [data.length, close, passId]);
+  }, [data.length, close, onVersionApplied, passId]);
 
   useLayoutEffect(() => {
     if (!latestRowId) {
@@ -97,11 +123,31 @@ export const VersionDlg = (props: IProps) => {
     [data, versions, mediaFiles, memory, user, handleRefresh, onVersionApplied]
   );
 
+  const refreshRows = () => {
+    handleRefresh();
+    const activeVersionStillExists = findRecord(
+      memory,
+      'mediafile',
+      latestRowId
+    );
+    if (activeVersionStillExists) return;
+
+    setSelectedId(getVernacularMediaRec(passId, memory)?.id ?? '');
+    onVersionApplied?.();
+  };
+
+  if (syncing)
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
+        <CircularProgress />
+      </Box>
+    );
+
   return (
     <>
       <AudioTable
         data={data}
-        setRefresh={handleRefresh}
+        setRefresh={refreshRows}
         playItem={playItem}
         setPlayItem={setPlayItem}
         selectedId={selectedId}

@@ -39,6 +39,7 @@ import { LangTag, LanguagePicker } from 'mui-language-picker';
 import { ILanguage } from './Language';
 import { UnsavedContext } from '../context/UnsavedContext';
 import TitleTabs from '../components/TitleTabs';
+import { useTitleRecorderLock } from '../components/useTitleRecorderLock';
 import BigDialog from '../hoc/BigDialog';
 import { useGlobal } from '../context/useGlobal';
 
@@ -149,6 +150,12 @@ interface IProps {
   sectionId?: string;
 }
 
+/** The unsaved-changes tool ids a MediaTitle registers: its title and its recording. */
+export const mediaTitleToolIds = (titlekey: string) => [
+  'MediaTitle-' + titlekey,
+  'MediaTitle-' + titlekey + 'rec',
+];
+
 export default function MediaTitle(props: IProps) {
   const {
     titlekey,
@@ -220,8 +227,12 @@ export default function MediaTitle(props: IProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toolsChanged, canSaveRecording]);
 
-  const toolId = useMemo(() => 'MediaTitle-' + titlekey, [titlekey]);
-  const recToolId = useMemo(() => toolId + 'rec', [toolId]);
+  const [toolId, recToolId] = useMemo(
+    () => mediaTitleToolIds(titlekey),
+    [titlekey]
+  );
+  const { saving: recorderSaving, setAttachingTitle } =
+    useTitleRecorderLock(recToolId);
 
   useEffect(() => {
     if (prevTitleKeyRef.current !== titlekey) {
@@ -452,7 +463,8 @@ export default function MediaTitle(props: IProps) {
   };
 
   const handleNoClose = () => {
-    if (canSaveRecording) showMessage(t.unsavedChanges);
+    if (recorderSaving) showMessage(t.saving);
+    else if (canSaveRecording) showMessage(t.unsavedChanges);
     else setShowRecorder(false);
   };
 
@@ -491,6 +503,7 @@ export default function MediaTitle(props: IProps) {
           title={t.provideAudio.replace('{0}', curText)}
           isOpen={showRecorder}
           onOpen={handleNoClose}
+          showTopCloseButton={!recorderSaving}
         >
           <TitleTabs
             onRecording={onMyRecording}
@@ -503,6 +516,8 @@ export default function MediaTitle(props: IProps) {
             passageId={passageId}
             sectionId={sectionId}
             playing={playing}
+            saving={recorderSaving}
+            onAttachingTitle={setAttachingTitle}
           />
         </BigDialog>
       )}

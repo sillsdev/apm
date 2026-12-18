@@ -8,6 +8,7 @@ import StreamZip from 'node-stream-zip';
 import AdmZip from 'adm-zip';
 import { downloadFile, downloadStatus, downloadClose } from './downloadFile.js';
 import { generateUUID } from './generateUUID.js';
+import { zipExtractPath } from './zipExtractPath.js';
 import convert from 'xml-js';
 import { exec, fork } from 'child_process';
 // execa is an ESM module so we included source to make it work
@@ -292,11 +293,33 @@ export function ipcMethods(): void {
     admZip.delete(zip);
   });
 
-  ipcMain.handle('zipStreamExtract', async (_event, zip, folder) => {
+  // rename maps an entry name to the name to extract it as
+  ipcMain.handle('zipStreamExtract', async (_event, zip, folder, rename) => {
     const zipStrm = new StreamZip.async({ file: zip });
-    const count = await zipStrm.extract(null, folder);
-    console.log(`Extracted ${count} entries`);
-    await zipStrm.close();
+    try {
+      if (!rename || Object.keys(rename).length === 0) {
+        const count = await zipStrm.extract(null, folder);
+        console.log(`Extracted ${count} entries`);
+      } else {
+        // check every destination before writing any
+        const files = Object.values(await zipStrm.entries())
+          .filter((entry) => !entry.isDirectory)
+          .map((entry) => ({
+            name: entry.name,
+            outFile: zipExtractPath(
+              folder,
+              entry.name,
+              Object.hasOwn(rename, entry.name) ? rename[entry.name] : undefined
+            ),
+          }));
+        for (const { name, outFile } of files) {
+          await fs.ensureDir(path.dirname(outFile));
+          await zipStrm.extract(name, outFile);
+        }
+      }
+    } finally {
+      await zipStrm.close();
+    }
     return true;
   });
 
@@ -408,6 +431,9 @@ export function ipcMethods(): void {
     if (process.platform === 'win32')
       localFile = localFile.replace(/\//g, '\\');
     try {
+      // the renderer builds the name from data: never write above its folder
+      if (localFile.split(/[\\/]/).includes('..'))
+        throw new Error(`Invalid download path: ${localFile}`);
       await downloadFile(url, localFile);
       return;
     } catch (err) {
@@ -434,36 +460,6 @@ export function ipcMethods(): void {
   ipcMain.handle('downloadClose', async (_event, token) => {
     downloadClose(token);
     return;
-  });
-
-  ipcMain.handle('normalize', async (_event, input, output) => {
-    if (process.platform === 'win32') {
-      input = input.replace(/\//g, '\\');
-      output = output.replace(/\//g, '\\');
-    }
-    const { normalize } = await import('./normalizer');
-    try {
-      // see: https://github.com/peterforgacs/ffmpeg-normalize/blob/master/src/normalizer.ts
-      // see: https://www.electronjs.org/docs/latest/tutorial/asar-archives#executing-binaries-inside-asar-archive
-      // we modified the code from ffmpeg-normalize to our style requirements
-      await normalize({
-        input,
-        output,
-        loudness: {
-          normalization: 'ebuR128',
-          target: {
-            input_i: -23,
-            input_lra: 7.0,
-            input_tp: -2.0,
-          },
-        },
-        verbose: true,
-      });
-      return;
-    } catch (error) {
-      console.error(error);
-      return JSON.stringify(error);
-    }
   });
 
   ipcMain.handle('burritoToPtf', async (_event, payload) => {

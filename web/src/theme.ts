@@ -1,5 +1,5 @@
 import { createTheme } from '@mui/material';
-import { ResponsiveStyleValue } from '@mui/system';
+import { lighten, ResponsiveStyleValue } from '@mui/system';
 import { getDataGridLocale } from './utils/dataGridLocale';
 
 declare module '@mui/material/IconButton' {
@@ -19,7 +19,14 @@ declare module '@mui/material/Table' {
 }
 
 declare module '@mui/material/styles' {
+  interface PaletteColor {
+    extraLight: string;
+  }
+  interface SimplePaletteColorOptions {
+    extraLight?: string;
+  }
   interface Palette {
+    alert: PaletteColor;
     custom: {
       black: string;
       currentRegion: string;
@@ -27,9 +34,12 @@ declare module '@mui/material/styles' {
       racetrackCurrent: string;
       racetrackComplete: string;
       racetrackIncomplete: string;
+      disabledText: string;
+      waveform: WaveformColors;
     };
   }
   interface PaletteOptions {
+    alert: SimplePaletteColorOptions;
     custom?: {
       black: string;
       currentRegion: string;
@@ -37,6 +47,8 @@ declare module '@mui/material/styles' {
       racetrackCurrent: string;
       racetrackComplete: string;
       racetrackIncomplete: string;
+      disabledText: string;
+      waveform: WaveformColors;
     };
   }
   interface Theme {
@@ -51,6 +63,14 @@ declare module '@mui/material/styles' {
       p: ResponsiveStyleValue<number>;
     };
   }
+}
+
+export interface WaveformColors {
+  cursor: string;
+  pointSelection: string;
+  marker: string;
+  minimapWave: string;
+  minimapOverlay: string;
 }
 
 export const LAYOUT_GAP = 1.5;
@@ -69,6 +89,13 @@ const colors = {
   racetrackCurrent: '#333333',
   racetrackComplete: '#a8a8a8',
   racetrackIncomplete: '#e0e0e0',
+
+  // Waveform
+  waveformCursor: '#333333',
+  waveformPointSelection: '#303030aa',
+  waveformMarker: '#868686c5',
+  waveformMinimapWave: '#dddddd',
+  waveformMinimapOverlay: '#c4c4c448',
 
   // Light buttons (text / outlined / contained secondary)
   lightBg: '#ffffff',
@@ -112,9 +139,13 @@ export const createAppTheme = (lang: string) =>
       palette: {
         primary: {
           main: colors.primary,
+          extraLight: lighten(colors.primary, 0.6),
         },
         secondary: {
           main: colors.secondary,
+        },
+        alert: {
+          main: '#D32F2F',
         },
         custom: {
           black: colors.darkBg,
@@ -123,6 +154,14 @@ export const createAppTheme = (lang: string) =>
           racetrackCurrent: colors.racetrackCurrent,
           racetrackComplete: colors.racetrackComplete,
           racetrackIncomplete: colors.racetrackIncomplete,
+          disabledText: colors.disabledText,
+          waveform: {
+            cursor: colors.waveformCursor,
+            pointSelection: colors.waveformPointSelection,
+            marker: colors.waveformMarker,
+            minimapWave: colors.waveformMinimapWave,
+            minimapOverlay: colors.waveformMinimapOverlay,
+          },
         },
       },
       layout: {

@@ -2,10 +2,12 @@ import type Memory from '@orbit/memory';
 import type { MediaFileD, SectionResourceD } from '../../../model';
 import {
   countProjectResourceCopies,
+  findProjectResourceMedia,
   getProjectResourceAssignments,
   removeProjectResource,
   removeUnselectedProjectResourceAssignments,
 } from './projectResourceAssignments';
+import type { IInfo } from './useFullReference';
 
 const relationship = (type: string, id: string) => ({
   data: { type, id },
@@ -219,5 +221,46 @@ describe('project resource assignments', () => {
     expect(removeRecord).toHaveBeenCalledWith(sectionResource);
     expect(removeRecord).toHaveBeenCalledWith(source);
     expect(removeRecord).not.toHaveBeenCalledWith(unrelated);
+  });
+});
+
+describe('findProjectResourceMedia', () => {
+  const passage = { id: 'passage-1' } as any;
+  const section = { id: 'section-1' } as any;
+
+  it("finds a passage's copy, skipping other media from the same source", () => {
+    const backTranslation = passageMedia('bt', 'passage-1', 'bt-type');
+    const copy = passageMedia('copy', 'passage-1');
+    expect(
+      findProjectResourceMedia({
+        sourceMedia: source,
+        info: { passage, section } as IInfo,
+        mediafiles: [backTranslation, copy],
+        sectionResources: [],
+        resourceTypeId: 'resource-type',
+      })
+    ).toBe(copy);
+  });
+
+  it("finds a section's copy through its SectionResource", () => {
+    expect(
+      findProjectResourceMedia({
+        sourceMedia: source,
+        info: { section } as IInfo,
+        mediafiles: [passageMedia('copy', 'passage-1'), sectionMedia],
+        sectionResources: [sectionResource],
+      })
+    ).toBe(sectionMedia);
+  });
+
+  it('finds nothing for an item without a copy', () => {
+    expect(
+      findProjectResourceMedia({
+        sourceMedia: source,
+        info: { section: { id: 'section-2' } } as IInfo,
+        mediafiles: [sectionMedia],
+        sectionResources: [sectionResource],
+      })
+    ).toBeUndefined();
   });
 });

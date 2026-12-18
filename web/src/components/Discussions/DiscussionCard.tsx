@@ -98,17 +98,8 @@ import {
 const DiscussionCardRoot = styled(Box)<BoxProps>(() => ({
   width: '100%',
   display: 'flex',
-  '&:hover button': {
-    color: 'black',
-  },
-  '&:hover button[disabled]': {
-    color: 'grey',
-  },
   '& .MuiTypography-root': {
     cursor: 'default ',
-  },
-  '& button': {
-    color: 'lightgrey',
   },
   '& .MuiChip-root': {
     backgroundColor: 'lightgrey',
@@ -116,11 +107,21 @@ const DiscussionCardRoot = styled(Box)<BoxProps>(() => ({
 }));
 
 const EditContainer = styled(Box)<BoxProps>(({ theme }) => ({
-  backgroundColor: theme.palette.background.paper,
   display: 'flex',
   flexDirection: 'column',
   flexGrow: 1,
   width: '100%',
+  // TODO cleanup when we move to the new Discussions design. Fields come from shared components with their own margins and widths, so we even them out here.
+  // Can we instead do some standardization of the field component styling.
+  gap: theme.spacing(1),
+  '& .MuiFormControl-root, & .MuiAutocomplete-root': {
+    margin: 0,
+    width: '100%',
+    maxWidth: 'none',
+  },
+  '& .MuiFormHelperText-root': { color: theme.palette.text.primary },
+  // Space the comment field from the Record button below it
+  '& #commentedit': { gap: theme.spacing(1) },
 }));
 
 // see: https://mui.com/material-ui/customization/how-to-customize/
@@ -171,6 +172,7 @@ const cardFlowProps = {
   bgColor: 'background.paper',
   display: 'flex',
   width: '100%',
+  boxSizing: 'border-box',
   flexGrow: 1,
   flexDirection: 'column',
 } as SxProps;
@@ -183,7 +185,6 @@ interface IProps {
   showStep: boolean;
   showReference: boolean;
   onAddComplete?: (id: string) => void;
-  setRef: (ref: any) => void;
   requestHighlight: string;
   refreshList: () => void;
 }
@@ -200,7 +201,6 @@ export const DiscussionCard = (props: IProps) => {
     showStep,
     showReference,
     onAddComplete,
-    setRef,
     requestHighlight,
     refreshList,
   } = props;
@@ -255,16 +255,15 @@ export const DiscussionCard = (props: IProps) => {
   const [myChanged, setMyChanged] = useState(false);
   const segSavingRef = useRef(false);
   const cardSavingRef = useRef(false);
-  // commit() handle for the category field; called at save so a newly typed
+  // saveCategory() handle for the category field; called at save so a newly typed
   // category is created on submission rather than on blur.
-  const catCommitRef = useRef<(() => Promise<string>) | null>(null);
+  const categorySaveRef = useRef<(() => Promise<string>) | null>(null);
   const [showMove, setShowMove] = useState(false);
   const [moveTo, setMoveTo] = useState<string>();
   const waitForRemoteQueue = useWaitForRemoteQueue();
   const [editSubject, setEditSubject] = useState(
     discussion.attributes?.subject
   );
-  const assignedToMeRef = useRef(false);
   const {
     permissions,
     canAccess,
@@ -284,7 +283,7 @@ export const DiscussionCard = (props: IProps) => {
   const [editCard, setEditCard] = useState(false);
   const { localizedArtifactCategory } = useArtifactCategory();
   const { localizedWorkStepFromId } = useOrgWorkflowSteps();
-  const cardRef = useRef<any>(undefined);
+  const cardRef = useRef<HTMLDivElement>(null);
   const commentText = useRef('');
   const [comment, setComment] = useState('');
   const commentMediaId = useRef<string | undefined>(undefined);
@@ -346,6 +345,43 @@ export const DiscussionCard = (props: IProps) => {
           remoteId('user', user, memory?.keyMap as RecordKeyMap) ?? user,
       }),
     });
+  // Hand the discussion to whoever should answer next. Called only after one
+  // of my comments saves: a permission change or list refresh is not a reply,
+  // so it must not reassign the discussion (TT-7888).
+  const handOffAfterMyComment = async () => {
+    if (!discussion.id) return;
+    const assignedToMe =
+      assignedUser?.id === user ||
+      myGroups.some((grp) => grp.id === assignedGroup?.id);
+    if (!assignedToMe) return;
+    let groupId = '';
+    let userId = '';
+    if (hasPermission(PermissionName.CIT) && mentorGroup) {
+      groupId = mentorGroup.id; //a CIT always hands off to the mentors group
+    } else if (hasPermission(PermissionName.Mentor) && citGroup) {
+      groupId = citGroup.id; //a mentor always hands off to the CIT group
+    } else {
+      //otherwise hand back to whoever commented before me
+      const previous = [...myComments]
+        .sort((a, b) =>
+          a.attributes.dateUpdated > b.attributes.dateUpdated ? -1 : 1
+        )
+        .find((c) => CommentAuthor(c) !== user);
+      if (!previous) return;
+      userId = CommentAuthor(previous);
+    }
+    if (
+      groupId === (assignedGroup?.id ?? '') &&
+      userId === (assignedUser?.id ?? '')
+    )
+      return;
+    const t = new RecordTransformBuilder();
+    await memory.update([
+      ...UpdateRelatedRecord(t, discussion, 'group', 'group', groupId, user),
+      ...UpdateRelatedRecord(t, discussion, 'user', 'user', userId, user),
+    ]);
+    setAssigned(groupId, userId);
+  };
   const saveMyComment = async () => {
     if (discussion.id && (commentText.current || commentMediaId.current)) {
       await saveComment(
@@ -355,6 +391,7 @@ export const DiscussionCard = (props: IProps) => {
         commentMediaId.current,
         undefined
       );
+      await handOffAfterMyComment();
     }
     saveCompleted(NewCommentToolId);
     commentText.current = '';
@@ -722,18 +759,6 @@ export const DiscussionCard = (props: IProps) => {
     setChanged(true);
     setChangeAssignment(false);
   };
-  const handleGroupChange = (e: string) => {
-    if (e !== assignedGroup?.id) {
-      setAssigned(e, '');
-      setChanged(true);
-    }
-  };
-  const handleUserChange = (e: string) => {
-    if (e !== assignedUser?.id) {
-      setAssigned('', e);
-      setChanged(true);
-    }
-  };
   const handleAssign = (e: string) => {
     if (e !== assignedGroup?.id && e !== assignedUser?.id) {
       setEditAssigned(e);
@@ -756,8 +781,8 @@ export const DiscussionCard = (props: IProps) => {
       editSubject.length > 0 ? editSubject : tdcs.topic;
     // Create the category now (at save) if the user typed a new one; on blur it
     // was only resolved against existing categories.
-    const catId = catCommitRef.current
-      ? await catCommitRef.current()
+    const catId = categorySaveRef.current
+      ? await categorySaveRef.current()
       : editCategory;
     const ops: RecordOperation[] = [];
     const t = new RecordTransformBuilder();
@@ -899,61 +924,22 @@ export const DiscussionCard = (props: IProps) => {
     return DiscussionRegion(discussion);
   }, [discussion]);
 
+  // TT-7887: scroll on every locate, including a repeat locate of the same
+  // region (which only bumps refresh), so the card's header comes back into
+  // view even after the user scrolled the list away.
+  const scrollCardIntoView = () =>
+    cardRef.current?.scrollIntoView({ block: 'start' });
+
   useEffect(() => {
     //locate my region
     if (highlightDiscussion === undefined) {
-      if (discussion.id === requestHighlight) setRef(cardRef);
+      if (discussion.id === requestHighlight) scrollCardIntoView();
     } else if (myRegion?.start === highlightDiscussion) {
       handleLocate();
-      setRef(cardRef);
+      scrollCardIntoView();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [highlightDiscussion, myRegion?.start, refresh, requestHighlight]);
-
-  useEffect(() => {
-    assignedToMeRef.current =
-      assignedUser?.id === user ||
-      myGroups.map((grp) => grp.id).includes(assignedGroup?.id ?? 'x');
-  }, [assignedUser, assignedGroup, myGroups, user]);
-
-  useEffect(() => {
-    if (assignedToMeRef.current) {
-      const sortedByUpdatedDesc = [...myComments];
-      sortedByUpdatedDesc.sort((a, b) =>
-        a.attributes.dateUpdated > b.attributes.dateUpdated ? -1 : 1
-      );
-      if (
-        sortedByUpdatedDesc.length > 0 &&
-        related(sortedByUpdatedDesc[0], 'lastModifiedByUser') === user
-      ) {
-        //If I'm a CIT, always assign to mentors group
-        if (hasPermission(PermissionName.CIT) && mentorGroup) {
-          handleGroupChange(mentorGroup.id);
-          setChangeAssignment(false);
-          //If I'm a mentor, always assign to CIT group
-        } else if (hasPermission(PermissionName.Mentor) && citGroup) {
-          handleGroupChange(citGroup.id);
-          setChangeAssignment(false);
-        } else {
-          //otherwise find who commented before me...
-          let ix = 0;
-          for (
-            ;
-            ix < sortedByUpdatedDesc.length &&
-            CommentAuthor(sortedByUpdatedDesc[ix] as CommentD) === user;
-            ix++
-          );
-          if (ix < sortedByUpdatedDesc.length) {
-            handleUserChange(
-              CommentAuthor(sortedByUpdatedDesc[ix] as CommentD)
-            );
-            setChangeAssignment(false);
-          }
-        }
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [myComments]);
 
   const handleAssignedClick = () => {
     setAssigned(related(discussion, 'group'), related(discussion, 'user'));
@@ -1016,7 +1002,7 @@ export const DiscussionCard = (props: IProps) => {
                   initCategory={editCategory}
                   onCategoryChange={onCategoryChange}
                   onNewDraft={onCategoryNewDraft}
-                  commitRef={catCommitRef}
+                  categorySaveRef={categorySaveRef}
                   allowNew={userIsAdmin && (!offline || offlineOnly)}
                   required={false}
                   scripture={ArtCatScr.hide}
@@ -1039,11 +1025,10 @@ export const DiscussionCard = (props: IProps) => {
                     pendingRestore={pendingRestore}
                   />
                 )}
-                <Box sx={{ display: 'flex', flexDirection: 'row' }}>
+                <Box sx={{ display: 'flex', flexDirection: 'row', gap: 1 }}>
                   <Button
                     id={`ok-${discussion.id}`}
                     onClick={handleSave}
-                    sx={lightButton}
                     disabled={
                       cardSavingRef.current ||
                       segSavingRef.current ||
@@ -1067,7 +1052,6 @@ export const DiscussionCard = (props: IProps) => {
                   <Button
                     id={`cancel-${discussion.id}`}
                     onClick={handleCancel}
-                    sx={lightButton}
                     disabled={cardSavingRef.current || segSavingRef.current}
                   >
                     {ts.cancel}
@@ -1162,42 +1146,45 @@ export const DiscussionCard = (props: IProps) => {
               </Box>
             )}
 
-            <Box
-              sx={{
-                width: '100%',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <SmallButton
-                id={`collapseDiscussion-${discussion.id}`}
-                title={t.collapse}
-                onClick={handleToggleCollapse}
+            {/* An unposted discussion draft has no comments to show or collapse yet; don't show a useless toggle */}
+            {!onAddComplete && (
+              <Box
+                sx={{
+                  width: '100%',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                }}
               >
-                {showComments ? <HideIcon /> : <ShowIcon />}
-              </SmallButton>
-              <Typography variant="body2" component="p">
-                {t.comments.replace('{0}', myComments.length.toString())}
-              </Typography>
-              {artifactCategory && artifactCategory !== '' && (
-                <Chip
-                  size="small"
-                  label={t.category.replace('{0}', artifactCategory)}
-                />
-              )}
-              {step && <StageReport step={step} />}
-              {reference && (
-                <Typography
-                  variant="body2"
-                  component="p"
-                  title={reference}
-                  sx={{ overflow: 'hidden' }}
+                <SmallButton
+                  id={`collapseDiscussion-${discussion.id}`}
+                  title={t.collapse}
+                  onClick={handleToggleCollapse}
                 >
-                  {reference}
+                  {showComments ? <HideIcon /> : <ShowIcon />}
+                </SmallButton>
+                <Typography variant="body2" component="p">
+                  {t.comments.replace('{0}', myComments.length.toString())}
                 </Typography>
-              )}
-            </Box>
+                {artifactCategory && artifactCategory !== '' && (
+                  <Chip
+                    size="small"
+                    label={t.category.replace('{0}', artifactCategory)}
+                  />
+                )}
+                {step && <StageReport step={step} />}
+                {reference && (
+                  <Typography
+                    variant="body2"
+                    component="p"
+                    title={reference}
+                    sx={{ overflow: 'hidden' }}
+                  >
+                    {reference}
+                  </Typography>
+                )}
+              </Box>
+            )}
             {showComments && !onAddComplete && (
               <Box sx={cardFlowProps}>
                 {myComments.map((i, j) => (
@@ -1208,12 +1195,14 @@ export const DiscussionCard = (props: IProps) => {
                     discussion={discussion}
                     commentNumber={j}
                     onEditing={handleEditCard}
+                    onCommentSaved={handOffAfterMyComment}
                   />
                 ))}
                 {!discussion.attributes.resolved && !editCard && (
                   <ReplyCard
                     discussion={discussion}
                     commentNumber={myComments.length}
+                    onCommentSaved={handOffAfterMyComment}
                   />
                 )}
               </Box>

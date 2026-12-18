@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
 import { Typography, Slider, SliderProps, Box, styled } from '@mui/material';
 import { fontFamilyName } from '../utils/fontFamilyName';
 
@@ -34,6 +34,7 @@ interface IProps {
 
 export default function FontSize(props: IProps) {
   const { label, value, font, setSize, disabled } = props;
+  const labelId = useId();
   const [position, setPosition] = useState(4);
   const [fontName, setFontNamne] = useState(
     font ? fontFamilyName(font) : 'Charis SIL'
@@ -61,7 +62,7 @@ export default function FontSize(props: IProps) {
 
   return (
     <Box sx={{ width: '300px' }}>
-      <Typography id="font-size-slider" gutterBottom>
+      <Typography id={labelId} gutterBottom>
         {label}
       </Typography>
       <Box sx={{ display: 'flex' }}>
@@ -69,6 +70,7 @@ export default function FontSize(props: IProps) {
           A
         </Letter>
         <StyledSlider
+          aria-labelledby={label ? labelId : undefined}
           getAriaValueText={valuetext}
           valueLabelDisplay="off"
           value={position}

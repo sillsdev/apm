@@ -16,7 +16,6 @@ import { related } from '../../../../crud/related';
 import { findRecord } from '../../../../crud/tryFindRecord';
 import { parseRef } from '../../../../crud/passage';
 import { ArtifactTypeSlug } from '../../../../crud/artifactTypeSlug';
-import { useArtifactType } from '../../../../crud/useArtifactType';
 import { usePlanType } from '../../../../crud/usePlanType';
 import { IRegion } from '../../../../crud/useWavesurferRegions';
 import {
@@ -71,7 +70,7 @@ import {
   markVersesRenumberLeadingRef,
   markVersesSkippedPassageRefs,
   MarkVersesWarningReason,
-  isValidMarkVersesReference,
+  isWellFormedMarkVersesReference,
 } from '../../../../utils/markVersesEditReference';
 import {
   ColName,
@@ -202,7 +201,6 @@ export default function PassageDetailMarkVerses() {
     canDoSectionStep(currentstep, section) &&
     !isLinkedNote(passage, sharedResource);
   const { isMobile } = useMobile();
-  const { localizedArtifactType } = useArtifactType();
   const { showMessage } = useSnackBar();
   const t = useSelector(verseSelector, shallowEqual) as IVerseStrings;
   const ts = useSelector(sharedSelector, shallowEqual) as ISharedStrings;
@@ -298,11 +296,10 @@ export default function PassageDetailMarkVerses() {
   );
 
   const hasBtRecordings = useMemo(() => {
-    const btType = localizedArtifactType(
-      ArtifactTypeSlug.PhraseBackTranslation
+    return rowData.some(
+      (row) => row.artifactTypeSlug === ArtifactTypeSlug.PhraseBackTranslation
     );
-    return rowData.some((row) => row.artifactType === btType);
-  }, [localizedArtifactType, rowData]);
+  }, [rowData]);
 
   const setupData = (items: string[]) => {
     passageRefs.current = items;
@@ -689,9 +686,6 @@ export default function PassageDetailMarkVerses() {
     [findCurrentTableRowIndex, setActiveRowHighlight]
   );
 
-  /** The passage's book code, used for versification range checks. */
-  const book = passage?.attributes?.book ?? '';
-
   /**
    * Localized tooltip for a flagged reference.
    */
@@ -706,6 +700,8 @@ export default function PassageDetailMarkVerses() {
         case MarkVersesWarningReason.IllFormatted:
         case MarkVersesWarningReason.Overlap:
           return t.badReferences;
+        case MarkVersesWarningReason.OutsideVersification:
+          return t.outsideVersification;
         case MarkVersesWarningReason.OutOfRange:
           return t.outsideReferences.replace('{0}', reference);
         case MarkVersesWarningReason.SkipsAhead:
@@ -727,7 +723,7 @@ export default function PassageDetailMarkVerses() {
   const buildReferenceCell = useCallback(
     (value: string, cell: ICell, warning?: string) => {
       const illFormatted =
-        Boolean(value) && !isValidMarkVersesReference(value, book);
+        Boolean(value) && !isWellFormedMarkVersesReference(value);
       // Map to a RefStatus (see its enum doc for how Err/Warn render). `warning`
       // is the tooltip text, shown for either flagged state.
       const status: ICell['status'] = illFormatted
@@ -743,7 +739,7 @@ export default function PassageDetailMarkVerses() {
         status,
       };
     },
-    [book]
+    []
   );
 
   /**

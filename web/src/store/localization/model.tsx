@@ -877,6 +877,7 @@ export interface IMainStrings extends Localize.LocalizedStringsMethods {
     "genHierarchicalSample": string;
     "goOffline": string;
     "goOnline": string;
+    "goOnlineReplaces": string;
     "googleSamples": string;
     "helpCenter": string;
     "helpSpreadsheet": string;
@@ -1068,7 +1069,6 @@ export interface IPassageChooserStrings extends Localize.LocalizedStringsMethods
 
 export interface IPassageDetailArtifactsStrings extends Localize.LocalizedStringsMethods {
     "accept": string;
-    "action": string;
     "activity": string;
     "add": string;
     "addAudio": string;
@@ -1087,7 +1087,6 @@ export interface IPassageDetailArtifactsStrings extends Localize.LocalizedString
     "category": string;
     "chapterLevel": string;
     "clipboard": string;
-    "completed": string;
     "configure": string;
     "confirmClose": string;
     "confirmCloseTitle": string;
@@ -1139,7 +1138,6 @@ export interface IPassageDetailArtifactsStrings extends Localize.LocalizedString
     "referenceTextSpeakFailed": string;
     "referenceTextUnauthorized": string;
     "research": string;
-    "resource": string;
     "resources": string;
     "selectAll": string;
     "selectBook": string;
@@ -1157,7 +1155,6 @@ export interface IPassageDetailArtifactsStrings extends Localize.LocalizedString
     "title": string;
     "titleDesc": string;
     "transcription": string;
-    "type": string;
     "tip1a": string;
     "tip1b": string;
     "unusedSegment": string;
@@ -1573,6 +1570,7 @@ export interface ISharedStrings extends Localize.LocalizedStringsMethods {
     "NoSaveWoMedia": string;
     "notSupported": string;
     "observer": string;
+    "ok": string;
     "paratextchapterSpan": string;
     "part": string;
     "passages": string;
@@ -1721,13 +1719,22 @@ export interface ITranscriberStrings extends Localize.LocalizedStringsMethods {
     "aiAsrFailed": string;
     "aiAutomaticTranscription": string;
     "aiWillContinue": string;
+    "aiWillContinueDifferentLanguage": string;
     "asrChooseLanguage": string;
+    "asrFailure": string;
+    "asrInsert": string;
     "asrMethod": string;
     "asrMethodDefault": string;
     "asrMethodHint": string;
+    "asrPending": string;
+    "asrQueued": string;
+    "asrReplace": string;
+    "asrReplaceExisting": string;
     "asrRequestFailed": string;
     "asrSaveFailed": string;
     "asrSaveTeamDefault": string;
+    "asrStarted": string;
+    "asrSuccess": string;
     "asrTeamDefaultSaved": string;
     "comment": string;
     "congratulation": string;
@@ -1764,6 +1771,7 @@ export interface ITranscriberStrings extends Localize.LocalizedStringsMethods {
     "transcriptionExists": string;
     "transcriptionType": string;
     "transliterate": string;
+    "unknownUser": string;
     "updateByOther2": string;
 };
 
@@ -1894,6 +1902,7 @@ export interface IVerseStrings extends Localize.LocalizedStringsMethods {
     "noReferences": string;
     "noSegments": string;
     "outsideReferences": string;
+    "outsideVersification": string;
     "pasteFormat": string;
     "reference": string;
     "reset": string;
@@ -2105,6 +2114,7 @@ export interface IWorkflowStepsStrings extends Localize.LocalizedStringsMethods 
     "transcribe": string;
     "transcribeTip": string;
     "unsaved": string;
+    "upload": string;
     "markVerses": string;
     "markVersesTip": string;
     "prompt": string;
@@ -2141,6 +2151,7 @@ export interface IWsAudioPlayerStrings extends Localize.LocalizedStringsMethods 
     "loopon": string;
     "microphoneDisconnected": string;
     "microphoneDisconnectedFallback": string;
+    "microphoneListFailed": string;
     "moreOptions": string;
     "nextRegion": string;
     "noiseremovalFailed": string;
@@ -2150,6 +2161,7 @@ export interface IWsAudioPlayerStrings extends Localize.LocalizedStringsMethods 
     "pasteFailed": string;
     "pasteRegion": string;
     "pauseTip": string;
+    "playingInProgress": string;
     "playTip": string;
     "prevRegion": string;
     "recognizeProgress": string;
@@ -2160,6 +2172,7 @@ export interface IWsAudioPlayerStrings extends Localize.LocalizedStringsMethods 
     "reduceNoise": string;
     "reduceNoiseAi": string;
     "reset": string;
+    "resetAudio": string;
     "resetSegments": string;
     "resume": string;
     "saveSegments": string;

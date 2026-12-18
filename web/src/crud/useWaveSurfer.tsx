@@ -1,11 +1,13 @@
 import { debounce, throttle } from 'lodash';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { shallowEqual, useSelector } from 'react-redux';
 import { useWavesurfer } from '@wavesurfer/react';
 import Timeline from 'wavesurfer.js/dist/plugins/timeline';
 import ZoomPlugin from 'wavesurfer.js/dist/plugins/zoom';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions';
 
 import { logError, Severity } from '../utils/logErrorService';
+import { roundToFiveDecimals } from '../utils/roundToFiveDecimals';
 
 import {
   ApplyRegionColor,
@@ -25,6 +27,8 @@ import WaveSurfer from 'wavesurfer.js';
 import { NamedRegions, useMobile } from '../utils';
 import { RECORD_PEAKS_PER_SECOND } from './recordPeaksCapture';
 import { pastedSelection, pasteSpan, sliceAudioBuffer } from './audioClipboard';
+import { useSnackBar } from '../hoc/useSnackBar';
+import { wsAudioPlayerSelector } from '../selector';
 
 const noop = () => {};
 
@@ -71,6 +75,8 @@ export function useWaveSurfer(
 ) {
   const { isMobile } = useMobile();
   const [errorReporter] = useGlobal('errorReporter');
+  const { showMessage } = useSnackBar();
+  const t = useSelector(wsAudioPlayerSelector, shallowEqual);
   const progressRef = useRef(0);
   const [Regions, setRegions] = useState<RegionsPlugin>();
   const blobToLoad = useRef<Blob | undefined>(undefined);
@@ -213,7 +219,6 @@ export function useWaveSurfer(
     onProgressRef.current(value);
   };
 
-  const roundTime = (n: number) => Math.round(n * 100000) / 100000;
   const clamp = (n: number, min: number, max: number) =>
     Math.min(Math.max(n, min), max);
 
@@ -225,7 +230,9 @@ export function useWaveSurfer(
 
     const ws = wavesurferRef.current;
     let t =
-      ws != null ? roundTime(ws.getCurrentTime()) : roundTime(currentTime);
+      ws != null
+        ? roundToFiveDecimals(ws.getCurrentTime())
+        : roundToFiveDecimals(currentTime);
 
     const duration = durationRef.current || 0;
     if (duration > 0) t = clamp(t, 0, duration);
@@ -269,6 +276,12 @@ export function useWaveSurfer(
   const progress = () => progressRef.current;
   const setPlaying = (value: boolean) => setPlayingx(value, singleRegionOnly);
   const wsIsPlaying = () => playingRef.current;
+  // A boundary added during playback lands at a stale playhead (TT-7969).
+  const blockSegmentWhilePlaying = useEffectEvent((): boolean => {
+    if (!playingRef.current) return false;
+    showMessage(t.playingInProgress);
+    return true;
+  });
   const wsLoopRegion = (loop: boolean) => {
     loopingRef.current = loop;
     return regLoopRegion(loop);
@@ -460,6 +473,7 @@ export function useWaveSurfer(
 
     wavesurferRef.current = wavesurfer;
     regionsLoadedRef.current = false;
+    isReadyRef.current = false;
     if (wavesurfer) {
       wavesurfer.on('ready', handleReady);
       //this is received way more times than expected
@@ -477,7 +491,7 @@ export function useWaveSurfer(
           if (duration > 0) {
             const safeEnd = Math.max(
               0,
-              roundTime(duration - FINISH_END_EPSILON_SEC)
+              roundToFiveDecimals(duration - FINISH_END_EPSILON_SEC)
             );
             try {
               await wsGoto(safeEnd);
@@ -525,7 +539,7 @@ export function useWaveSurfer(
           if (isDoubleTap) {
             lastWaveformTapTimeRef.current = 0;
             lastWaveformTapProgressRef.current = undefined;
-            wsAddRegion();
+            if (!blockSegmentWhilePlaying()) wsAddRegion();
             return;
           }
 
@@ -550,6 +564,23 @@ export function useWaveSurfer(
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wavesurfer]);
+
+  // Capture phase, so neither the waveform nor a region's double-click
+  // listener sees a double-click made during playback.
+  useEffect(() => {
+    const containerEl: HTMLElement | null = container?.current ?? null;
+    if (!containerEl || singleRegionOnly) return;
+    const handleDoubleClickCapture = (event: MouseEvent) => {
+      if (blockSegmentWhilePlaying()) event.stopPropagation();
+    };
+    containerEl.addEventListener('dblclick', handleDoubleClickCapture, true);
+    return () =>
+      containerEl.removeEventListener(
+        'dblclick',
+        handleDoubleClickCapture,
+        true
+      );
+  }, [container, singleRegionOnly]);
 
   useEffect(() => {
     // Removes events, elements and disconnects Web Audio nodes on component unmount

@@ -1,5 +1,9 @@
 import { useEffect, useRef } from 'react';
+import { mergeVerseLabels } from '../utils/mergeVerseLabels';
+import { mergeVerseRegions } from '../utils/mergeVerseRegions';
+import { verseRangeLabel } from '../utils/verseRangeLabel';
 import { waitForIt } from '../utils/waitForIt';
+import { roundToFiveDecimals } from '../utils/roundToFiveDecimals';
 import { findClauseSplitPoint } from '../utils/clauseSplitSilence';
 import { clampSharedBoundary } from '../utils/sharedSegmentBoundary';
 import RegionsPlugin, {
@@ -92,6 +96,7 @@ export const getSegmentRegionColor = (index: number, alpha: number = 0.28) => {
 
 /** Same tint as a drag-created record selection. */
 const DRAG_SELECTION_COLOR = 'rgba(255, 0, 0, 0.1)';
+const MARKER_ID_PREFIX = 'marker';
 
 const withRegionColorAlpha = (color: string, alpha: number) => {
   const match = color.match(
@@ -326,16 +331,15 @@ export function useWaveSurferRegions(
     Regions()
       ?.getRegions()
       .filter((reg) => reg.start !== reg.end) ?? ([] as Region[]);
+
+  const isMarker = (r: Pick<Region, 'id'>) => r.id.startsWith(MARKER_ID_PREFIX);
   const markers = () =>
-    Regions()
-      ?.getRegions()
-      .filter((reg) => reg.start === reg.end) ?? ([] as Region[]);
+    Regions()?.getRegions().filter(isMarker) ?? ([] as Region[]);
   const region = (id: string) => regions().find((x) => x.id === id);
   const numRegions = () => regions().length;
   const currentRegion = () => {
     return currentRegionRef.current;
   };
-  const isMarker = (r: any) => r.start === r.end;
 
   useEffect(() => {
     singleRegionRef.current = singleRegionOnly;
@@ -857,6 +861,34 @@ export function useWaveSurferRegions(
     return true;
   };
 
+  const regionLabel = (r: Region) => r.content?.textContent ?? '';
+  const verseRegions = () =>
+    verses ? parseRegions(verses).regions : ([] as IRegion[]);
+  // Set content only when the label changes, so unlabelled regions stay so.
+  const labelOption = (r: Region, label: string) =>
+    label === regionLabel(r) ? {} : { content: label };
+
+  const mergedLabelOption = (kept: Region, absorbed: Region) => {
+    const [first, second] =
+      kept.start < absorbed.start ? [kept, absorbed] : [absorbed, kept];
+    return labelOption(
+      kept,
+      mergeVerseLabels(regionLabel(first), regionLabel(second))
+    );
+  };
+
+  // Re-split a verse label when its boundary is added back (TT-7786). A label
+  // the verses didn't produce is left alone.
+  const splitVerseLabels = (r: Region, split: number) => {
+    const verseList = verseRegions();
+    const label = regionLabel(r);
+    if (!label || verseRangeLabel(r, verseList) !== label) return undefined;
+    return {
+      left: verseRangeLabel({ start: r.start, end: split }, verseList),
+      right: verseRangeLabel({ start: split, end: r.end }, verseList),
+    };
+  };
+
   const updateRegion = (r: Region, params: any) => {
     updatingRef.current = true;
     r.setOptions(params);
@@ -896,64 +928,8 @@ export function useWaveSurferRegions(
   };
 
   const mergeVerses = (autosegs: IRegion[]): IRegion[] => {
-    if (!verses) return autosegs;
-    const versesegs = parseRegions(verses)?.regions;
-
-    if (!versesegs || !versesegs.length) return autosegs;
-    if (!autosegs || autosegs.length === 0) return versesegs;
     const minLen: number = paramsRef.current?.segLenThreshold || 0.5;
-    //console.log('mergeVerses input:', { verses, autosegs, minLen });
-    // Combine all boundary points and sort them
-    const boundaries = new Set<number>();
-
-    // Add all start and end points from both arrays
-    versesegs.forEach((r) => {
-      boundaries.add(roundToFiveDecimals(r.start));
-      boundaries.add(roundToFiveDecimals(r.end));
-    });
-    autosegs.forEach((r) => {
-      boundaries.add(roundToFiveDecimals(r.start));
-      boundaries.add(roundToFiveDecimals(r.end));
-    });
-
-    const sortedBoundaries = Array.from(boundaries).sort((a, b) => a - b);
-    const labelFromVerses = (position: number) =>
-      versesegs.find((v) => roundToFiveDecimals(v.start) === position)?.label ||
-      '';
-    const fromVerses = (position: number) =>
-      versesegs.some(
-        (v) =>
-          roundToFiveDecimals(v.start) === position ||
-          roundToFiveDecimals(v.end) === position
-      );
-    const result: IRegion[] = [];
-    let start = sortedBoundaries[0];
-
-    // Create regions between consecutive boundaries
-    for (let i = 1; i < sortedBoundaries.length; i++) {
-      const end = sortedBoundaries[i];
-      const length = end - start;
-      // Only add regions that meet the minimum length requirement
-      if (length >= minLen) {
-        result.push({
-          start: start,
-          end: end,
-          label: labelFromVerses(start),
-        });
-        start = end;
-      } else {
-        // A too-short gap is absorbed into the previous region, but the first
-        // gap has no previous region to absorb it, so result[-1] threw
-        // (TT-7583). Skipping leaves `start` put: the gap joins the next region.
-        if (result.length > 0 && !fromVerses(start)) {
-          //fix the last one to use end
-          result[result.length - 1].end = end;
-          start = end;
-        }
-      }
-    }
-    //console.log('mergeVerses result:', result);
-    return result;
+    return mergeVerseRegions(autosegs, verseRegions(), minLen);
   };
 
   const extractRegions = (params: IRegionParams) => {
@@ -1090,11 +1066,13 @@ export function useWaveSurferRegions(
       newEnd: split,
     };
     if (!wsRef.current) return ret;
+    const labels = r ? splitVerseLabels(r, split) : undefined;
     let region = {
       start: split,
       end: ret.end,
       drag: false,
       color: defaultNewRegionColor(),
+      ...(labels?.right ? { content: labels.right } : {}),
     };
     const sortedIds: string[] = getSortedIds(); //need to get sorted ids before adding the new region
     const newRegion = Regions()?.addRegion(region);
@@ -1103,7 +1081,10 @@ export function useWaveSurferRegions(
     let leftRegion: Region | undefined;
     if (r) {
       const curIndex = sortedIds.findIndex((s) => s === r.id);
-      updateRegion(r, { end: split });
+      updateRegion(r, {
+        end: split,
+        ...(labels ? labelOption(r, labels.left) : {}),
+      });
       leftRegion = r;
       newSorted = sortedIds
         .slice(0, curIndex + 1)
@@ -1198,7 +1179,10 @@ export function useWaveSurferRegions(
     // (merge with the previous region); otherwise remove the next one below.
     const prev = findPrevRegion(r);
     if (isNear(r.start) && prev) {
-      updateRegion(r, { start: prev.start });
+      updateRegion(r, {
+        start: prev.start,
+        ...mergedLabelOption(r, prev),
+      });
       ret.newStart = prev.start;
       prev.remove();
       setCurrentRegion(r);
@@ -1208,7 +1192,10 @@ export function useWaveSurferRegions(
     //find next region
     const next = findNextRegion(r, false);
     if (next) {
-      updateRegion(r, { end: next.end });
+      updateRegion(r, {
+        end: next.end,
+        ...mergedLabelOption(r, next),
+      });
       ret.newEnd = next.end;
       next.remove();
       setCurrentRegion(r);
@@ -1367,7 +1354,7 @@ export function useWaveSurferRegions(
     if (!wsRef.current || !Regions()) return;
 
     const region = Regions()?.addRegion({
-      id: 'marker' + index.toString(),
+      id: MARKER_ID_PREFIX + index.toString(),
       start: m.time,
       end: m.time,
       color: m.color ?? 'blue',
@@ -1414,7 +1401,6 @@ export function useWaveSurferRegions(
     loopingRef.current = loop;
     return loop;
   };
-  const roundToFiveDecimals = (n: number) => Math.round(n * 100000) / 100000;
   function roundToTenths(n: number) {
     return Math.round(n * 10) / 10;
   }
