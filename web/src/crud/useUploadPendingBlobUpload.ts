@@ -25,13 +25,9 @@ export interface UploadPendingBlobOptions {
   onTerminalFailure?: (info: UploadTerminalFailureInfo) => void;
 }
 
-/**
- * Web: returns a function that uploads one Upload Pending Local Media Blob
- * through `nextUpload`, finishing the Orbit restore on success. The promise
- * resolves with what the attempt came to (see UploadPendingResult) and never
- * rejects, because `nextUpload` calls `cb` on every path. A take the server
- * refused for good is parked, so later drains skip it (TT-7904).
- */
+/** Web: uploads one Upload Pending blob. Never rejects, as `nextUpload` calls
+ * `cb` on every path. A take the server refused for good is parked, so later
+ * drains skip it (TT-7904). */
 export function useUploadPendingBlobUpload(): (
   entry: UploadPendingEntry,
   options?: UploadPendingBlobOptions
@@ -51,10 +47,8 @@ export function useUploadPendingBlobUpload(): (
         const backup = coordinator?.getSource('backup') as
           IndexedDBSource | undefined;
         const reporter = getGlobal('errorReporter');
-        // A take recorded offline can name records made offline too: its
-        // passage, or the take it was recorded against. The drain runs oldest
-        // first and the remote queue sends new passages, so they are normally
-        // on the server by now; if not, wait for a later pass.
+        // Records the take names may be offline too; drain order and the
+        // remote queue normally send them first, else wait for a later pass.
         const record = memory
           ? resolvePendingRecordForServer(memory, entry.request.record)
           : { ...entry.request.record };

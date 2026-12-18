@@ -1,8 +1,5 @@
-/**
- * Web-only: after the global project id changes to a different non-empty
- * project, evict the previous project's Cloud-backed Local Media Blobs
- * (ADR 0017). Upload Pending is never touched here.
- */
+/** Web: on switching to another project, evict the previous one's
+ * Cloud-backed Local Media Blobs (ADR 0017). Never touches Upload Pending. */
 
 import { useEffect, useRef } from 'react';
 import { isElectron } from '../../api-variable';

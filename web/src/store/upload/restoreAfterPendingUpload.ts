@@ -35,16 +35,9 @@ export interface RestoreAfterPendingUploadArgs {
   user: string;
 }
 
-/**
- * Recreate Orbit secondary links that UI `afterUploadCb` normally creates
- * after a successful media upload. Used by pending-upload Retry (TT-7363).
- *
- * A fallback: each restore makes sure its link exists and creates it only
- * when it is missing. TT-7904: on web, `afterUploadCb` also runs for a take
- * saved on the device, and the record it creates waits on the take as a held
- * change, which the drain replays before this runs; a second create would
- * link the take twice.
- */
+/** Pending-upload Retry (TT-7363): recreates `afterUploadCb` links only when
+ * missing, since on web (TT-7904) the drain may already have replayed them
+ * as held changes and a second create would link the take twice. */
 export async function restoreAfterPendingUpload({
   mediaId,
   restore,
@@ -110,10 +103,8 @@ export async function restoreAfterPendingUpload({
   }
 }
 
-/**
- * True when a `type` record already has every link in `links` (relationship
- * name to record id; an undefined id matches anything).
- */
+/** True when a `type` record already has every link in `links` (relationship
+ * name to record id; an undefined id matches anything). */
 const hasRecordLinking = (
   memory: Memory,
   type: string,
@@ -435,12 +426,9 @@ async function restoreSourceMedia({
     MediaFileD | undefined;
   if (!mediaRec) return;
 
-  // The source may be a take recorded offline too (e.g. the Careful Speech
-  // take an LWC translation was recorded against): then sourceMediaId is its
-  // Upload Pending key, whose local copy is gone once its server row is
-  // pulled. Link only to a record the server knows, or the PATCH names the
-  // source without an id (422). The upload's POST already carried the
-  // source, so when it can't be resolved here there is nothing to restore.
+  // The source may be an offline take whose local copy left on pull; link only
+  // to a record the server knows, or the PATCH has no source id (422). The
+  // upload's POST already carried it, so an unresolved one needs no restore.
   const keyMap = memory?.keyMap as RecordKeyMap | undefined;
   const sourceId = resolveMediafileIdForServer(memory, restore.sourceMediaId);
   if (!sourceId) return; // still only on this device

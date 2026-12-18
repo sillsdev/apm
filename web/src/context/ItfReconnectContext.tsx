@@ -45,15 +45,9 @@ import {
 import { useGetGlobal, useGlobal } from './useGlobal';
 import { webCatchUpRunnerParts } from './webCatchUpRunner';
 
-/**
- * TT-7911: owns the ITF sent when a running desktop session gets its
- * connection back (started by useCheckOnline). Registers the export/upload
- * the run needs, shows its progress with a cancel, and holds a project switch
- * or logout until it finishes, like the Upload Pending leave gate.
- * TT-7913: on web the runner is the catch-up path (webCatchUpRunner): it
- * sends an ITF only for a backlog of N or more, and afterwards shows the
- * import's change report in ImportTab (Q11).
- */
+/** TT-7911: the reconnect ITF (desktop); holds a leave until it finishes.
+ * TT-7913: on web it runs catch-up (webCatchUpRunner), an ITF only for a
+ * backlog of N or more, then shows the change report (Q11). */
 export function ItfReconnectProvider({
   children,
 }: Readonly<{ children: ReactNode }>) {
@@ -79,10 +73,9 @@ export function ItfReconnectProvider({
   /** The leave waiting for the ITF; cleared when the user stays. */
   const pendingLeave = useRef<(() => void) | undefined>(undefined);
 
-  // The runner is registered once; its methods read the latest token and
-  // hooks. useGlobal setters, useGetGlobal, useDataChanges and
-  // useOfflnProjRead return new functions on every render, so depending on
-  // them would re-register the runner on every render.
+  // Registered once, reading the latest values: useGlobal setters and these
+  // hooks return new functions each render, so depending on them would
+  // re-register the runner on every render.
   const current = {
     coordinator,
     errorReporter,

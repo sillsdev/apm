@@ -27,13 +27,9 @@ const importReport = (payload: unknown): string | undefined => {
   return typeof msg === 'string' ? msg : undefined;
 };
 
-/**
- * TT-7911: sends a reconnect ITF through the same upload and import as the
- * startup sync (ImportTab → importSyncFromElectron), but reports to its caller
- * instead of the import dialog's Redux status, so it can run in the background
- * of a session. Resolves only when the server confirms the whole import,
- * with the change report it sent (TT-7913, Q11).
- */
+/** TT-7911: the startup sync's upload and import, reporting to its caller, not
+ * Redux, so it can run in the background. Resolves only when the server
+ * confirms the whole import, with its change report (TT-7913, Q11). */
 export async function uploadItfSync({
   file,
   token,

@@ -1,9 +1,6 @@
-/**
- * @jest-environment jsdom
- *
- * TT-7911: the reconnect ITF shows progress with a cancel, and a project
- * switch or logout waits for it like the Upload Pending leave gate.
- */
+/** @jest-environment jsdom */
+// TT-7911: the reconnect ITF shows progress with a cancel, and a project
+// switch or logout waits for it like the Upload Pending leave gate.
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 

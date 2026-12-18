@@ -5,12 +5,9 @@ import { MediaFileAttributes } from '../../model';
 import { evictMediaCache } from '../../utils/evictMediaCache';
 import { isServerMediafileId, queueKeptRowDelete } from './keptCloudRows';
 
-/**
- * Desktop pending-upload queue: localStorage rows pointing at staged files in
- * the media folder. On web, Upload Pending lives on the Local Media Blob
- * itself (`uploadPendingBlobs.ts`, ADR 0016); the types and identity keys
- * here are shared by both.
- */
+// Desktop pending-upload queue: localStorage rows for staged media files. Web
+// keeps Upload Pending on the Local Media Blob (uploadPendingBlobs.ts,
+// ADR 0016); the types and identity keys here are shared by both.
 const STORAGE_KEY = 'pendingMediaUploadsV1';
 
 /** Serializable snapshot for POST /api/mediafiles (same shape as nextUpload `record`). */
@@ -89,18 +86,13 @@ export interface PendingUploadRecord {
   record: PendingUploadMediaRecord;
   /** Optional secondary-link restore metadata (TT-7363). */
   restore?: PendingUploadRestore;
-  /**
-   * Sent as the mediafile's offline-id, so a retried POST whose response was
-   * lost gets back the row it already made (TT-7909). Rows saved by older
-   * versions have none until their next upload attempt.
-   */
+  /** Mediafile offline-id, so a retried POST whose response was lost gets back
+   *  the row it made (TT-7909). Older rows get one on their next attempt. */
   offlineId?: string;
   /** Server mediafile id whose audio PUT finished for this take (TT-7909). */
   audioSentTo?: string;
-  /**
-   * Server mediafile a failed PUT left without audio (TT-7907). Kept so the
-   * retry PUTs to it; deleted if the user dismisses the take.
-   */
+  /** Server mediafile a failed PUT left without audio (TT-7907): the retry
+   *  PUTs to it; Dismiss deletes it. */
   keptMediafileId?: string;
 }
 
@@ -297,14 +289,9 @@ export function updatePendingMediaUpload(
   return updated;
 }
 
-/**
- * Offline-id fields for the row an upload attempt is about to write
- * (TT-7909). A Retry resends the row's own take, so it keeps the row's offline
- * id (a row from an older version gets one now) and its finished-PUT note. A
- * Save that reuses a row by identity (TT-7365) may carry a new recording: it
- * keeps the offline id only when the file size is unchanged, and drops the
- * note, so new audio is never skipped.
- */
+/** TT-7909: a Retry resends the same take, so it keeps the offline id and PUT
+ *  note. A Save reusing a row (TT-7365) may be a new recording: it keeps the
+ *  id only if the size is unchanged, and drops the note so audio is sent. */
 export function pendingUploadOfflineFields(
   rowId: string | undefined,
   fileSize: number,
@@ -326,11 +313,9 @@ export function pendingUploadOfflineFields(
   };
 }
 
-/**
- * Notes that the take's audio reached S3 for mediafile `mediafileId`, so a
- * retry that gets the same row back skips the PUT (TT-7909). That row now has
- * audio, so it is no longer a kept empty row a Dismiss would delete (TT-7907).
- */
+/** Audio reached S3, so a retry getting the same row back skips the PUT
+ *  (TT-7909), and the row is no longer a kept empty row a Dismiss would
+ *  delete (TT-7907). */
 export function markPendingUploadAudioSent(
   id: string,
   mediafileId: string
@@ -346,12 +331,9 @@ export function markPendingUploadAudioSent(
   );
 }
 
-/**
- * The user drops a pending take (Dismiss, or its file is gone). Removes the
- * row and queues the delete of the cloud row a failed PUT kept for it
- * (TT-7907); the caller flushes the queue. Reads the row as stored now, so a
- * stale Dismiss of a row a retry already finished does nothing.
- */
+/** Also queues the delete of the row a failed PUT kept (TT-7907); the caller
+ *  flushes. Reads the row as stored now, so a stale Dismiss of a row a retry
+ *  already finished does nothing. */
 export function dismissPendingMediaUpload(id: string): void {
   const row = loadPendingMediaUploads().find((p) => p.id === id);
   if (!row) return;
@@ -360,13 +342,9 @@ export function dismissPendingMediaUpload(id: string): void {
     queueKeptRowDelete(row.keptMediafileId);
 }
 
-/**
- * Drop the passage's pending vernacular uploads, with optional extra filter,
- * and queue the delete of the cloud row a failed PUT kept for each, as
- * Dismiss does (TT-7907). `keep` names server mediafile ids of takes just
- * stored: a row whose audio went to one of them is the new take, whose row
- * its upload removes itself.
- */
+/** Drops the passage's pending uploads and queues kept-row deletes as Dismiss
+ *  does (TT-7907). `keep`: ids of takes just stored; a row whose audio went to
+ *  one is the new take, and its own upload removes it. */
 export function clearPendingUploads(
   keyMap: RecordKeyMap,
   planId: string,

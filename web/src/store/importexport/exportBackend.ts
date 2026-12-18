@@ -12,35 +12,24 @@ export interface MediaSource {
   name: string;
 }
 
-/**
- * What electronExport needs from the platform (TT-7912): the zip calls and
- * where local files come from. Desktop uses Electron IPC and the media
- * folder; web uses jszip and the Local Media Blob store (webItfSync.ts).
- */
+/** What electronExport needs from the platform (TT-7912). Desktop: Electron
+ *  IPC and the media folder; web: jszip and Local Media Blobs (webItfSync). */
 export interface ExportBackend {
   zip: ItfZipApi;
   /** True when `local` can be added with `zip.zipAddLocal`. */
   exists: (local: string) => Promise<boolean>;
   mediaSource: (mf: MediaFileD) => Promise<MediaSource>;
-  /**
-   * ITFSYNC candidates. Desktop: Offline Available projects. Web: every
-   * project on the server; a project with no changed records still adds no
-   * ITF (Q10), so only projects with local changes end up in the zip.
-   */
+  /** ITFSYNC candidates: desktop, Offline Available projects; web, every
+   *  server project (one with no changed records adds no ITF, Q10). */
   syncAllProjects: boolean;
-  /**
-   * TT-7904: server rows of a project (local id) deleted in desktop offline
-   * mode, written as `archived: true` rows. Only the desktop snapshot ITF
-   * (exportItfSync) sets it: a backup or a manual export must not carry
-   * them, and on web the queue-built ITF already sends removes.
-   */
+  /** TT-7904: rows deleted in desktop offline mode, sent as `archived: true`.
+   *  Only exportItfSync sets it: backups and manual exports must not carry
+   *  them, and on web the queue-built ITF already sends removes. */
   offlineDeletes?: (project: string) => OfflineDelete[];
 }
 
-/**
- * The preload bridge, read at call time (Jest's node environment has no
- * `window`). Undefined on web.
- */
+/** The preload bridge, read at call time (Jest's node environment has no
+ *  `window`). Undefined on web. */
 export const desktopApi = (): MainAPI | undefined =>
   typeof window === 'undefined'
     ? undefined

@@ -26,11 +26,8 @@ const panelSx = {
   maxWidth: 420,
 } as const;
 
-/**
- * TT-7911: progress of the ITF sent when the connection comes back. It does
- * not block the page (the user keeps working); only leaving the project waits
- * for it (ItfReconnectLeaveDialog).
- */
+/** TT-7911: reconnect ITF progress. Non-blocking so the user keeps working;
+ * only leaving the project waits for it (ItfReconnectLeaveDialog). */
 export function ItfReconnectStatus(props: Readonly<IProps>) {
   const { status, progress, onCancel, onRetry, onClose } = props;
   const t = useSelector(importSelector, shallowEqual);

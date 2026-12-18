@@ -454,12 +454,8 @@ export interface ProcessImportFileParams {
   dispatch: any;
   /** When true, upload/process still runs but `IMPORT_SUCCESS` is not dispatched (use for multi-file batch). */
   suppressSuccessDispatch?: boolean;
-  /**
-   * TT-7911: cancels the import until the server starts applying it. Checked
-   * before the upload and again before the first import request; once that
-   * request is sent the import runs to the end, because stopping between
-   * chunks would leave it half applied.
-   */
+  /** TT-7911: cancels the import only until the first import request is
+   * sent; stopping between chunks would leave it half applied. */
   signal?: AbortSignal;
 }
 

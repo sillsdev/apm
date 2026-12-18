@@ -1,12 +1,7 @@
-/* global self, MessageChannel */
-/**
- * Imported into the vite-plugin-pwa service worker (vite.config.ts
- * workbox.importScripts). On the Upload Pending Background Sync, asks one open
- * tab at a time to drain and waits for its reply; the worker itself cannot
- * upload (no token, presigned URL, or Orbit). See
- * src/store/upload/uploadPendingBackgroundSync.ts for the contract; its
- * literals are repeated here because this file is not bundled.
- */
+/* eslint-disable @typescript-eslint/explicit-function-return-type -- plain JS */
+/** Service worker import: asks a tab to drain, as the worker has no token or
+ * Orbit. Literals repeat uploadPendingBackgroundSync.ts (this is not bundled);
+ * see docs/offline-sync.md. */
 (function () {
   var SYNC_TAG = 'upload-pending';
   var DRAIN_MESSAGE_TYPE = 'UPLOAD_PENDING_DRAIN';
@@ -31,10 +26,8 @@
     });
   }
 
-  /**
-   * One tab at a time, so two tabs never upload the same blob. With no tab
-   * able to drain, the sync succeeds: the next app open drains instead.
-   */
+  /** One tab at a time, so two tabs never upload the same blob. With no tab
+   * able to drain, the sync succeeds: the next app open drains instead. */
   function drainThroughClients(clients, index) {
     if (index >= clients.length) return Promise.resolve();
     return askClientToDrain(clients[index]).then(function (result) {

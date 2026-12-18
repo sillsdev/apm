@@ -1,11 +1,6 @@
-/**
- * A web take recorded offline is local-only until the drain sends it; edits
- * to it and links to it are held on its Upload Pending row meanwhile
- * (splitLocalOnlyOps). When the data-changes pull, not the drain, brings the
- * server row in (the drain's own pull failed), the local record adopts it
- * and takes the server's attributes: the held changes are then replayed, so
- * the offline transcription and the section resource link survive.
- */
+/** Edits held on an offline web take's Upload Pending row (splitLocalOnlyOps)
+ * are replayed when the data-changes pull, not the drain, brings in its server
+ * row, so the offline transcription and section resource link survive. */
 // The Local Media Blob store is faked in memory: its IndexedDB side is
 // covered by completePendingUploadRetry.heldEdits, and jsdom lacks
 // structuredClone. The take's row holds the changes.

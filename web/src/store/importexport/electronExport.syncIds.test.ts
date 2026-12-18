@@ -1,9 +1,6 @@
-/**
- * TT-7928: the ITFs the server's sync import reads (ITF, ITF backup, ITFSYNC)
- * carry a record made offline under its local id, and a link to one by that
- * id. A full project export (PTF / full backup) keeps the server-id shape: the
- * device imports those itself, and its importer reads ids as server ids.
- */
+/** TT-7928: sync-import ITFs (ITF, ITF backup, ITFSYNC) carry offline records
+ * and links to them by local id. PTF / full backup keep server ids: the
+ * device imports those itself and reads ids as server ids. */
 import Memory from '@orbit/memory';
 import {
   RecordKeyMap,

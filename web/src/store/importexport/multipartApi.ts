@@ -1,8 +1,5 @@
-/**
- * HTTP side of an S3 multipart upload: the lambda's `/api/s3Files/multipart/*`
- * endpoints and the presigned part PUT. Kept behind the `MultipartApi`
- * interface so `multipartUpload.ts` can be tested against an in-memory S3.
- */
+/** HTTP side of an S3 multipart upload. Behind the `MultipartApi` interface
+ * so `multipartUpload.ts` can be tested against an in-memory S3. */
 import Axios from 'axios';
 import { API_CONFIG } from '../../../api-variable';
 
@@ -45,11 +42,8 @@ export interface MultipartApi {
   abort(req: { uploadId: string; key: string }): Promise<void>;
 }
 
-/**
- * A failed request with its HTTP (or S3) status. Status 0 is a network
- * failure. The multipart endpoints answer HTTP 200 and carry S3's status in
- * the body, so 404 here can mean S3's NoSuchUpload.
- */
+/** A failed request with its HTTP (or S3) status; 0 is a network failure.
+ * S3's status comes in the body, so 404 can mean S3's NoSuchUpload. */
 export class MultipartHttpError extends Error {
   readonly status: number;
   constructor(message: string, status: number) {
@@ -73,11 +67,8 @@ const isInitiateResponse = (
   Array.isArray(value.parts) &&
   value.parts.every((p) => typeof p === 'string');
 
-/**
- * `complete` and `abort` return the lambda's Fileresponse with S3's status in
- * the body (HTTP is 200 even when S3 refused). Throws when that status is an
- * error, so a refused complete is not taken for a stored file.
- */
+/** `complete` and `abort` answer HTTP 200 with S3's status in the body. Throw
+ * on an error status, so a refused complete is not taken for a stored file. */
 const checkBodyStatus = (data: unknown, what: string) => {
   if (!isRecord(data) || typeof data.status !== 'number') return;
   if (data.status >= 300) {

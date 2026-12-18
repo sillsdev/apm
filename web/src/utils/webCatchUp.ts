@@ -4,13 +4,9 @@ import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
 import { isCatchUpBacklog } from './catchUpThreshold';
 import logError, { Severity } from './logErrorService';
 
-/**
- * TT-7913 (ADR 0018): the web steps around the reconnect ITF runner
- * (itfReconnect). checkDue picks the catch-up path for a backlog of N or
- * more; after a confirmed import, settleImport pulls the server's view, marks
- * the ITF's Upload Pending takes Cloud-backed and shows the change report.
- * The queue itself is the runner's business, not these steps'.
- */
+/** TT-7913 (ADR 0018): web steps around the reconnect ITF runner: checkDue
+ * (backlog ≥ N) and settleImport (pull, settle takes, report). The queue
+ * itself is the runner's business, not these steps'. */
 export interface WebCatchUpDeps {
   /** Local-only takes the ITF would carry; they are not in the queue. */
   countLocalTakes: () => Promise<number>;
@@ -46,10 +42,8 @@ export function createWebCatchUp(deps: WebCatchUpDeps) {
       return isCatchUpBacklog(queue.length + takes);
     },
 
-    /**
-     * After a confirmed import. The pull comes first: a take is settled under
-     * the server id its pulled row carries (offline-id).
-     */
+    /** After a confirmed import. The pull comes first: a take is settled under
+     * the server id its pulled row carries (offline-id). */
     settleImport: async (
       file: Pick<ItfSyncFile, 'uploadPendingKeys'>,
       report: string | undefined

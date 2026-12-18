@@ -1,10 +1,6 @@
-/**
- * TT-7913: a desktop online start sends its ITFs before the remote sends
- * anything: a queue-built ITF for a backlog of N or more queued edits, and
- * the snapshot ITF of an offline-mode session. They run as one run of the
- * reconnect status panel (one progress bar, one Cancel) and end in one
- * report. What each import carried clears only once the server confirms it.
- */
+/** TT-7913: a desktop online start sends its queue ITF (N+ edits) and
+ * snapshot ITF before the remote sends, as one run with one report. What
+ * each carried clears only once the server confirms it. */
 jest.mock('../../../api-variable', () => ({ isElectron: true }));
 const mockLogError = jest.fn();
 jest.mock('../../utils/logErrorService', () => ({

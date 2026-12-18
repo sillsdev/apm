@@ -1,17 +1,6 @@
-/**
- * Cloud rows a failed PUT kept (TT-7907). When the POST carried an
- * offline-id, the failed-upload cleanup keeps the server mediafile so the
- * retry PUTs to that same row instead of making a new one. If the user then
- * drops the take (Pending Uploads Dismiss on desktop, confirmed discard on
- * web), that row has no audio and nothing will fill it, so it is deleted.
- *
- * A delete is queued here first and then sent (`flushKeptRowDeletes`), so
- * one that can't reach the server (offline, expired sign-in) is kept and sent
- * again the next time the queue is flushed: another Dismiss or discard, or
- * the next successful upload. localStorage holds the queue on both platforms;
- * it is a short list of ids. This module has no other dependencies, so the
- * pending-upload stores can use it without pulling in the API client.
- */
+/** TT-7907: a row kept for a retry's PUT is deleted if the take is dropped;
+ * deletes queue in localStorage until a flush reaches the server. No deps, so
+ * pending-upload stores can use it without pulling in the API client. */
 const STORAGE_KEY = 'keptCloudRowDeletesV1';
 
 /** True for a server mediafile id (a positive integer as a string). */

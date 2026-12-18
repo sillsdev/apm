@@ -13,10 +13,8 @@ export type PostMediafileResult =
   | { ok: true; json: unknown }
   | { ok: false; statusNum: number | undefined; statusText: string };
 
-/**
- * POST the mediafile row, retrying network failures and retryable statuses.
- * statusNum is undefined when the server was never reached.
- */
+/** POST the mediafile row, retrying network failures and retryable statuses.
+ * statusNum is undefined when the server was never reached. */
 export const postMediafileWithRetries = async (
   body: MediaUpload,
   token: string,
@@ -28,11 +26,9 @@ export const postMediafileWithRetries = async (
         API_CONFIG.host + '/api/mediafiles',
         body,
         {
-          // No X-FP on purpose (TT-7907): the row's origin is then "noFP",
-          // so the data-changes pull (?origin=<fingerprint>) still brings
-          // it back to this device and DeleteLocalCopy can remove the
-          // local copy if the drain's own removal did not run. Adding
-          // X-FP here would leave only that immediate removal.
+          // No X-FP on purpose (TT-7907): origin "noFP" lets the pull bring
+          // the row back here, so DeleteLocalCopy removes the local copy if
+          // the drain's own removal did not run.
           headers: {
             'Content-Type': 'application/vnd.api+json',
             Authorization: 'Bearer ' + token,

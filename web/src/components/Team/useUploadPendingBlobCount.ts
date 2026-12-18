@@ -9,10 +9,8 @@ import { infoMsg } from '../../utils/infoMsg';
 import { logError, Severity } from '../../utils/logErrorService';
 import { useUserProjectIds } from './useUserProjectIds';
 
-/**
- * Live count of the signed-in user's Upload Pending Local Media Blobs on this
- * device (web Team badge). Refreshes when the blob helpers notify a change.
- */
+/** Live count of the signed-in user's Upload Pending Local Media Blobs on
+ * this device (web Team badge). */
 export function useUploadPendingBlobCount(): number {
   const [count, setCount] = useState(0);
   const [reporter] = useGlobal('errorReporter');

@@ -3,12 +3,9 @@ import { useGlobal } from '../context/useGlobal';
 import { useOfflnProjRead } from '../crud/useOfflnProjRead';
 import ProjectDownloadAlert from './ProjectDownloadAlert';
 
-/**
- * Web offline prep (ADR 0017): when the open project has offline intent
- * (Offline Available), offer to download what this device is missing into
- * Local Media Blobs. Opens on project open and when the intent is switched
- * on. Without offline intent, media is stored lazily as it is played.
- */
+/** ADR 0017: with offline intent, offer to download missing media into Local
+ * Media Blobs on project open or when intent is switched on; without it,
+ * media is stored lazily as it is played. */
 export function WebOfflinePrepAlert() {
   const [project] = useGlobal('project');
   const getOfflineProject = useOfflnProjRead();

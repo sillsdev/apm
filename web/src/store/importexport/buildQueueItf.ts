@@ -25,29 +25,19 @@ import {
 } from './queueChanges';
 import { createWebZip, type ItfZipApi } from './webZip';
 
-/**
- * TT-7912 (decision R1): the sync ITF for an online session (web or desktop)
- * that lost its connection, built from the remote source's queued updates
- * plus the web's local-only takes, which never enter that queue
- * (localOnlyMedia). The server's sync import (lambda OfflineDataService
- * ProcessSyncFileAsync) takes it as one direct sync archive: markers and
- * data/ at the root. Desktop offline mode keeps the snapshot export
- * (exportItfSync / exportWebItfSync).
- */
+/** TT-7912 (R1): sync ITF from the remote queue plus web local-only takes,
+ * for a session that lost its connection; one direct sync archive for
+ * ProcessSyncFileAsync. Desktop offline keeps the snapshot export. */
 export interface QueueItf {
   buffer: Uint8Array;
   fileName: string;
   /** Every record the ITF writes (Orbit identities). */
   records: RecordIdentity[];
-  /**
-   * Local Media Blob keys of the Upload Pending takes inside. Mark them
-   * Cloud-backed only after the server confirms the import.
-   */
+  /** Local Media Blob keys of the Upload Pending takes inside. Mark them
+   * Cloud-backed only after the server confirms the import. */
   uploadPendingKeys: string[];
-  /**
-   * Transform ids of the queued tasks the ITF fully carries (queueChanges
-   * `taskIds`). Every other task replays per item after the import.
-   */
+  /** Transform ids of the queued tasks the ITF fully carries (queueChanges
+   * `taskIds`). Every other task replays per item after the import. */
   taskIds: string[];
   /** Every task in the queue at the build; later ones wait for the pull. */
   queuedIds: string[];
@@ -65,17 +55,13 @@ export interface QueueSource {
 export interface BuildQueueItfArgs {
   memory: Memory;
   remote: QueueSource | undefined;
-  /**
-   * The server reports a conflict for a row it changed after this. Defaults
-   * to the last data-changes time, `localUserKey(LocalKey.time)`.
-   */
+  /** The server reports a conflict for a row it changed after this. Defaults
+   * to the last data-changes time, `localUserKey(LocalKey.time)`. */
   sourceDate?: string;
   /** Defaults to Electron's zip IPC on desktop, jszip on web. */
   zip?: ItfZipApi;
-  /**
-   * Where the built archive is kept, so a retry of the same backlog sends the
-   * same file and its multipart upload resumes (queueItfArchiveStore).
-   */
+  /** Where the built archive is kept, so a retry of the same backlog sends the
+   * same file and its multipart upload resumes (queueItfArchiveStore). */
   archives?: QueueItfArchives;
 }
 
@@ -147,12 +133,9 @@ const serverIdIn = (memory: Memory) => (r: RecordIdentity) => {
   return typeof remoteId === 'string' && remoteId ? remoteId : undefined;
 };
 
-/**
- * Web: local-only takes (Upload Pending recordings) become new mediafile rows
- * under their local id, with their audio from the Local Media Blob store.
- * A take whose audio isn't on this device, or that is linked with a record a
- * held-back task adds, is left for the Upload Pending drain.
- */
+/** Web: local-only takes become new mediafile rows under their local id. One
+ * with no blob here, or linked to a record a held-back task adds, is left for
+ * the Upload Pending drain. */
 async function addLocalTakes(
   memory: Memory,
   changes: Map<string, QueueChange>,
@@ -215,13 +198,9 @@ const mediafileLinks = (memory: Memory) =>
     }))
     .filter((t) => t.rels.length > 0);
 
-/**
- * Links to a local-only take never enter the remote queue (splitLocalOnlyOps
- * keeps them on this device), so they are read from memory: every hasOne link
- * to an included take. A row the server can't find was made on this device
- * and its whole create waited for the take (e.g. a prompt's section
- * resource), so it goes as a new row.
- */
+/** Links to a local-only take never enter the remote queue, so they are read
+ * from memory. A row the server lacks waited on the take whole (e.g. a
+ * prompt's section resource), so it goes as a new row. */
 function addLinksToTakes(
   memory: Memory,
   changes: Map<string, QueueChange>,
@@ -332,11 +311,8 @@ const platformZip = (): ItfZipApi =>
 const queueFileName = () =>
   `apm_queue_${currentDateTime().replace(/\D/g, '').slice(0, 14)}.itf`;
 
-/**
- * Builds the queue ITF (see QueueItf). Changes nothing: the caller clears the
- * carried tasks and marks the takes Cloud-backed after a confirmed import.
- * Resolves undefined when there is nothing to send.
- */
+/** Builds the queue ITF (undefined when empty) and changes nothing: the caller
+ * clears tasks and marks takes Cloud-backed after a confirmed import. */
 const hex = (digest: ArrayBuffer) =>
   Array.from(new Uint8Array(digest), (b) =>
     b.toString(16).padStart(2, '0')
@@ -345,11 +321,8 @@ const hex = (digest: ArrayBuffer) =>
 const sha256Hex = async (bytes: ArrayBuffer | Uint8Array) =>
   hex(await crypto.subtle.digest('SHA-256', bytes as BufferSource));
 
-/**
- * Identifies everything the archive holds except when it was made: the same
- * fingerprint means the same backlog, so the kept archive can be sent again.
- * A take's audio is hashed, since a retried Save reuses its blob key.
- */
+/** Same fingerprint = same backlog, so the kept archive can be resent. A
+ * take's audio is hashed, since a retried Save reuses its blob key. */
 const backlogFingerprint = async (backlog: {
   sourceDate: string;
   version: number;

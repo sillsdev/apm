@@ -1,12 +1,8 @@
 import AdmZip from 'adm-zip';
 import { generateUUID } from './generateUUID';
 
-/**
- * The main-process side of the `zip*` IPC calls: open AdmZip archives kept by
- * handle until `zipClose`. Kept apart from `ipcMethods` (which only registers
- * the handlers) so the exact archive behaviour can run under the web Jest
- * suite and be compared with the web (jszip) backend (TT-7912).
- */
+/** Main-process side of the `zip*` IPC calls. Apart from `ipcMethods` so it
+ * runs under the web Jest suite and can be compared with jszip (TT-7912). */
 export function createZipStore() {
   const admZip = new Map<string, AdmZip>();
   const get = (zip: string): AdmZip => {

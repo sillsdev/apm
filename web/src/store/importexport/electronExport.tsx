@@ -185,10 +185,9 @@ export async function electronExport(
     ) => {
       //put in the remoteIds for everything, then stringify
       // const ser = projRec?.keys?.remoteId ? onlineSerlzr : offlineSrlzr;
-      // TT-7928: the server's sync import reads the ITFs; there a record
-      // made offline, and a link to one, go under the local id
-      // (syncResource). A full export (PTF / full backup) keeps server ids
-      // only: the device imports those itself and reads ids as server ids.
+      // TT-7928: in ITFs, offline-made records and links to them use the local
+      // id (syncResource); a full export keeps server ids, as the device
+      // reads ids there as server ids.
       const resources = projRec?.keys?.remoteId
         ? recs.map((r) =>
             SYNC_EXPORTS.includes(expType)

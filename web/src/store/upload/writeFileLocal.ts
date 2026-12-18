@@ -61,11 +61,8 @@ export const writeFileLocal = async (
   };
 };
 
-/**
- * Desktop: make sure the file is on disk before the online upload, so a
- * failed upload can be retried from the Pending Uploads queue. Returns the
- * file to PUT, read back from that copy when one was written.
- */
+/** Desktop: the file goes on disk before the online upload, so a failed upload
+ *  can be retried from Pending Uploads. Returns the file to PUT. */
 export const stageFileForOnlineUpload = async (
   file: File
 ): Promise<{ absolutePath: string; fileForUpload: File }> => {

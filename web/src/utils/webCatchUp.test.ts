@@ -1,8 +1,6 @@
-/**
- * TT-7913: web catch-up takes the ITF for a backlog of N or more, and after a
- * confirmed import pulls data changes, then marks the ITF's Upload Pending
- * takes Cloud-backed, then shows the change report.
- */
+// TT-7913: web catch-up sends the ITF for a backlog of N or more; after a
+// confirmed import it pulls data changes, settles the ITF's Upload Pending
+// takes, then shows the change report.
 const mockLogError = jest.fn();
 jest.mock('./logErrorService', () => ({
   __esModule: true,

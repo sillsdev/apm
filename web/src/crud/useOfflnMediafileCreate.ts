@@ -73,10 +73,9 @@ export const useOfflnMediafileCreate = () => {
         offlineId: '',
       },
     } as MediaFile;
-    // check new comment version: desktop may have saved the file under a
-    // versioned name. TT-7904: a web take's `local-media:` path holds its blob
-    // key, not a file name, so it keeps the name it was uploaded with (a
-    // catch-up ITF names its audio by it).
+    // Desktop may have saved the file under a versioned name. TT-7904: a web
+    // `local-media:` path is a blob key, not a file name, so the take keeps
+    // its upload name (a catch-up ITF names its audio by it).
     if (
       !isLocalMediaPath(data.audioUrl) &&
       path.basename(data.audioUrl || '') !== data.originalFile &&

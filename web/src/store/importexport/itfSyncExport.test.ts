@@ -1,7 +1,5 @@
-/**
- * TT-7911: the ITFSYNC export moved out of Sources.tsx so the online start and
- * the reconnect path share it. These pin the startup contract it had there.
- */
+/** TT-7911: the online start and reconnect path share this export; these pin
+ * the startup contract it had in Sources.tsx. */
 const mockElectronExport = jest.fn();
 jest.mock('./electronExport', () => ({
   electronExport: (...args: unknown[]) => mockElectronExport(...args),

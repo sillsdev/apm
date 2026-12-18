@@ -1,13 +1,6 @@
-/**
- * PUT a media blob to a presigned S3 URL with XHR. `xhr.send(blob)` reads the
- * Blob from disk as it sends, so a large recording is never held as a second
- * full copy in memory.
- *
- * A streaming fetch body (ReadableStream + `duplex: 'half'`) is not used:
- * Chromium only streams request bodies over HTTP/2 or QUIC, and an S3 PUT is
- * HTTP/1.1 and needs a Content-Length. Uploading in true chunks would need S3
- * multipart upload, which needs server support (ADR 0016).
- */
+// XHR `send(blob)` streams the Blob from disk, so no second in-memory copy.
+// Not a streaming fetch: Chromium streams bodies only over HTTP/2 or QUIC, and
+// an S3 PUT is HTTP/1.1 with Content-Length (chunks need multipart, ADR 0016).
 
 export type PutBlobBodyArgs = {
   url: string;

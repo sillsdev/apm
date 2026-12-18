@@ -11,12 +11,9 @@ export interface MediafileProject {
   projectId: string;
 }
 
-/**
- * Resolves the id `fetchUrl` receives (a remote numeric id, or an Orbit id)
- * to the Orbit mediafile id and the project it belongs to. Undefined when the
- * mediafile, its plan, or its project isn't in Orbit memory yet; callers then
- * treat the media as not storable on this device.
- */
+/** `id` is a remote or an Orbit id. Undefined when the mediafile, its plan or
+ *  its project isn't in Orbit memory yet; callers then treat the media as not
+ *  storable on this device. */
 export const resolveMediafileProject = (
   id: string,
   memory: Memory | undefined

@@ -17,11 +17,8 @@ import { createZipStore } from '../../../electron/main/zipStore';
 import type { QueueItf } from '../store/importexport/buildQueueItf';
 import type { ItfZipApi } from '../store/importexport/webZip';
 
-/**
- * Fixtures for the queue ITF tests (TT-7912): a memory source with server
- * rows, queued update tasks, Upload Pending takes, and readers for the zip
- * as the server's sync import sees it.
- */
+/** Queue ITF test fixtures (TT-7912): server rows, queued tasks, Upload
+ * Pending takes, and zip readers as the server's sync import sees it. */
 export const SOURCE_DATE = '2024-01-01T00:00:00.000Z';
 
 export const schema = new RecordSchema({

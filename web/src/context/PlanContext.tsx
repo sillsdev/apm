@@ -79,11 +79,9 @@ const PlanProvider = (props: IProps) => {
   const { canEditSheet: canEditSheetPerm, canPublish } =
     useProjectPermissions();
   const [addStoryOrPassage] = useGlobal('addStoryOrPassage');
-  // Bold-workflow members can add sections/passages when the session-only
-  // "Add {Story} or Passage" flag is set (see UserMenu). The flag can only be
-  // set in a bold context, so no extra workflow guard is needed here.
-  // Offline, sheet edits and audio are saved locally and synced later
-  // (TT-7904 replaced the TT-7521 online-only rule).
+  // The "Add {Story} or Passage" flag (UserMenu) is only set in a bold
+  // context, so no workflow guard is needed. Offline edits save locally and
+  // sync later (TT-7904 replaced the TT-7521 online-only rule).
   const canEditSheet = canEditSheetPerm || addStoryOrPassage;
   const canEditAudio = canEditSheet;
   const [state, setState] = useState(() => {

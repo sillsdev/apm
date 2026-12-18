@@ -1,13 +1,6 @@
-/**
- * The last queue-built catch-up ITF (TT-7913), kept so a retry, even after a
- * restart, sends the very same file while the backlog is unchanged. Rebuilding
- * gives new bytes (the archive is dated) and a new name, and the multipart
- * upload (TT-7910) only resumes a file with the same name, size and parts.
- *
- * One row. Its own database, apart from Orbit's, the Local Media Blob store
- * and the multipart progress, so no schema can disturb another. Losing the row
- * only costs re-uploading the ITF from the start.
- */
+// Last catch-up ITF (TT-7913), kept so a retry sends the same file: a rebuild
+// is dated, and multipart upload (TT-7910) resumes only an identical file.
+// Own database so no other schema can disturb it; losing it costs a re-upload.
 
 import { idbStore, requestResult } from '../../utils/idbStore';
 

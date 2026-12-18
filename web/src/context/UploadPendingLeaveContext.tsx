@@ -76,16 +76,9 @@ export const useUploadPendingLeave = () =>
 
 const lastProjectKey = () => localUserKey(LocalKey.uploadPendingProject);
 
-/**
- * Web: one Upload Pending leave gate for the whole app (ADR 0017). Before
- * switching projects or logging out it prompts to upload the leaving
- * project's Upload Pending, then warns and discards on confirm. It is mounted
- * above the routes so it outlives them, and it remembers the last opened
- * project per user, because Team home clears `project` before the next
- * project card is clicked. When a project opens without passing the gate (a
- * deep link or a reload into another project) it prompts about the previous
- * project instead. Desktop is a no-op.
- */
+/** Web Upload Pending leave gate (ADR 0017); desktop no-op. Above the routes,
+ * it keeps the last project per user: Team home clears `project` first, and a
+ * deep link or reload skips the gate (it then asks about the previous one). */
 export function UploadPendingLeaveProvider({
   children,
 }: Readonly<{ children: ReactNode }>) {

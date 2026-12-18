@@ -144,6 +144,7 @@ export const nextUpload =
       };
     };
 
+    /** `s3Put`: the S3 PUT failed, so the drain classifies it as S3's. */
     const completeCB = async (
       success: boolean,
       data: MediaFileAttributes | undefined,
@@ -271,10 +272,9 @@ export const nextUpload =
         let failedRemoteMediaId: number | undefined;
         const madeRow =
           postSucceeded && remoteId !== undefined && !Number.isNaN(remoteId);
-        // TT-7907: with an offline id the retry gets this row back and PUTs
-        // to it, so keep it. Deleting it (archiving) made the retry create a
-        // new row and send the audio again. Until then the row has no audio;
-        // it is recorded with the take, so dropping the take deletes it.
+        // TT-7907: with an offline id the retry PUTs to this row, so keep it
+        // (deleting it made the retry resend the audio). It is recorded with
+        // the take, so dropping the take deletes it.
         const keptRow = madeRow && offlineId ? String(remoteId) : undefined;
         if (madeRow && !offlineId) {
           cloudRowDeleted = await deleteMediaAfterFailedUploadWithRetries(

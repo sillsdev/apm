@@ -17,11 +17,8 @@ interface IProps {
   onStopAndLeave: () => void;
 }
 
-/**
- * TT-7911: shown when the user leaves a project (switch or logout) while the
- * reconnect ITF is still running, like the Upload Pending leave gate. The
- * leave goes ahead by itself once the ITF finishes.
- */
+/** TT-7911: leaving a project while the reconnect ITF runs waits for it,
+ * like the Upload Pending leave gate; the leave goes ahead once it ends. */
 export function ItfReconnectLeaveDialog(props: Readonly<IProps>) {
   const { canStop, onStay, onStopAndLeave } = props;
   const t = useSelector(importSelector, shallowEqual);

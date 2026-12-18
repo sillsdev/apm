@@ -71,10 +71,8 @@ interface PlanProject {
   [planId: string]: string;
 }
 
-/**
- * Desktop "project" amount downloads a PTF ZIP, which adds packaging overhead
- * to the media bytes. Web downloads media blobs only.
- */
+/** Desktop downloads a PTF ZIP, which adds packaging overhead to the media
+ * bytes; web downloads media blobs only. */
 const PROJECT_PACKAGE_OVERHEAD_BYTES = isElectron ? 580000 : 0;
 
 interface IProps {

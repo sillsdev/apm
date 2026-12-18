@@ -3,18 +3,9 @@ import type { Task } from '@orbit/core';
 import logError, { Severity } from './logErrorService';
 import bugsnagClient from '../auth/bugsnagClient';
 
-/**
- * TT-7911: while an ITF holding queued offline edits is built and sent, the
- * remote queue must not replay them (no duplicates). The replay paths
- * (orbitReset, updateError's retry timer, queryError) check the hold before
- * calling `requestQueue.retry()`, which ignores autoProcess. TT-7904: a
- * replay already running stops before its next task (gateRemoteQueue).
- *
- * Two owners can hold at once: the disconnect that makes an ITF due (held
- * until the reconnect edge) and the ITF run itself. The queue is held until
- * every holder has released. The hold lives in memory only; a restart starts
- * unheld and the startup ITF settles the persisted queue.
- */
+// TT-7911: no replay while an ITF carrying queued edits runs; replay paths
+// check the hold, as retry() ignores autoProcess. Held until every holder
+// (disconnect, ITF run) releases; in memory only. See docs/offline-sync.md.
 type RequestQueue = JSONAPISource['requestQueue'];
 type QueueProcessor = NonNullable<RequestQueue['currentProcessor']>;
 
@@ -63,11 +54,9 @@ export const holdRemoteQueue = (remote: JSONAPISource | undefined) => {
   };
 };
 
-/**
- * Processors the gate let through: their send starts within a few
- * microtasks, so waitForQueueIdle waits for them as if already started.
- * Keyed to the settlement, which `retry()` replaces when it resets one.
- */
+// Processors the gate let through start sending within microtasks, so
+// waitForQueueIdle treats them as started. Keyed to the settlement, which
+// `retry()` replaces when it resets one.
 const admitted = new WeakMap<QueueProcessor, Promise<unknown>>();
 
 const nextMacrotask = () => new Promise((r) => setTimeout(r, 0));
@@ -75,20 +64,9 @@ const nextMacrotask = () => new Promise((r) => setTimeout(r, 0));
 /** Never settles: parks a TaskQueue chain that has been superseded. */
 const parked = new Promise<never>(() => undefined);
 
-/**
- * TT-7904: autoProcess alone does not stop a replay already running; Orbit's
- * TaskQueue goes on to the next task without reading it (`_settleEach`). It
- * does await every `beforeTask` listener first, so this one keeps the next
- * task waiting while the queue is held. Installed once per remote, where it
- * is created. Returns the listener's removal.
- *
- * After the release, Orbit sends the task it captured without checking that
- * it is still current. So the listener waits a macrotask, for the releaser's
- * own replay (orbitReset's `retry()`) to run, and then parks this chain if
- * the queue moved on meanwhile: the task left the queue (a confirmed ITF
- * carried it, or a skip), or `retry()` reset it and a newer chain sends it.
- * Letting the old chain go on would send that task a second time.
- */
+/** TT-7904: a running replay ignores autoProcess but awaits `beforeTask`.
+ *  After release, wait a macrotask for the releaser's retry(), then park this
+ *  chain if superseded (task gone or reset): it would send the task twice. */
 export const gateRemoteQueue = (queue: RequestQueue) =>
   queue.on('beforeTask', async () => {
     const processor = queue.currentProcessor;
@@ -106,14 +84,9 @@ export const gateRemoteQueue = (queue: RequestQueue) =>
     admitted.set(processor, processor.settle());
   });
 
-/**
- * TT-7904: resolves once no task of `queue` is on its way to the server, so
- * an ITF built after it does not carry a task also sent per item. Call it
- * while holding the queue, so the gate stops the next task. Never rejects:
- * a failed task stays at the head, where the ITF or the replay picks it up.
- * Waits on the task's own settlement, not `process()` (which starts sending)
- * or `retry()` (which would send it again).
- */
+/** TT-7904: so the ITF built next carries no task also sent per item. Call
+ *  while held. Never rejects. Waits on the task's settlement, not `process()`
+ *  (starts sending) or `retry()` (sends again). */
 export const waitForQueueIdle = async (queue: RequestQueue | undefined) => {
   const inFlight = () => {
     const p = queue?.currentProcessor;
@@ -127,13 +100,9 @@ export const waitForQueueIdle = async (queue: RequestQueue | undefined) => {
 
 let releaseDisconnectHold: (() => void) | undefined;
 
-/**
- * Held from the disconnect that makes an ITF due, so a retry timer firing
- * after the network returns but before the reconnect edge is noticed cannot
- * send an edit the ITF then sends again. Repeated disconnects keep one hold:
- * the new one is taken before the old is released, so the queue never
- * resumes in between (and a remote recreated by a re-login is held too).
- */
+/** So a retry timer firing before the reconnect edge can't send an edit the
+ *  ITF sends again. A new disconnect holds before releasing the old, so the
+ *  queue never resumes between (a re-login's new remote is held too). */
 export const holdRemoteQueueUntilReconnect = (
   remote: JSONAPISource | undefined
 ) => {
@@ -162,11 +131,8 @@ export const queuedTaskId = (task: Task): string | undefined => {
   return typeof id === 'string' && id !== '' ? id : undefined;
 };
 
-/**
- * TT-7913: why a task's own promise rejects when the queue is rebuilt: its
- * edit went in a confirmed ITF, or the task is queued again behind it.
- * Nothing to report.
- */
+/** TT-7913: a rebuilt queue's task rejects with this when its edit went in a
+ *  confirmed ITF or is queued again. Nothing to report. */
 export class RemovedFromQueue extends Error {
   constructor() {
     super('Removed from the remote queue (sent in an ITF, or queued again)');
@@ -174,21 +140,16 @@ export class RemovedFromQueue extends Error {
   }
 }
 
-/**
- * The remote-update strategy's catch: a task removed by the rebuild is no
- * error; anything else is passed on as before.
- */
+/** The remote-update strategy's catch: a task removed by the rebuild is no
+ *  error; anything else is passed on. */
 export const ignoreRemovedFromQueue = (error: unknown): void => {
   if (error instanceof Error && error.name === 'RemovedFromQueue') return;
   throw error;
 };
 
-/**
- * What a queue rewrite must leave: `keep` in order at the front, then any
- * other task that is not in `sentIds`. Stored beside the queue before the
- * rewrite starts and removed once it is done, so a restart part-way through
- * can finish it (recoverItfQueueRewrite) instead of losing the kept tasks.
- */
+// A rewrite leaves `keep` in order, then any task not in `sentIds`. Stored
+// beside the queue until done, so a restart part-way can finish it
+// (recoverItfQueueRewrite) instead of losing the kept tasks.
 interface QueueRewrite {
   sentIds: string[];
   keep: Task[];
@@ -219,15 +180,9 @@ const storageOf = (queue: RequestQueue) => {
   return bucket && name ? { bucket, key: rewriteKey(name), name } : undefined;
 };
 
-/**
- * Makes the queue `rewrite.keep` followed by every task added since the
- * rewrite began. TaskQueue cannot remove a task from the middle, so the
- * tasks there now leave from the front and the kept ones go back in front.
- * An edit pushed meanwhile joins the end and is never removed. Each removed
- * task's promise is handled first: TaskQueue#clear's rejections went
- * unhandled for tasks restored from the bucket (TT-7909 finding 4), and
- * Bugsnag keeps only 10 events a session.
- */
+// TaskQueue can't remove from the middle: shift all, unshift `keep`; later
+// pushes stay at the end. Removed promises are handled first, as clear() left
+// them unhandled and Bugsnag keeps 10 events a session (TT-7909 finding 4).
 const rewriteQueue = async (queue: RequestQueue, rewrite: QueueRewrite) => {
   // Counted before any await, as `rewrite` was built from these same tasks:
   // a task pushed from here on is not among them and stays.
@@ -254,15 +209,9 @@ const rewriteQueue = async (queue: RequestQueue, rewrite: QueueRewrite) => {
   }
 };
 
-/**
- * TT-7913 (R3): once the server confirms a queue-built ITF, the queued tasks
- * it carried (`taskIds`) were sent, so they leave the queue instead of
- * replaying. Tasks it could not carry, and edits queued after it was built or
- * while this runs, stay in order for the caller to replay; if the app closes
- * part-way, recoverItfQueueRewrite finishes the job on the next start.
- * Never sends anything itself and never throws: a failure is reported and the
- * queue then replays on top of the ITF, which the import tolerates.
- */
+/** R3 (TT-7913): carried `taskIds` leave, the rest stay in order. B1 (TT-7904):
+ *  tasks not in `queuedIds` may name an ITF-created record, so they're returned
+ *  for requeueDeferredTasks after the pull. Never throws. */
 export const clearQueuedEditsSentByItf = async (
   remote: JSONAPISource | undefined,
   taskIds: readonly string[],
@@ -337,11 +286,8 @@ const reportError = (error: unknown) =>
     error instanceof Error ? error : new Error(String(error))
   );
 
-/**
- * True when a queue rewrite was cut short (see QueueRewrite). Read before
- * the remote is created, so its queue does not start sending tasks an ITF
- * already carried. `queueName` is the remote's, plus `-requests`.
- */
+/** Read before the remote is created, so its queue does not send tasks an ITF
+ *  already carried. `queueName` is the remote's, plus `-requests`. */
 export const hasInterruptedQueueRewrite = async (
   bucket: { getItem: (key: string) => Promise<unknown> },
   queueName: string
@@ -354,11 +300,8 @@ export const hasInterruptedQueueRewrite = async (
   }
 };
 
-/**
- * Startup: finishes a queue rewrite the app closed during. The queue then
- * holds the kept tasks, in order, then every other unsent task. Safe to run
- * again if the app closes during this too. Never throws.
- */
+/** Startup: finishes a rewrite the app closed during (kept tasks in order,
+ *  then every other unsent task). Safe to cut short again. Never throws. */
 export const recoverItfQueueRewrite = async (
   remote: JSONAPISource | undefined
 ) => {
@@ -385,6 +328,7 @@ export const recoverItfQueueRewrite = async (
     });
     queue.autoProcess = false;
     // Everything to keep goes in the record, so this run is safe to cut short.
+    // Deferred tasks go back now: the session that was waiting to pull is gone.
     await rewriteQueue(queue, {
       sentIds: saved.sentIds,
       keep: [...saved.keep, ...deferred, ...rest],

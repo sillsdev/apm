@@ -16,16 +16,9 @@ export interface DownloadCloudMediaToLocalBlobResult {
   path: string;
 }
 
-/**
- * Persist cloud media bytes as a Cloud-backed Local Media Blob. The caller
- * checks first whether this device already has the blob, so the server is
- * not asked for a url it doesn't need.
- *
- * Failures are not fatal: the cloud url still plays, so the result is
- * `ok: false` with that url. A failed download or IndexedDB write (storage
- * full, private browsing) is reported, because offline prep then leaves the
- * file missing.
- */
+/** The caller checks for an existing blob first, to spare a url request. A
+ *  failure returns `ok: false` with the cloud url, which still plays; it is
+ *  reported, since offline prep then leaves the file missing. */
 export const downloadCloudMediaToLocalBlob = async (
   props: DownloadCloudMediaToLocalBlobProps
 ): Promise<DownloadCloudMediaToLocalBlobResult> => {

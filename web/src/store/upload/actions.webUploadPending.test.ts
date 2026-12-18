@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
 import Axios from 'axios';
 import { UploadType } from '../../components/UploadType';
 import { type MediaFileAttributes } from '../../model';
@@ -516,10 +515,9 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
   });
 
   it('keeps the blob claimed until it is marked Cloud-backed', async () => {
-    // cb runs before settleUploadPending, so a drain sees this upload finish
-    // before the Cloud-backed write commits. The claim stays held until that
-    // write ends, so a second drain pass skips the blob instead of uploading
-    // it again.
+    // cb runs before the Cloud-backed write commits; the claim stays held
+    // until it ends, so a second drain pass skips the blob instead of
+    // uploading it again.
     let finishSettle!: () => void;
     settleUploadPending.mockReturnValue(
       new Promise<void>((resolve) => {

@@ -1,9 +1,5 @@
-/**
- * TT-7911: when an ITF carrying queued offline edits is sent, those edits must
- * not also be replayed (no duplicates).
- * TT-7913 (R3): once a queue-built ITF is confirmed, the queued tasks it
- * carried (its taskIds) were sent and leave the queue; the rest replay.
- */
+// TT-7911: edits an ITF carries must not also be replayed. TT-7913 (R3): once
+// it is confirmed, its taskIds leave the queue; the rest replay.
 import type JSONAPISource from '@orbit/jsonapi';
 import type { Task } from '@orbit/core';
 
@@ -243,11 +239,9 @@ describe('holdRemoteQueueUntilReconnect (TT-7911)', () => {
   });
 });
 
-/**
- * TT-7913 (TT-7909 finding 4): removing the tasks an ITF sent must not leave
- * one unhandled rejection per task (Bugsnag keeps only 10 events a session,
- * so they hid every real error after a catch-up). Runs Orbit's own TaskQueue.
- */
+// TT-7913 (TT-7909 finding 4): no unhandled rejection per removed task, as
+// Bugsnag keeps only 10 events a session and they hid every real error after a
+// catch-up. Runs Orbit's own TaskQueue.
 describe('removing sent tasks from a real TaskQueue (TT-7913)', () => {
   const unhandled: unknown[] = [];
   const onUnhandled = (reason: unknown) => unhandled.push(reason);
@@ -318,12 +312,9 @@ describe('removing sent tasks from a real TaskQueue (TT-7913)', () => {
   });
 });
 
-/**
- * Catch-up lets the user keep working, so an edit can be queued while the
- * tasks the ITF sent are removed; and the app can close at any point of that
- * rewrite. Neither may lose an edit the ITF did not carry. Runs Orbit's own
- * TaskQueue over a bucket that records every write.
- */
+// An edit queued during the rewrite, or the app closing part-way, must not
+// lose an edit the ITF did not carry. Runs Orbit's own TaskQueue over a bucket
+// that records every write.
 describe('rewriting the queue after a confirmed ITF keeps unsent edits', () => {
   const settle = () => new Promise((r) => setTimeout(r, 20));
   type Storage = Map<string, unknown>;
@@ -502,13 +493,9 @@ describe('rewriting the queue after a confirmed ITF keeps unsent edits', () => {
   });
 });
 
-/**
- * TT-7904: a hold must stop a replay that is already running. Orbit's
- * TaskQueue moves to the next task without looking at autoProcess, so the
- * gate (a beforeTask listener) keeps the next task waiting while the queue is
- * held, and waitForQueueIdle lets the ITF run wait for the task in flight.
- * Runs Orbit's own TaskQueue.
- */
+// TT-7904: Orbit's TaskQueue ignores autoProcess mid-replay, so the gate holds
+// the next task and waitForQueueIdle waits for the one in flight. Runs Orbit's
+// own TaskQueue.
 describe('a hold stops a replay already running (TT-7904)', () => {
   const settle = () => new Promise((r) => setTimeout(r, 10));
   const ignore = () => undefined;

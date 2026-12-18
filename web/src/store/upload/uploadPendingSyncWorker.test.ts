@@ -6,10 +6,8 @@ import {
   type UploadPendingDrainResult,
 } from './uploadPendingBackgroundSync';
 
-/**
- * Runs the real public/upload-pending-sync.js against fake worker globals, so
- * the literals it repeats stay tied to uploadPendingBackgroundSync.ts.
- */
+/** Runs the real public/upload-pending-sync.js against fake worker globals, so
+ * the literals it repeats stay tied to uploadPendingBackgroundSync.ts. */
 
 const workerSource = readFileSync(
   join(__dirname, '../../../public/upload-pending-sync.js'),

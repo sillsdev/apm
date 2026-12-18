@@ -1,7 +1,5 @@
-/**
- * TT-7911: a cancelled reconnect ITF must not reach the server's import step,
- * and a cancel is not reported as an import error.
- */
+/** TT-7911: a cancelled reconnect ITF must not reach the server's import step,
+ * and a cancel is not reported as an import error. */
 import Axios from 'axios';
 
 jest.mock('../../../api-variable', () => ({

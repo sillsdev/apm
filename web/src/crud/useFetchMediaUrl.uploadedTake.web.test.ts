@@ -1,8 +1,6 @@
-// TT-7916: playing a take this device uploaded uses the blob it already has.
-// The upload re-keys that blob to the server id and keeps the Upload Pending
-// key as clientTempId, but the Orbit record that plays it has a different id:
-// a new Orbit id for an online upload, and for a drained take the pulled
-// server row, which names the key only as offlineId (TT-7907).
+// TT-7916: playing a take this device uploaded uses the blob it has, though
+// the upload re-keyed it to the server id and the playing record's id differs
+// (new Orbit id, or a pulled row naming it only as offlineId, TT-7907).
 import Memory from '@orbit/memory';
 import {
   RecordKeyMap,

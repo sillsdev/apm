@@ -1,8 +1,5 @@
-/**
- * TT-7911: the reconnect ITF upload reuses processImportFile (the startup
- * path's upload) but reports progress to its caller instead of the import
- * dialog's Redux status, and can be cancelled until the server starts
- * applying it.
+/** TT-7911: the reconnect upload reuses processImportFile but reports progress
+ * to its caller, not Redux, and can be cancelled until the server applies it.
  */
 import { IMPORT_ERROR, IMPORT_PENDING, IMPORT_SUCCESS } from './types';
 

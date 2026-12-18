@@ -1,17 +1,9 @@
-/**
- * One cached IndexedDB connection for a database the app owns apart from
- * Orbit's (the Local Media Blob store, ITF multipart progress, the kept
- * catch-up ITF), so each keeps its own schema.
- *
- * Transactions resolve only after the transaction's `complete` event: a
- * request succeeding does not mean the data is committed.
- */
+// A cached connection per app-owned IndexedDB apart from Orbit's, so each
+// keeps its own schema. Transactions resolve on `complete`: a request
+// succeeding does not mean the data is committed.
 
 export interface IdbStore {
-  /**
-   * Runs `work` in one transaction and resolves with its value only after the
-   * transaction commits.
-   */
+  /** Runs `work` in one transaction; resolves only after it commits. */
   transaction: <T>(
     storeName: string,
     mode: IDBTransactionMode,

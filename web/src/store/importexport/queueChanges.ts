@@ -1,12 +1,9 @@
 import type { Task } from '@orbit/core';
 import type { RecordIdentity, RecordSchema } from '@orbit/records';
 
-/**
- * TT-7912 (decision R1): what a session that lost its connection changed,
- * read from the remote source's queued update tasks rather than from records
- * changed since a snapshot. One QueueChange per record, the operations on it
- * merged in queue order, later ones winning per attribute and relationship.
- */
+/** TT-7912 (R1): a lost-connection session's changes, read from the queued
+ * tasks rather than a snapshot. One per record, its operations merged in
+ * queue order, later ones winning per attribute and relationship. */
 export interface QueueChange {
   /** The record's Orbit identity (local id). */
   record: RecordIdentity;
@@ -25,22 +22,12 @@ export interface QueueChange {
 export interface QueueChanges {
   /** In the order each record was first touched. */
   changes: QueueChange[];
-  /**
-   * Transform ids of the tasks every operation of which is in `changes`. A
-   * task left out stays in the queue and replays per item after the ITF.
-   * That is a task holding an operation the server import can't apply (carried
-   * in part), and every later task that touches a record such a task wrote, or
-   * links to a record it added, removed or replaced the members of (held back
-   * whole, so a later edit never reaches the server before an earlier one).
-   * Also held back: the create of any record such a task names, so the
-   * replay never names a record the ITF made and the client has no server
-   * id for yet, and what depends on that create.
-   */
+  /** Ids of the tasks carried in full. The rest (carried in part, or held
+   * back behind one) stay queued and replay per item after the ITF; see
+   * docs/offline-sync.md, Catch-up path, Build. */
   taskIds: string[];
-  /**
-   * Records added by a held-back task. They reach the server per item after
-   * the ITF, so nothing in the ITF may link to them.
-   */
+  /** Records added by a held-back task. They reach the server per item after
+   * the ITF, so nothing in the ITF may link to them. */
   heldNew: RecordIdentity[];
 }
 
@@ -49,10 +36,8 @@ export interface QueueLookup {
   serverId: (record: RecordIdentity) => string | undefined;
 }
 
-/**
- * Orbit types of the tables the server's sync import writes
- * (OfflineDataService.Sync.cs SyncWritableTables, table = type + 's').
- */
+/** Orbit types of the tables the server's sync import writes
+ * (OfflineDataService.Sync.cs SyncWritableTables, table = type + 's'). */
 export const SYNC_WRITABLE_TYPES: ReadonlySet<string> = new Set([
   'organization',
   'invitation',
@@ -132,14 +117,9 @@ const keyOf = (r: RecordIdentity) => `${r.type}:${r.id}`;
 const identityOf = (r: RecordIdentity | null) =>
   r && { type: r.type, id: r.id };
 
-/**
- * The record keys a task's operations touch, read from the operations alone.
- * `writes`: records whose own row changes, including each member of a to-many
- * link (the server stores it as the member's foreign key). `links`: records
- * linked to through a hasOne. `pins`: records added or removed, and owners
- * of a to-many set that is replaced; a link to one of them depends on when
- * that change reaches the server.
- */
+/** `writes` includes to-many members (stored as their foreign key); `links`:
+ * hasOne targets. `pins`: added/removed records and replaced to-many owners;
+ * a link to one depends on when that change reaches the server. */
 interface Footprint {
   writes: string[];
   links: string[];
@@ -184,13 +164,9 @@ export function collectQueueChanges(
   tasks: readonly Task[] | readonly unknown[],
   lookup: QueueLookup
 ): QueueChanges {
-  // TT-7904: a task left in the queue replays per item after the ITF, and
-  // per item a record is named by its server id. A record the ITF creates
-  // gets that id only when a later pull brings its row, which can be after
-  // the replay (startup, desktop reconnect). So the create of any record a
-  // left-behind task names stays in the queue too, ahead of it in queue
-  // order, and what depends on that create is held back in turn. Holding
-  // more can name more, so run again until nothing is added.
+  // TT-7904: a replayed task names records by server id, which an ITF-made
+  // record gets only from a later pull. So a create a left-behind task names
+  // stays queued too; holding more can name more, so repeat until stable.
   const forceHold = new Set<string>();
   for (;;) {
     const { result, named } = collectPass(tasks, lookup, forceHold);
@@ -204,11 +180,8 @@ export function collectQueueChanges(
   }
 }
 
-/**
- * One pass of collectQueueChanges. A task that adds a record in `forceHold`
- * is held back whole. `named` lists the records the tasks left in the queue
- * name, written or linked.
- */
+/** One pass of collectQueueChanges. A task adding a `forceHold` record is
+ * held back whole. `named`: records the left-behind tasks write or link. */
 function collectPass(
   tasks: readonly Task[] | readonly unknown[],
   lookup: QueueLookup,
@@ -374,11 +347,9 @@ function collectPass(
     return handlers.get(op.op)?.(op) ?? false;
   };
 
-  // TT-7904: a task left in the queue replays after the ITF. A later task on
-  // the same records must replay after it, not reach the server first in the
-  // ITF, or the older value overwrites the newer one. So it is held back
-  // whole (not in `changes` either: a create sent twice makes two rows), and
-  // what it touches holds back the tasks after it in turn.
+  // TT-7904: a later task on a left-behind task's records is held back whole
+  // (out of `changes` too: a create sent twice makes two rows), or the older
+  // value would overwrite the newer. See docs/offline-sync.md, Build.
   const heldWrites = new Set<string>();
   const heldPins = new Set<string>();
   const heldNew: RecordIdentity[] = [];
@@ -417,12 +388,9 @@ function collectPass(
   return { result: { changes: [...byKey.values()], taskIds, heldNew }, named };
 }
 
-/**
- * TT-7904: the keys of the records a held-back task adds (`heldNew`), plus
- * the `takes` linked to or from one of them, in turn. Those records reach
- * the server per item after the ITF, so a local-only take linked with one
- * waits for the Upload Pending drain instead of going in the ITF.
- */
+/** TT-7904: `heldNew` plus the `takes` linked with them, transitively. They
+ * reach the server per item after the ITF, so such a take waits for the
+ * Upload Pending drain instead of going in the ITF. */
 export function heldBackKeys(
   heldNew: readonly RecordIdentity[],
   takes: readonly RecordIdentity[],

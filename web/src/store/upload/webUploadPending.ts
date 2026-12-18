@@ -1,8 +1,5 @@
-/**
- * Web side of nextUpload: the Upload Pending Local Media Blob saved before
- * the cloud attempt (ADR 0016) and the kept cloud row recorded with it
- * (TT-7907). Every step here logs its own failure and never rejects.
- */
+/** Web side of nextUpload: the Upload Pending blob saved before the cloud
+ * attempt (ADR 0016) and its kept cloud row (TT-7907). No step rejects. */
 import { infoMsg, logError, Severity } from '../../utils';
 import bugsnagClient from '../../auth/bugsnagClient';
 import { MediaFileAttributes } from '../../model';

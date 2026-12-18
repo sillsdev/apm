@@ -25,23 +25,14 @@ import { logError, Severity } from '../utils/logErrorService';
 import { useUploadPendingBlobUpload } from './useUploadPendingBlobUpload';
 
 export type UploadPendingRetryApi = {
-  /**
-   * Starts a drain without awaiting it. DataChanges calls this after a
-   * successful sync so Upload Pending uploads resume in the background. A
-   * request made while a drain is running queues one more pass, so it is
-   * never lost.
-   */
+  /** Starts a drain without awaiting it (DataChanges, after a sync). A request
+   * during a running drain queues one more pass, so it is never lost. */
   requestDrain: () => void;
 };
 
-/**
- * Web: retries the current project's Upload Pending recordings when the
- * browser comes back online, when a project opens (a reload may have
- * interrupted an upload), whenever DataChanges requests a drain after a
- * successful sync, and when the service worker's Background Sync asks this
- * tab to drain (it replies with the result). Desktop retries from its
- * Pending Uploads dialog instead.
- */
+/** Web: retries Upload Pending on reconnect, on project open (a reload may
+ * have cut an upload), after a sync, and on Background Sync. Desktop retries
+ * from its Pending Uploads dialog. */
 export function useUploadPendingRetry(): UploadPendingRetryApi {
   const getGlobal = useGetGlobal();
   const [project] = useGlobal('project');
@@ -75,10 +66,8 @@ export function useUploadPendingRetry(): UploadPendingRetryApi {
     []
   );
 
-  /**
-   * Starts a drain, or joins the running one and asks it for one more pass.
-   * Resolves with the last pass's result; never rejects.
-   */
+  /** Starts a drain, or joins the running one and asks it for one more pass.
+   * Resolves with the last pass's result; never rejects. */
   const runDrain = useCallback((): Promise<UploadPendingDrainResult> => {
     if (isElectron) return Promise.resolve('skipped');
     if (drainRef.current) {
@@ -91,11 +80,9 @@ export function useUploadPendingRetry(): UploadPendingRetryApi {
       // Read on every pass: the project may have changed mid-drain.
       const projectId = projectRef.current;
       if (!projectId || !tokenRef.current) return 'skipped';
-      // TT-7913: never send a take per item that a catch-up ITF carries.
-      // Until the app has seen the reconnect, the catch-up decision is still
-      // to come (the browser's online event fires first); from the edge until
-      // the run settles it is being made or carried out. The edge and the
-      // run's end each request the next drain.
+      // TT-7913: never send per item a take a catch-up ITF carries. Hold from
+      // the online event (before the app sees the reconnect) until the run
+      // settles; the edge and the run's end each request the next drain.
       if (catchUpHoldsDrain()) return 'pending';
       if (!navigator.onLine) {
         // The tab may close before connectivity returns; the browser fires
@@ -116,10 +103,9 @@ export function useUploadPendingRetry(): UploadPendingRetryApi {
               catchUpHoldsDrain
             );
             if (pass.stopped) return 'pending';
-            // In-flight and failed uploads are still listed. A parked take
-            // needs the user, and one not ready waits on the remote queue,
-            // whose sync ends by requesting a drain; Background Sync retrying
-            // either would only repeat this pass.
+            // Parked takes need the user and not-ready ones wait for the
+            // remote queue's sync to request a drain, so Background Sync
+            // retrying them would only repeat this pass.
             const left = (await listUploadPendingEntries(projectId)).filter(
               (e) => !isUploadPendingParked(e) && !pass.notReady.has(e.key)
             );

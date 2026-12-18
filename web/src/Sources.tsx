@@ -485,11 +485,9 @@ const sourcesImpl = async (
     // offlineAvailable projects with dateUpdated > snapshotDate (including
     // ordinary online edits since the last data-changes poll).
     if (startupItfMayRun()) {
-      // TT-7913 (startupItfSteps, sendStartupItfs): a backlog of N or more
-      // queued edits goes in a queue-built ITF, and offline mode's edits in
-      // the snapshot ITF, as one run with one progress bar and Cancel. Each
-      // clears its flags and carried tasks only once the server confirms it.
-      // Below N the queue replays per item once this start is done.
+      // TT-7913: N+ queued edits go in a queue ITF, offline mode's in the
+      // snapshot ITF, as one run; each clears only once the server confirms
+      // it. Below N the queue replays per item. See docs/offline-sync.md.
       const steps = startupItfSteps({
         queued: await queuedTaskCount(remote),
         takes: await localTakeCount(memory),
@@ -499,12 +497,9 @@ const sourcesImpl = async (
       await sendStartupSteps(steps);
     }
   } else if (!offline && !goRemote && startupItfMayRun()) {
-    // TT-7904: the web app reopened in town after work in the village (the
-    // spec's main case). A backlog (queued edits plus local takes) of N or
-    // more goes in the catch-up ITF, with upload resume and a change report,
-    // before the queue sends anything; below N the queue replays per item
-    // once this start is done. goRemote skipped the backup restore, so there
-    // is no memory to build an ITF from: that queue replays per item.
+    // TT-7904: a backlog (queued edits plus local takes) of N or more goes in
+    // the catch-up ITF before the queue sends; below N it replays per item.
+    // goRemote skipped the backup restore, so it has no memory for an ITF.
     await sendStartupSteps(
       webStartupItfSteps({
         queued: await queuedTaskCount(remote),
@@ -516,13 +511,9 @@ const sourcesImpl = async (
   /* set the user from the token - must be done after the backup is loaded and after changes to offline are recorded */
   if (!offline) {
     console.log(`Activating remote for user: ${tokData.sub}`);
-    // Web: the saved queue holds edits made offline (they must be sent, in
-    // order); remote-update-fail is already attached and skips a task the
-    // server rejects.
-    // Desktop (TT-7905): this used to skip unconditionally, which dropped the
-    // oldest queued offline edit on every online start. TT-7913 / TT-7904:
-    // the startup queue ITF above (desktop and web) cleared the tasks it
-    // carried; what is left sends now.
+    // The saved queue holds offline edits that must be sent, in order; never
+    // skip a task here (TT-7905). The startup ITF above already cleared the
+    // tasks it carried (TT-7913 / TT-7904).
     if (remote.requestQueue) remote.requestQueue.autoProcess = true;
     await remote.activated;
     console.log(`Activated remote for user: ${tokData.sub}`);

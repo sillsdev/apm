@@ -1,12 +1,6 @@
-/**
- * S3 multipart upload for import files, resumable for ITFs (TT-7910).
- *
- * Files of 5 MB or more go up in 8 MB parts. For a resumable upload each
- * finished part's ETag is saved in IndexedDB as it lands, so after a dropped
- * connection the next attempt for the same ITF uploads only the missing parts
- * and completes. A failed resumable upload is never aborted; a saved upload is
- * aborted only when it is stale (7 days old) or a newer ITF replaces it.
- */
+/** S3 multipart upload, resumable for ITFs (TT-7910): saved part ETags let a
+ * retry send only missing parts, so a failed upload is never aborted; only a
+ * stale (7 days) or replaced one is. See docs/offline-sync.md. */
 import { logError, Severity } from '../../utils/logErrorService';
 import {
   MultipartHttpError,
@@ -63,12 +57,9 @@ const realSleep = (ms: number) =>
 const isRetryableStatus = (status: number) =>
   status === 0 || status >= 500 || status === 429;
 
-/**
- * Which local ITF a saved upload belongs to. File name plus size: an ITF
- * built from a buffer has no lastModified, and a rebuilt sync ITF can keep
- * its name (it is named by day and hour). Per-part SHA-256 digests cover the
- * case where the name and size match but the bytes do not.
- */
+/** Keyed by name and size: a buffer-built ITF has no lastModified, a rebuilt
+ * can keep its day-and-hour name. Per-part SHA-256 digests catch same name
+ * and size with different bytes. */
 export const resumeKey = (filename: string, size: number) =>
   `${filename}|${size}`;
 
@@ -117,11 +108,8 @@ const uploadPart = async (req: PartRequest): Promise<string> => {
   }
 };
 
-/**
- * Runs `work` for each part number with at most MAX_CONCURRENT_PARTS in
- * flight. After the first failure no new part starts, but parts in flight
- * finish (and save their progress) before the failure is rethrown.
- */
+/** After the first failure no new part starts, but parts in flight finish
+ * (and save their progress) before the failure is rethrown. */
 const forEachPart = async (
   partNumbers: number[],
   work: (partNumber: number) => Promise<void>
@@ -149,10 +137,8 @@ interface Session {
   totalParts: number;
 }
 
-/**
- * Uploads every part not already saved (and unchanged), then completes.
- * With `saved` it resumes that upload; otherwise it initiates a new one.
- */
+/** Uploads every part not already saved (and unchanged), then completes;
+ * resumes `saved` when given, else initiates a new upload. */
 const runUpload = async (
   { opts, totalParts }: Session,
   saved: ResumableUploadState | undefined
@@ -257,11 +243,8 @@ const runUpload = async (
   return state.filename;
 };
 
-/**
- * Deletes saved state without letting a storage error mask the outcome: the
- * upload already succeeded or already failed. A row left behind is harmless,
- * because complete answers NoSuchUpload and the next attempt starts over.
- */
+/** A storage error here must not mask the upload's outcome. A row left behind
+ * is harmless: complete answers NoSuchUpload and the next attempt restarts. */
 const forget = async (key: string, errorReporter: ErrorReporter) => {
   try {
     await deleteUploadState(key);
@@ -292,14 +275,9 @@ const abortQuietly = async (
   }
 };
 
-/**
- * Stale-upload cleanup, run when an ITF upload starts: that is when we are
- * online with a token and about to replace any older upload anyway. Returns
- * the saved upload to resume for `key`, if it is still fresh. Every other
- * saved upload (older than 7 days, another ITF, or another part size) is
- * aborted on the server and forgotten. If its abort fails it is kept, so the
- * next upload start tries again.
- */
+/** Returns the fresh saved upload for `key`; aborts and forgets the rest. Run
+ * at upload start, when we are online with a token. An upload whose abort
+ * fails is kept, so the next start tries again. */
 const takeResumable = async (
   key: string,
   { api, now, errorReporter }: Session['opts']

@@ -175,12 +175,8 @@ describe('updateError — non-network failures are unchanged', () => {
   });
 });
 
-/**
- * Web offline: Orbit edits made while the browser is offline (including
- * DevTools "Offline") are held at the head of the remote queue, not undone.
- * useCheckOnline's offline→online edge calls orbitReset → queue.retry(), which
- * sends them in order.
- */
+// Web offline: edits wait at the head of the remote queue, not undone; the
+// offline→online edge (orbitReset → queue.retry()) sends them in order.
 describe('updateError — held while the browser is offline', () => {
   let onLine: jest.SpyInstance<boolean, []>;
   beforeEach(() => {
@@ -258,10 +254,8 @@ describe('updateError — held while the browser is offline', () => {
   });
 });
 
-/**
- * TT-7911: a retry timer started before the connection came back must not
- * replay the queue while a reconnect ITF holds it; the ITF settles the queue.
- */
+// TT-7911: a retry timer started before the reconnect must not replay the
+// queue while a reconnect ITF holds it; the ITF settles the queue.
 describe('updateError — held by a reconnect ITF', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());

@@ -1,10 +1,6 @@
-/**
- * @jest-environment jsdom
- *
- * TT-7913: on web the provider registers the catch-up runner, so a reconnect
- * asks it instead of replaying, and the import's change report opens in
- * ImportTab (Q11) until the user closes it.
- */
+/** @jest-environment jsdom */
+// TT-7913: on web a reconnect asks the catch-up runner instead of replaying,
+// and the change report opens in ImportTab (Q11) until closed.
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 

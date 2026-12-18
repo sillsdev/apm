@@ -1,9 +1,6 @@
-/**
- * TT-7913 (R1): the reconnect runner's one ITF export. An online session that
- * lost its connection (web, or desktop with queued edits) sends the ITF built
- * from its queue; desktop offline mode, which queues nothing, keeps the
- * snapshot export.
- */
+/** TT-7913 (R1): a session that lost its connection sends the queue-built
+ * ITF; desktop offline mode, which queues nothing, keeps the snapshot
+ * export. */
 const mockPlatform = { isElectron: false };
 jest.mock('../../../api-variable', () => ({
   get isElectron() {

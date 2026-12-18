@@ -4,10 +4,9 @@
 /**
  * @jest-environment node
  */
-// Offline edits to a take, and links to it from other records, are held on
-// its Upload Pending row while the take is local-only (splitLocalOnlyOps).
-// When the drain's take reaches the server, they are replayed onto the
-// server row and sent, so the local copy's removal loses none of them.
+// Edits and links held while a take is local-only (splitLocalOnlyOps) are
+// replayed onto its server row once the drain sends it, so removing the
+// local copy loses none of them.
 import 'fake-indexeddb/auto';
 
 jest.mock('../../auth/bugsnagClient', () => ({

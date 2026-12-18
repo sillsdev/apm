@@ -1,10 +1,6 @@
-/**
- * TT-7911: when the connection comes back during a session that needs an ITF,
- * the ITF is built and sent instead of replaying the queued offline edits it
- * carries. Cancel and failure keep the flag and replay the queue normally.
- * TT-7913 (R3): after a confirmed import the queued tasks the ITF carried
- * (its taskIds) leave the queue; a snapshot ITF (offline mode) clears none.
- */
+// TT-7911: on reconnect the ITF replaces replaying the edits it carries;
+// cancel and failure keep the flag and replay. TT-7913 (R3): a confirmed
+// import drops its taskIds from the queue; a snapshot ITF drops none.
 jest.mock('../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', snagId: '' },
   OrbitNetworkErrorRetries: 5,
@@ -492,11 +488,9 @@ describe('ITF on reconnect (TT-7911)', () => {
   });
 });
 
-/**
- * TT-7911 retry race: the disconnect that marks the ITF as due holds the
- * queue, so no retry can send a carried edit between the network returning
- * and the reconnect edge being noticed. Every reconnect path ends that hold.
- */
+// TT-7911 retry race: the disconnect holds the queue, so no retry sends a
+// carried edit before the reconnect edge is noticed. Every reconnect path
+// ends that hold.
 describe('queue held from the disconnect (TT-7911)', () => {
   const remoteOf = (queue: FakeQueue) =>
     ({ requestQueue: queue }) as unknown as JSONAPISource;
@@ -615,12 +609,9 @@ describe('queue held from the disconnect (TT-7911)', () => {
   });
 });
 
-/**
- * TT-7904: a replay can already be running when the run starts (a retry
- * timer, the reconnect replay). The hold stops the next task, and the ITF is
- * built only once the task in flight has settled, so no queued task goes
- * both per item and in the ITF. Runs Orbit's own TaskQueue.
- */
+// TT-7904: with a replay already running, the ITF is built only once the task
+// in flight settles, so no queued task goes both per item and in the ITF.
+// Runs Orbit's own TaskQueue.
 describe('a replay already running when the ITF run starts (TT-7904)', () => {
   let unGate: (() => void) | undefined;
   beforeEach(() => localStorage.clear());

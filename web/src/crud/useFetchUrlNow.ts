@@ -26,11 +26,8 @@ export interface IFetchNowProps {
   id: string;
   cancelled: () => boolean;
   noDownload?: boolean;
-  /**
-   * Web background fill: only store the media on this device. Returns ''
-   * without asking the server when it wouldn't be stored (not in the open
-   * project). Desktop ignores it.
-   */
+  /** Web background fill: returns '' without asking the server when the media
+   *  wouldn't be stored (not in the open project). Desktop ignores it. */
   persistOnly?: boolean;
 }
 export const useFetchUrlNow = () => {

@@ -1,16 +1,8 @@
 import { LocalKey } from './localUserKey';
 
-/**
- * TT-7904: a server row deleted in desktop offline mode. That session has no
- * remote queue, and the snapshot ITF only reads records that still exist, so
- * a hard delete (`removeRecord`) would never reach the server. The snapshot
- * ITF sends each of these as an `archived: true` row (electronExport).
- *
- * Kept in localStorage, like the `needSnapshotItf` flag it goes with, so it
- * survives a restart. Not per user: the snapshot ITF exports every offline
- * project on the device, whoever goes online next, so the list is keyed by
- * project instead.
- */
+/** TT-7904: a server row deleted in desktop offline mode, which the snapshot
+ * ITF sends archived. In localStorage like `needSnapshotItf`; keyed by
+ * project, not user, as that ITF exports every offline project. */
 export interface OfflineDelete {
   /** Local id of the project the record belonged to. */
   project: string;
@@ -64,10 +56,8 @@ export const recordOfflineDelete = (row: OfflineDelete) => {
   ]);
 };
 
-/**
- * After the server confirms a snapshot ITF: forgets the deletes it carried.
- * Deletes recorded after it was built stay for the next one.
- */
+/** After the server confirms a snapshot ITF: forgets the deletes it carried.
+ * Deletes recorded after it was built stay for the next one. */
 export const forgetOfflineDeletes = (sent: OfflineDelete[] | undefined) => {
   if (!sent?.length) return;
   save(listOfflineDeletes().filter((d) => !sent.some((s) => sameRow(d, s))));

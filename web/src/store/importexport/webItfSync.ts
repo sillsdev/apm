@@ -11,20 +11,15 @@ import type { ExportBackend } from './exportBackend';
 import { ExportType } from './types';
 import { createWebZip } from './webZip';
 
-/**
- * A web ITF ready to send (TT-7912). Same shape as TT-7911's `ItfSyncFile`
- * (`buffer` is a Uint8Array, as the desktop one is at runtime after IPC),
- * plus the Upload Pending blobs whose audio it carries.
- */
+/** A web ITF ready to send (TT-7912): TT-7911's `ItfSyncFile` shape (desktop
+ * `buffer` is a Uint8Array after IPC too), plus its Upload Pending blobs. */
 export interface WebItfSyncFile {
   buffer: Uint8Array;
   fileName: string;
   /** Every record the ITF carries; queued edits to them must not be replayed. */
   records: RecordIdentity[];
-  /**
-   * Local Media Blob keys of the Upload Pending takes inside. Mark them
-   * Cloud-backed only after the server confirms the import (Q9).
-   */
+  /** Local Media Blob keys of the Upload Pending takes inside. Mark them
+   * Cloud-backed only after the server confirms the import (Q9). */
   uploadPendingKeys: string[];
 }
 
@@ -32,21 +27,13 @@ export interface ExportWebItfSyncArgs {
   memory: Memory;
   backup: IndexedDBSource | undefined;
   getOfflineProject: (plan: Plan | VProject | string) => OfflineProject;
-  /**
-   * Records changed after this go in the ITF, and the server reports
-   * conflicts against it. Defaults to each project's snapshotDate, which on
-   * web is the first load, so a caller should pass the last data-changes
-   * time (`localUserKey(LocalKey.time)`).
-   */
+  /** Cut-off and conflict date. The default, snapshotDate, is the first load
+   * on web, so pass the last data-changes time (`LocalKey.time`). */
   since?: DateTime;
 }
 
-/**
- * Web export backend: jszip in memory, audio from the Local Media Blob store.
- * Only a take the server has never seen (a local-only mediafile, see
- * localOnlyMedia) needs its audio in the ITF; the server already holds the
- * audio of every other mediafile, so those are left out.
- */
+/** Web export backend (jszip, Local Media Blobs). Only local-only takes carry
+ * audio: the server already holds every other mediafile's. */
 export function createWebExportBackend(memory: Memory) {
   const uploadPendingKeys = new Set<string>();
   const blobFor = async (local: string) => {
@@ -71,13 +58,9 @@ export function createWebExportBackend(memory: Memory) {
   return { backend, uploadPendingKeys: () => [...uploadPendingKeys] };
 }
 
-/**
- * Builds the ITFSYNC zip in the browser with the desktop export code
- * (electronExport), covering only projects with local changes (Q10) and
- * carrying Upload Pending takes with their audio (Q9). Changes nothing on
- * the blobs. Resolves undefined when nothing changed; rejects when a step
- * fails, for the caller to report.
- */
+/** ITFSYNC zip via the desktop export code: only projects with local changes
+ * (Q10), with Upload Pending audio (Q9). Leaves blobs unchanged; undefined
+ * when nothing changed; rejects for the caller to report. */
 export async function exportWebItfSync({
   memory,
   backup,

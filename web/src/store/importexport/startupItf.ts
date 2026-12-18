@@ -29,18 +29,9 @@ export interface StartupItfSteps {
   snapshot: boolean;
 }
 
-/**
- * TT-7913: which ITFs a desktop online start sends, when one is due.
- * - Queued edits (a session that lost its connection): the queue-built ITF,
- *   for a backlog (queued tasks plus local takes) of N or more (R2). Below
- *   that the queue replays per item.
- * - A manual offline-mode session (needSnapshotItf) queued nothing: its edits
- *   go in the snapshot ITF, whatever the backlog. When both happened (the
- *   connection dropped, then the user went to offline mode) both go, queue
- *   first, the order the edits were made in, so neither set is lost.
- * - An empty queue without the offline-mode flag: a flag from an older
- *   version, which meant offline mode, so the snapshot.
- */
+/** TT-7913: desktop online start: queue ITF for a backlog of N or more (R2);
+ * snapshot ITF for offline mode (an empty queue is an older flag meaning it).
+ * Both go queue first, in edit order. See docs/offline-sync.md */
 export const startupItfSteps = ({
   queued,
   takes,
@@ -54,13 +45,9 @@ export const startupItfSteps = ({
   snapshot: queued === 0 || snapshotDue,
 });
 
-/**
- * TT-7904: which ITF a web online start sends, the spec's main case (the user
- * reopens the app in town after working in the village). Like a web
- * reconnect (webCatchUp's checkDue): the catch-up ITF for a backlog (queued
- * tasks plus local takes) of N or more, takes alone counting too. Below that
- * the queue replays per item. Web has no offline-mode snapshot ITF.
- */
+/** TT-7904: web online start, as webCatchUp's checkDue: the catch-up ITF for a
+ * backlog (queued tasks plus local takes) of N or more, else per item. Web
+ * has no offline-mode snapshot ITF. */
 export const webStartupItfSteps = ({
   queued,
   takes,
@@ -87,10 +74,8 @@ export interface StartupItfsResult {
   sent: boolean;
   /** Both imports' change reports in one, when it lists changes. */
   report?: string;
-  /**
-   * TT-7904: Upload Pending takes the confirmed imports carried. Web settles
-   * them once the pull brings their server rows (settleUploadPendingFromItf).
-   */
+  /** TT-7904: Upload Pending takes the confirmed imports carried; web settles
+   * them when the pull brings their server rows (settleUploadPendingFromItf) */
   uploadPendingKeys?: string[];
 }
 
@@ -100,20 +85,9 @@ const reportRows = (report: string | undefined): unknown[] => {
   return Array.isArray(rows) ? rows : [];
 };
 
-/**
- * TT-7913: sends the startup ITFs from Sources, before the remote sends
- * anything: the queue is held (the user query Sources sends next waits behind
- * it in the same queue, which is why this can't wait for ImportTab). They
- * show as one run in the reconnect status panel: one progress bar, the queue
- * ITF in the first half and the snapshot in the second, and one Cancel.
- *
- * Each import's own flags clear only once the server confirms it
- * (markItfImported): the tasks the queue ITF carried leave the queue, the
- * snapshot clears needSnapshotItf. A cancel (before the server applies) or a
- * failure stops the run and keeps what was not confirmed: the queue replays
- * per item with needItfSync kept (TT-7911's rule), and a snapshot not sent
- * stays due. Never rejects: each step catches its own failure.
- */
+/** TT-7913: sent from Sources before the held queue's next query, so it can't
+ * wait for ImportTab. Flags clear only on server confirmation; a cancel or
+ * failure keeps the rest (TT-7911). Never rejects. See docs/offline-sync.md */
 export async function sendStartupItfs({
   remote,
   memory,

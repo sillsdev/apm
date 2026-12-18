@@ -1,8 +1,5 @@
-/**
- * Pure decision for the web Upload Pending leave gate (ADR 0017 / step 05).
- * UI prompts and discard live at the call site; this only answers whether the
- * gate must run before leaving `leavingProjectId`.
- */
+/** Pure decision for the web Upload Pending leave gate (ADR 0017 / step 05);
+ * prompts and discard live at the call site. */
 
 /** True when leaving a project that still has Upload Pending for a different destination (or logout). */
 export const needsUploadPendingLeaveGate = (args: {

@@ -556,11 +556,8 @@ describe('pending upload retry gaps (TT-7363 reopen)', () => {
       expect(sectionResources[0].attributes?.sequenceNum).toBe(0);
     });
 
-    /**
-     * TT-7904: a prompt recorded offline on web already has its section
-     * resource: afterUploadCb made it against the take, held as a change the
-     * drain replays (pointed at the server row) before this restore runs.
-     */
+    // TT-7904: an offline web prompt's section resource is a held change the
+    // drain replays (pointed at the server row) before this restore runs.
     it('adds no second sectionresource when the replayed one links the media', async () => {
       const restore: PendingUploadRestore = {
         kind: 'sectionresource',

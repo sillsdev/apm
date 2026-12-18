@@ -1,8 +1,5 @@
-/**
- * TT-7913: on web the reconnect edge runs the catch-up path through the
- * TT-7911 runner when the backlog reaches N, and keeps the per-item replay
- * below it. After a confirmed import the web steps (webCatchUp) settle it.
- */
+/** TT-7913: web reconnect runs catch-up via the TT-7911 runner at a backlog of
+ * N, per-item replay below; webCatchUp settles a confirmed import. */
 jest.mock('../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', snagId: '' },
   OrbitNetworkErrorRetries: 5,

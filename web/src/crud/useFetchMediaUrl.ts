@@ -226,10 +226,9 @@ export const useFetchMediaUrl = (reporter?: any) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.id]);
 
-  // Only the web local-first branch above puts a blob: url in this state, so
-  // this hook owns releasing it when the url changes or the caller unmounts.
-  // Some consumers (MediaPlayer, LoadAndPlay) also revoke; a second revoke is
-  // a no-op, and the others (e.g. MediaDisplay, usePassagePlayback) don't.
+  // This hook made the blob: url, so it revokes it on change or unmount. Some
+  // consumers revoke too (a second revoke is a no-op); others (MediaDisplay,
+  // usePassagePlayback) don't, so this one must.
   useEffect(() => {
     const url = state.url;
     if (!url.startsWith('blob:')) return;

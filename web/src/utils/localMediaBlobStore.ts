@@ -1,24 +1,6 @@
-/**
- * Local Media Blob store (web). Durable audio bytes kept in IndexedDB for
- * local-first playback, offline work, and Upload Pending recordings.
- *
- * Kept in its own database, separate from the Orbit `transcriber` database, so
- * Orbit schema migrations never touch media bytes and media eviction never
- * touches records. See ADR 0016 (blobs retained after cloud confirm) and
- * ADR 0017 (web project-switch / eviction rules).
- *
- * Writes resolve only after the transaction's `complete` event: a `put()`
- * request succeeding does not mean the data is committed.
- *
- * Durability rule: any write that creates or ends the Upload Pending state
- * uses `durability: 'strict'` (flushed to disk before `complete`). Saving an
- * Upload Pending blob needs it because the device copy may be the only copy
- * of a recording; marking Cloud-backed needs it because a rolled-back flip
- * would leave the row Upload Pending and get it uploaded twice. Writes that
- * only touch Cloud-backed copies (downloads, access time) or bookkeeping
- * (retry count) use the cheaper `relaxed` commit: losing them on power loss
- * costs a re-download or a miscount, never audio.
- */
+/** Web Local Media Blobs, in a database apart from Orbit's (ADR 0016/0017).
+ * Writes resolve on `complete`. Creating or ending Upload Pending is `strict`
+ * (it may be the only copy; no double upload); the rest is `relaxed`. */
 
 import bugsnagClient from '../auth/bugsnagClient';
 import { idbStore, requestResult } from './idbStore';
@@ -51,12 +33,8 @@ export interface LocalMediaBlobRecord {
   createdAt: number;
   retryCount: number;
   lastAccessedAt?: number;
-  /**
-   * What the upload path needs to send this blob to the cloud (record
-   * snapshot, upload type, restore links). Opaque here: the store keeps it
-   * across re-puts and the owner (`store/upload/uploadPendingBlobs.ts`)
-   * validates it when read back.
-   */
+  /** What the upload path needs to send this blob. Opaque here: kept across
+   * re-puts, validated by its owner (`store/upload/uploadPendingBlobs.ts`). */
   uploadRequest?: unknown;
 }
 
@@ -105,12 +83,8 @@ export const isLocalMediaBlobRecord = (
   );
 };
 
-/**
- * Returns a stored row when it is well formed. A malformed row is reported
- * rather than dropped silently: it may be the only copy of an Upload Pending
- * recording, so its loss from the lists must be visible. Missing rows
- * (`undefined`) are a normal not-found and are not reported.
- */
+/** A malformed row is reported, not dropped silently: it may be the only
+ * copy of an Upload Pending recording. `undefined` (not found) is normal. */
 const checkedRow = (value: unknown): LocalMediaBlobRecord | undefined => {
   if (value === undefined) return undefined;
   if (isLocalMediaBlobRecord(value)) return value;
@@ -169,11 +143,8 @@ const findInStore = async (
   );
 };
 
-/**
- * Writes `next`, first removing `existing` when the key changed (a blob saved
- * under its clientTempId moving to its mediafile id). Runs inside the caller's
- * transaction, so the delete and put commit or roll back together.
- */
+/** Removes `existing` first when the key changed (clientTempId to mediafile
+ * id). In the caller's transaction, so delete and put commit together. */
 const replaceRecord = async (
   store: IDBObjectStore,
   existing: LocalMediaBlobRecord | undefined,
@@ -184,11 +155,8 @@ const replaceRecord = async (
   await requestResult(store.put(next));
 };
 
-/**
- * Once the cloud has assigned a mediafile id it is the blob's permanent
- * identity: a later write may confirm it but never change or clear it.
- * Returns the id to keep, or throws when `incoming` contradicts `known`.
- */
+/** A cloud-assigned mediafile id is permanent: a later write may confirm it
+ * but never change or clear it. Throws when `incoming` contradicts `known`. */
 export const settledMediafileId = (
   known: string | undefined,
   incoming: string | undefined
@@ -200,13 +168,9 @@ export const settledMediafileId = (
   return known || incoming || undefined;
 };
 
-/**
- * Stores a Local Media Blob. Resolves after commit with the saved record.
- * Key is the mediafile id when known (given now, or already on the stored
- * row), else `clientTempId`; one of the two ids is required. Re-putting an
- * existing blob replaces it but keeps its `createdAt`, retry count, and
- * mediafile id.
- */
+/** Keyed by the mediafile id when known (given or stored), else
+ * `clientTempId`. A re-put keeps `createdAt`, retry count and mediafile id.
+ * Resolves after commit with the saved record. */
 export const putLocalMediaBlob = async (
   input: PutLocalMediaBlobInput
 ): Promise<LocalMediaBlobRecord> => {
@@ -263,16 +227,9 @@ export const putLocalMediaBlob = async (
   );
 };
 
-/**
- * Stores downloaded cloud bytes as a Cloud-backed blob only when no row exists
- * for `mediafileId`. The check and the write share one readwrite transaction,
- * so a recording saved meanwhile is never replaced by the cloud copy. Resolves
- * with the stored row: the existing one when present, else the new one.
- *
- * A recording still keyed by its clientTempId is not found here; when the
- * upload confirms, `markLocalMediaBlobCloudBacked` re-keys it over this row,
- * so the recording's own bytes win.
- */
+/** Check and write share one transaction, so a recording saved meanwhile is
+ * never replaced by the cloud copy. One still under its clientTempId is
+ * re-keyed over this row on confirm, so its own bytes win. */
 export const putCloudBackedLocalMediaBlobIfAbsent = async (input: {
   mediafileId: string;
   projectId: string;
@@ -296,10 +253,8 @@ export const putCloudBackedLocalMediaBlobIfAbsent = async (input: {
     return record;
   });
 
-/**
- * Finds a blob by mediafile id or by the clientTempId it was saved under.
- * Given several ids (one media's aliases), returns the first that matches.
- */
+/** Finds a blob by mediafile id or the clientTempId it was saved under.
+ * Given several ids (one media's aliases), returns the first match. */
 export const getLocalMediaBlob = async (
   ...ids: string[]
 ): Promise<LocalMediaBlobRecord | undefined> =>
@@ -345,12 +300,9 @@ const updateRecord = async (
     return next;
   });
 
-/**
- * Cloud confirmed the Audio File: mark Cloud-backed and keep the bytes
- * (ADR 0016). Passing `mediafileId` re-keys a blob saved under its
- * clientTempId; it rejects if the blob already has a different mediafile id.
- * Resolves undefined when no blob matches `id`.
- */
+/** Cloud confirmed: keep the bytes (ADR 0016). `mediafileId` re-keys a blob
+ * saved under its clientTempId; rejects if it has a different mediafile id.
+ * Resolves undefined when no blob matches `id`. */
 export const markLocalMediaBlobCloudBacked = async (
   id: string,
   mediafileId?: string
@@ -376,10 +328,8 @@ export const incrementLocalMediaBlobRetry = async (
     retryCount: record.retryCount + 1,
   }));
 
-/**
- * Rewrites the opaque `uploadRequest` (its owner validates it when read back).
- * Resolves undefined when no blob matches `id`.
- */
+/** Rewrites the opaque `uploadRequest` (its owner validates it when read
+ * back). Resolves undefined when no blob matches `id`. */
 export const updateLocalMediaBlobUploadRequest = async (
   id: string,
   change: (uploadRequest: unknown) => unknown
@@ -396,11 +346,8 @@ export const touchLocalMediaBlob = async (
 ): Promise<LocalMediaBlobRecord | undefined> =>
   updateRecord(id, 'relaxed', (record) => ({ ...record, lastAccessedAt: now }));
 
-/**
- * Removes a blob. Only for hard-delete, guided-phrase eviction, free-space /
- * project-switch eviction, or a user-confirmed discard (ADR 0016/0017) — never
- * as the normal step after a successful upload.
- */
+/** Only for hard-delete, eviction, or a user-confirmed discard (ADR
+ * 0016/0017), never as the normal step after a successful upload. */
 export const deleteLocalMediaBlob = async (id: string): Promise<boolean> =>
   // Strict for every delete: only discarding an Upload Pending blob strictly
   // needs it, but a user-confirmed discard must not reappear after power loss
@@ -412,14 +359,9 @@ export const deleteLocalMediaBlob = async (id: string): Promise<boolean> =>
     return true;
   });
 
-/**
- * Removes a blob only if `test` passes on it as it is now, and returns the
- * record removed. The read, the test and the delete share one transaction,
- * so another tab's write to the same blob (an upload settling it, say) comes
- * wholly before or wholly after it: a caller that listed the blob earlier
- * never deletes it in a state it did not check. Same rules as
- * deleteLocalMediaBlob otherwise.
- */
+/** Read, `test` and delete share one transaction, so another tab's write
+ * (an upload settling it) can't slip between: a caller never deletes a blob
+ * in a state it did not check. Same rules as deleteLocalMediaBlob. */
 export const deleteLocalMediaBlobIf = async (
   id: string,
   test: (record: LocalMediaBlobRecord) => boolean

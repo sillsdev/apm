@@ -50,11 +50,9 @@ export const useWfLocalSave = (props: IProps) => {
   const { getPassageTypeRec, checkIt } = usePassageType();
   const { setPublishTo, isPublished } = usePublishDestination();
   const forceDataChanges = useDataChanges();
-  /** TT-7904: offline mode has no remote queue, and the snapshot ITF reads
-   *  only records that still exist, so a removed server row is recorded for
-   *  the snapshot ITF to send as archived. Online, or with the connection
-   *  lost, the remove is queued and sent like any other edit. A record with
-   *  no server id was never on the server. */
+  // TT-7904: offline has no remote queue and the snapshot ITF reads only live
+  // records, so a removed server row is recorded for it to send as archived.
+  // Otherwise the remove is queued; a record with no server id needs neither.
   const removeRecord = async (rec: RecordIdentity) => {
     const serverId = offline
       ? remoteId(rec.type, rec.id, memory?.keyMap as RecordKeyMap)

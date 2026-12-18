@@ -1,10 +1,8 @@
 /**
  * @jest-environment node
  */
-// TT-7904 with TT-7923: Save makes an autosave permanent by renaming it. For a
-// take recorded offline on web, both sync paths must send the new name: the
-// per-item path by holding the rename for the take, the catch-up ITF by naming
-// the take and its audio from the local record.
+// TT-7904/TT-7923: Save renames an autosave; for a web take recorded offline,
+// the per-item path and the catch-up ITF must both send the new name.
 import 'fake-indexeddb/auto';
 
 jest.mock('../../auth/bugsnagClient', () => ({

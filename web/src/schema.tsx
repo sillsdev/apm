@@ -1059,11 +1059,9 @@ const OFFLINE_ID_V14 = [
   'sharedresourcereference',
 ];
 if (requestedSchema > 13 && schemaDefinition.models) {
-  // TT-7913: the server keeps a row's local id in offline-id when an ITF
-  // creates it. The data-changes pull needs the attribute to find the local
-  // record that row came from (adoptServerCopy), or the creating device keeps
-  // both copies. Records gain it as they are pulled, so the backup needs no
-  // data migration (migrateDB only registers models).
+  // TT-7913: the pull needs offline-id to find a row's local record
+  // (adoptServerCopy), or the device keeps both copies. Records gain it as
+  // pulled, so no data migration (migrateDB only registers models).
   for (const type of OFFLINE_ID_V14) {
     const model = schemaDefinition.models[type];
     if (model)

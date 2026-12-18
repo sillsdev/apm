@@ -145,12 +145,9 @@ export const processDataChanges = async (pdc: {
   };
   /** Pulled rows that carry an offline-id (see adoptServerCopy). */
   const pulledCopies: RecordIdentity[] = [];
-  /**
-   * After every changed table is in, so a pulled record pointing at another
-   * pulled copy (a passage at its new section) is pointed at the local record
-   * whatever order the tables came in. One record at a time: each reads what
-   * the ones before it changed.
-   */
+  /** After every table is in, so a link to another pulled copy is pointed at
+   * the local record whatever the table order. One at a time: each reads
+   * what the ones before it changed. */
   const adoptPulledCopies = async () => {
     for (const pulled of pulledCopies.splice(0)) {
       const adoption = adoptServerCopy(

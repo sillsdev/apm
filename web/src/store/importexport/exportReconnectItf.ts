@@ -26,10 +26,8 @@ export interface ExportReconnectItfArgs {
   backup: IndexedDBSource | undefined;
   getOfflineProject: (plan: Plan | VProject | string) => OfflineProject;
   errorReporter: typeof bugsnagClient;
-  /**
-   * The server reports a conflict for a row it changed after this. Defaults
-   * to the last data-changes time when the ITF is built.
-   */
+  /** The server reports a conflict for a row it changed after this. Defaults
+   * to the last data-changes time when the ITF is built. */
   sourceDate?: string;
 }
 
@@ -41,11 +39,8 @@ export const queuedTaskCount = async (remote: JSONAPISource | undefined) => {
   return queue.length;
 };
 
-/**
- * Local-only takes the queue-built ITF carries: each local-only mediafile
- * whose audio is on this device (buildQueueItf's addLocalTakes). They never
- * enter the remote queue, so they count towards the backlog separately.
- */
+/** Local-only takes with audio on this device (as addLocalTakes). They never
+ * enter the remote queue, so they count towards the backlog separately. */
 export const localTakeCount = async (
   memory: Pick<Memory, 'cache'> & { keyMap?: RecordKeyMap }
 ) => {
@@ -61,23 +56,16 @@ export const localTakeCount = async (
   return count;
 };
 
-/**
- * Q7 / R2: the backlog a catch-up ITF would carry, web and desktop: queued
- * tasks plus local-only takes. Below CATCH_UP_THRESHOLD the queue replays per
- * item instead.
- */
+/** Q7 / R2: queued tasks plus local-only takes. Below CATCH_UP_THRESHOLD the
+ * queue replays per item instead. */
 export const catchUpBacklog = async (
   remote: JSONAPISource | undefined,
   memory: Pick<Memory, 'cache'> & { keyMap?: RecordKeyMap }
 ) => (await queuedTaskCount(remote)) + (await localTakeCount(memory));
 
-/**
- * TT-7913 (R2): whether a desktop reconnect sends an ITF. Queued edits go in
- * a queue-built ITF only for a backlog of N or more; below that they replay
- * per item, so the lost-connection flag is cleared (a pending offline-mode
- * snapshot stays due). An empty queue means the snapshot (offline mode, or a
- * flag from an older version), which is always sent.
- */
+/** TT-7913 (R2): a backlog under N replays per item, so the flag is cleared
+ * (a due snapshot stays due). An empty queue means the snapshot (offline mode
+ * or an older version's flag), which is always sent. */
 export const desktopItfDue = async (
   remote: JSONAPISource | undefined,
   memory: Pick<Memory, 'cache'> & { keyMap?: RecordKeyMap }
@@ -89,11 +77,8 @@ export const desktopItfDue = async (
   return false;
 };
 
-/**
- * The catch-up archive is kept in IndexedDB, so a retry of an unchanged
- * backlog, in this session or after a restart, sends the same file and its
- * multipart upload resumes (TT-7910) instead of starting over.
- */
+/** Kept in IndexedDB so a retry of an unchanged backlog, even after a restart,
+ * sends the same file and its multipart upload resumes (TT-7910). */
 const keptArchives: QueueItfArchives = {
   load: loadQueueItfArchive,
   save: saveQueueItfArchive,
@@ -113,11 +98,8 @@ export const forgetKeptQueueItf = async () => {
   }
 };
 
-/**
- * TT-7913 (R1): the queue-built ITF (TT-7912). Resolves undefined when the
- * queue holds nothing the import can apply; on desktop the flag is then
- * cleared, as an empty snapshot export does, and the queue replays per item.
- */
+/** TT-7913 (R1): the queue-built ITF (TT-7912). Undefined when nothing can be
+ * imported; desktop then clears the flag and the queue replays per item. */
 export const queueItf = async ({
   remote,
   memory,
@@ -148,18 +130,9 @@ export const snapshotItf = ({
 }: ExportReconnectItfArgs) =>
   exportItfSync({ memory, backup, getOfflineProject, errorReporter });
 
-/**
- * TT-7911/TT-7913: the ITF the reconnect runner sends, web and desktop.
- * Resolves undefined when there is nothing to send.
- *
- * - Web, or desktop with queued edits (an online session that lost its
- *   connection): the ITF is built from the queued Orbit operations, plus the
- *   web's local-only takes.
- * - Desktop with an empty queue: a manual offline-mode session queues
- *   nothing, so its edits go in the snapshot export. A snapshot still due
- *   while edits are queued waits for the next online start, which sends
- *   both (Sources, sendStartupQueueItf).
- */
+/** TT-7911/TT-7913: queue-built ITF, or on desktop with an empty queue
+ * (offline mode queues nothing) the snapshot. A snapshot due behind queued
+ * edits waits for the next online start (sendStartupQueueItf). */
 export async function exportReconnectItf(
   args: ExportReconnectItfArgs
 ): Promise<ItfSyncFile | undefined> {

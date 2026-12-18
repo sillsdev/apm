@@ -26,11 +26,8 @@ export interface ItfSyncFile {
   records: RecordIdentity[];
   /** Web: Upload Pending takes inside, marked Cloud-backed after import (Q9). */
   uploadPendingKeys?: string[];
-  /**
-   * TT-7913: ids of the queued tasks the ITF was built from; they leave the
-   * remote queue once the import is confirmed. Left out by a snapshot export,
-   * which carries whatever was queued when it ran.
-   */
+  /** TT-7913: queued tasks the ITF was built from; dequeued once the import is
+   * confirmed. Not set by a snapshot, which carries whatever was queued. */
   taskIds?: string[];
   /** TT-7904: every queued task when a queue ITF was built. Tasks queued later
    * may name a record it creates, so they wait for the pull (B1). */
@@ -50,13 +47,9 @@ export interface ExportItfSyncArgs {
   errorReporter: typeof bugsnagClient;
 }
 
-/**
- * Packs the offline changes of every offline project into one ITF (desktop
- * only). Shared by the online start (Sources.tsx) and the reconnect path
- * (TT-7911). Returns nothing, and clears needItfSync, when nothing changed, so
- * an empty export is not retried. A failed export is reported and rethrown;
- * the flag stays set so the next start or reconnect tries again.
- */
+/** Desktop: one ITF of all offline projects (TT-7911). No changes clears
+ * needItfSync so an empty export isn't retried; a failure is rethrown and the
+ * flag stays set so the next start or reconnect tries again. */
 export async function exportItfSync({
   memory,
   backup,

@@ -44,11 +44,8 @@ import {
 } from './queueItfArchiveStore';
 import { markItfImported } from '../../utils/needItfSync';
 
-/**
- * Catch-up Retry (TT-7913, TT-7910): the reconnect runner exports the backlog
- * again on each try. When the backlog has not changed, a retry must resume
- * the multipart upload the last try left, not start a new one.
- */
+// Catch-up Retry (TT-7913, TT-7910): each try re-exports the backlog; when it
+// has not changed, a retry must resume the last multipart upload, not restart.
 const MB = 1024 * 1024;
 const T0 = Date.UTC(2026, 10, 1, 12, 0, 0);
 

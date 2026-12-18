@@ -9,21 +9,9 @@ import type {
 import { isLocalMediaPath } from '../utils/localMediaPath';
 import { offlineIdOf } from './offlineIdCopy';
 
-/**
- * Web offline recordings (ADR 0016): when a recording cannot reach the server,
- * `useMediaUpload` still creates its Orbit mediafile so later steps (e.g. LWC
- * translation after Careful Speech) can see and play it. That record is
- * **local-only**: its id is the Upload Pending blob key, its `audioUrl` is a
- * `local-media:` path, and it has no server id yet. The Upload Pending drain
- * creates it on the server with that key as `offlineId` (TT-7907), as does a
- * queue-built ITF; when the server row is pulled in, the offline-id rule ends
- * its local-only life: the drain's own copy is removed (`localCopyRemoval`),
- * and a pulled copy is taken over by the local record (`adoptServerCopy`,
- * TT-7913), which then has a server id.
- *
- * Local-only records are never sent through Orbit's remote queue: the server
- * has no row for them, and the drain is what creates one.
- */
+/** ADR 0016: an offline web take gets a local-only mediafile so later steps
+ * (e.g. LWC) can play it. Never sent by the remote queue: the drain creates
+ * it (TT-7907, TT-7913). See docs/offline-sync.md. */
 
 type Lookup = Pick<Memory, 'cache'> & { keyMap?: RecordKeyMap };
 
@@ -56,11 +44,8 @@ export interface LocalOnlySplit {
   toSend: RecordTransform | undefined;
   /** Local-only mediafiles this transform removes (their blobs must go too). */
   removedLocalOnly: string[];
-  /**
-   * Kept-out changes to a take that was already local-only, and links from
-   * other records to one: each is replayed once the take has a server row,
-   * so offline edits are not lost.
-   */
+  /** Kept-out changes to a local-only take, and links to one: replayed once
+   * the take has a server row, so offline edits are not lost. */
   held: HeldOp[];
 }
 
@@ -70,12 +55,9 @@ export interface HeldOp {
   op: RecordOperation;
 }
 
-/**
- * Splits a memory→remote transform: operations on local-only mediafiles stay
- * on this device. Called from `beforeUpdate`, so a record added by this same
- * transform is not in the cache yet; it is recognised from the addRecord op.
- * Keeps the transform id, so updateError can still roll back by id.
- */
+/** Splits a memory→remote transform; local-only ops stay here. In
+ * `beforeUpdate` a record this transform adds isn't cached yet (see its op).
+ * Keeps the transform id so updateError can still roll back by id. */
 const localIdsIn = (memory: Lookup, ops: RecordOperation[]): Set<string> => {
   const ids = new Set<string>();
   for (const op of ops) {
@@ -150,15 +132,9 @@ export const splitLocalOnlyOps = (
   };
 };
 
-/**
- * Attributes of a take that its upload sets on the server row, or that only
- * mean something on this device (a `local-media:` audio path, the -1 the
- * local record uses for "no id", and so on). A held `updateRecord` of the
- * take re-asserts every attribute of the local-only record, so these are
- * left out of its replay: sent as they are, they overwrite the server's file
- * fields with local ones, or name a row that does not exist (the server then
- * fails to persist the change).
- */
+/** Take attributes the upload sets, or that are device-only (local-media:
+ * path, -1 for "no id"). Left out of a held update's replay: else they clobber
+ * the server's file fields or name a missing row, failing the save. */
 const UPLOAD_OWNED_ATTRIBUTES = new Set([
   'audioUrl',
   's3file',
@@ -182,11 +158,8 @@ const UPLOAD_OWNED_ATTRIBUTES = new Set([
   'sourceMediaId',
 ]);
 
-/**
- * A held `updateRecord` of the take itself, keeping only what the user
- * changed. Its links are left out too: the upload's POST set them, and a
- * link edit is its own held `replaceRelatedRecord`.
- */
+/** A held `updateRecord` of the take, keeping only user edits. Links are left
+ * out: the upload's POST set them; a link edit is its own held op. */
 const userEditsOf = (rec: Partial<InitializedRecord>) => {
   const attributes = Object.fromEntries(
     Object.entries(rec.attributes ?? {}).filter(
@@ -197,14 +170,9 @@ const userEditsOf = (rec: Partial<InitializedRecord>) => {
   return { ...rest, attributes };
 };
 
-/**
- * The held changes of one take, ready to replay once it is on the server:
- * every reference to the take names `serverRecordId` instead, the record in
- * memory that now stands for the server row. Replayed through memory.update,
- * they reach the server through the remote queue. Changes to records
- * removed since are left out, and so is a held create the server already
- * has (a queue-built ITF sends it with the take).
- */
+/** A take's held changes, retargeted to `serverRecordId`, to replay through
+ * the remote queue. Skips records removed since, and held creates the server
+ * already has (a queue-built ITF sends them with the take). */
 export const heldOpsToReplay = (
   memory: Lookup,
   held: HeldOp[],
@@ -246,10 +214,8 @@ export const heldOpsToReplay = (
   });
 };
 
-/**
- * Upload Pending key `nextUpload` hands back (in its failure `data`) when a
- * web take never reached the server but is saved on this device.
- */
+/** Upload Pending key `nextUpload` hands back (in its failure `data`) when a
+ * web take never reached the server but is saved on this device. */
 export const savedOnDeviceKey = (data: unknown): string | undefined => {
   const key = (data as { uploadPendingKey?: unknown } | undefined)
     ?.uploadPendingKey;
@@ -269,13 +235,9 @@ const remoteIdByOfflineId = (
     : undefined;
 };
 
-/**
- * Server id for `id` when it names a mediafile, else `id` unchanged. A take's
- * Upload Pending key resolves through the server row sent with it as
- * `offlineId`, which outlives the local-only record. Returns undefined when
- * `id` is a local-only mediafile not yet on the server, so a recording linked
- * to it must wait.
- */
+/** Server id for a mediafile `id`; a take key resolves via its row's
+ * `offlineId`, which outlives the local-only record. Undefined while the take
+ * is not on the server, so a recording linked to it waits. */
 export const resolveMediafileIdForServer = (
   memory: Lookup,
   id: string | undefined
@@ -294,14 +256,9 @@ export interface PendingRecordIds {
   sourceMediaId?: unknown;
 }
 
-/**
- * The Upload Pending record with the ids it names as the server knows them,
- * or undefined while one of them is not on the server yet, so the drain
- * waits for a later pass. A take recorded offline names a record by local id
- * when that record was made offline too: a passage added to the sheet
- * offline (sent by the remote queue), or another take (e.g. the Careful
- * Speech take an LWC translation was recorded against).
- */
+/** The record with server ids, or undefined (drain waits) while one is not on
+ * the server: a passage added offline, or another take (e.g. the Careful
+ * Speech take an LWC translation was recorded against). */
 export const resolvePendingRecordForServer = <T extends PendingRecordIds>(
   memory: Lookup,
   record: T

@@ -35,30 +35,14 @@ const localEntryName = (full: string, folder?: string, base?: string) => {
   return entryName(dir + (base || full.split(/[\\/]/).pop() || ''));
 };
 
-/**
- * adm-zip sorts entries by lowercased name when it writes, and the server's
- * ITF import works through `data/` files in that order (A_users before
- * D_projects ...). jszip keeps insertion order, so sort the same way here.
- */
+// The server imports `data/` files in adm-zip's order (lowercased name, so
+// A_users before D_projects); jszip keeps insertion order, so sort to match.
 const byAdmZipOrder = (a: string, b: string) =>
   a.toLowerCase().localeCompare(b.toLowerCase());
 
-/**
- * A jszip version of the Electron `zip*` IPC calls (electron/main/zipStore.ts)
- * so the web build can make an ITF with the same entries: same names, order,
- * comments, compression (deflate, stored when empty), and nested zips added
- * as zip-file entries.
- *
- * Web has no filesystem, so:
- * - `zipAddLocal` gets its bytes from `readLocal` (the web ITF reads the
- *   Local Media Blob store).
- * - `zipOpen(path)` rejects: no archive can be opened from disk.
- * - `zipWrite` writes nothing and resolves false. electronExport's ITFSYNC
- *   path calls it to keep a desktop copy of the backup zip; the web caller
- *   uses `zipToBuffer` instead.
- *
- * Every entry is held in memory until `zipClose`.
- */
+/** jszip twin of electron/main/zipStore.ts, so web makes an identical ITF.
+ *  No filesystem: `zipAddLocal` reads `readLocal`, `zipOpen` rejects, and
+ *  `zipWrite` resolves false (use `zipToBuffer`). Entries stay in memory. */
 export function createWebZip(readLocal: ReadLocal): ItfZipApi {
   const zips = new Map<string, Map<string, Entry>>();
   let next = 0;

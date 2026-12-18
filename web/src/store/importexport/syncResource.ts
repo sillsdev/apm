@@ -17,15 +17,9 @@ export interface SyncResource {
   >;
 }
 
-/**
- * TT-7928: a record as the server's sync import (lambda ItfFullSync) reads
- * it. The serializer writes server ids, so a record made on this device, and
- * a link to one, would go without an id; the import then adds the row with
- * no offline-id, the data-changes pull can't match it to the local record
- * (adoptServerCopy), and the device keeps both. Each missing id is filled
- * with the local id instead, as the queue-built ITF writes it (buildQueueItf.ts
- * resourceWriter). Server ids are left as they are.
- */
+/** TT-7928: fills missing ids (records made here, links to them) with the
+ * local id, as buildQueueItf does; without an offline-id the pull can't match
+ * the server row (adoptServerCopy) and the device keeps both. */
 export const syncResource = (
   ser: JSONAPIResourceSerializer,
   record: InitializedRecord
@@ -54,11 +48,9 @@ export const syncResource = (
   return resource;
 };
 
-/**
- * TT-7904: a server row deleted in desktop offline mode, as the queue-built
- * ITF writes a remove (buildQueueItf attributesOf): the server id, archived.
- * The record is gone locally, so only its type and server id are known.
- */
+/** TT-7904: a server row deleted in desktop offline mode, written as
+ * buildQueueItf writes a remove: server id, archived. Only type and server id
+ * are known, as the record is gone locally. */
 export const archivedResource = (
   ser: JSONAPIResourceSerializer,
   row: Pick<OfflineDelete, 'type' | 'remoteId'>

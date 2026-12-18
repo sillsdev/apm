@@ -6,10 +6,9 @@ import {
 } from '@orbit/records';
 import { completePendingUploadRetry } from './completePendingUploadRetry';
 
-// TT-7907: the drain sends the Upload Pending key as the mediafile's offline
-// id. When the pull brings the server row in, the local-only record with that
-// id gives way to it (the offline-id rule DeleteLocalCopy applies), so only
-// one mediafile is left.
+// TT-7907: the drain sends the Upload Pending key as offline id, so the pulled
+// server row replaces the local-only record (DeleteLocalCopy's offline-id
+// rule), leaving one mediafile.
 
 const mockPullTableList = jest.fn();
 // Held offline edits have their own suite (heldEdits); none here.

@@ -86,7 +86,7 @@ describe('settleUploadPendingFromItf (TT-7913)', () => {
 
   it('keeps every take the ITF carried, though they share a recording identity', async () => {
     // Two takes of one passage the ITF sent as rows of their own, and an
-    // earlier attempt of the same upload that it did not carry.
+    // earlier attempt of the same upload (same size) that it did not carry.
     await save('k1', 'same.webm');
     await save('k2', 'same.webm');
     await save('k0', 'same.webm');

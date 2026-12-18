@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
 import Axios from 'axios';
 import { UploadType } from '../../components/UploadType';
 import { type MediaFileAttributes } from '../../model';
@@ -6,10 +5,9 @@ import type { PendingUploadRecord } from './pendingMediaUploads';
 import { nextUpload } from './actions';
 import { loadPendingMediaUploads } from './pendingMediaUploads';
 
-// TT-7909: desktop Pending Uploads rows carry an offline id. Network drops
-// during "Retry all" made the server create a second mediafile for the same
-// take; with the offline id the server hands back the row it already made,
-// and a row whose audio already reached S3 is not sent again.
+// TT-7909: desktop Pending Uploads rows carry an offline id, so a dropped
+// "Retry all" gets back the mediafile the server already made, not a second
+// one, and audio that already reached S3 is not sent again.
 
 jest.mock('../../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', sizeLimit: '500' },

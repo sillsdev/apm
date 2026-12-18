@@ -21,10 +21,8 @@ export interface ZipShape {
 const EOCD_SIG = 0x06054b50;
 const CEN_SIG = 0x02014b50;
 
-/**
- * Entry names and compression methods in central-directory order, which is
- * the order .NET's ZipArchive.Entries (the server importer) iterates.
- */
+/** Entry names and compression methods in central-directory order, which is
+ * the order .NET's ZipArchive.Entries (the server importer) iterates. */
 const centralDirectory = (buf: Uint8Array) => {
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   let eocd = buf.length - 22;

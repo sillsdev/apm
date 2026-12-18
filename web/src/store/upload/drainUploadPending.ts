@@ -6,23 +6,16 @@ import type { UploadPendingResult } from './uploadPendingResult';
 
 /** How a drain pass ended. */
 export interface UploadPendingDrainPass {
-  /**
-   * The pass ended early: a take failed transiently (the network is likely
-   * down again), or a catch-up ITF held the drain.
-   */
+  /** Ended early: a take failed transiently (network likely down again), or
+   *  a catch-up ITF held the drain. */
   stopped: boolean;
   /** Takes left for a later pass because they were not ready. */
   notReady: ReadonlySet<string>;
 }
 
-/**
- * Uploads entries one at a time, oldest first. A take that is not ready or
- * that the server refused for good doesn't hold up the ones behind it
- * (TT-7904); a transient failure stops the drain, since the network is likely
- * down again and the next `online` event resumes it. TT-7913: `held` is asked
- * before each take; when it says so (a catch-up ITF is deciding or sending)
- * the drain stops there, and the run's end requests the next one.
- */
+/** Not-ready or refused takes don't block those behind (TT-7904); a transient
+ *  failure stops, as the next `online` resumes. TT-7913: `held` (a catch-up
+ *  ITF is running) stops before a take; the run's end requests the next. */
 export const drainUploadPending = async (
   entries: UploadPendingEntry[],
   upload: (entry: UploadPendingEntry) => Promise<UploadPendingResult>,
@@ -45,13 +38,9 @@ const hasWebLocks = (): boolean =>
 const drainLockName = (projectId: string): string =>
   `upload-pending-drain:${projectId}`;
 
-/**
- * Runs `drain` while holding this project's Web Lock, so two tabs never drain
- * the same project at once: upload claims live in each tab's memory, and two
- * drains would upload the same blob. Returns `busy` without draining when
- * another tab holds the lock, since its drain covers the same blobs. Runs
- * unlocked where Web Locks is missing (Safari before 15.4, jsdom).
- */
+/** Upload claims are per tab, so a project Web Lock keeps two tabs from
+ *  uploading the same blob; `busy` when another tab drains. Unlocked where
+ *  Web Locks is missing (Safari before 15.4, jsdom). */
 export const withProjectDrainLock = async <T>(
   projectId: string,
   drain: () => Promise<T>,
@@ -65,13 +54,9 @@ export const withProjectDrainLock = async <T>(
   );
 };
 
-/**
- * Like withProjectDrainLock, but waits for the lock instead of giving up
- * (TT-7904). For uploads the user started (the leave gate's Upload all, the
- * Pending Uploads dialog's Retry): they must not run beside a drain in this
- * or another tab, yet must still run once that drain ends, since it may have
- * skipped the takes the user asked for.
- */
+/** Waits for the lock (TT-7904): user-started uploads (Upload all, Retry)
+ *  must not run beside a drain, yet must still run after it, since it may
+ *  have skipped the takes asked for. */
 export const waitForProjectDrainLock = async <T>(
   projectId: string,
   drain: () => Promise<T>

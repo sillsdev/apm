@@ -29,19 +29,15 @@ export interface WebCatchUpEnv {
 
 type MemoryLookup = Pick<Memory, 'cache'> & { keyMap?: RecordKeyMap };
 
-/**
- * The last successful data-changes time: the server reports a conflict for a
- * row it changed after it (the ITF's source date).
- */
+/** The last successful data-changes time: the server reports a conflict for a
+ * row it changed after it (the ITF's source date). */
 export const lastDataChangesTime = (): string | undefined => {
   const iso = localStorage.getItem(localUserKey(LocalKey.time));
   return iso && !Number.isNaN(Date.parse(iso)) ? iso : undefined;
 };
 
-/**
- * Server id of the mediafile a take (Upload Pending key) became, once the
- * pull has brought the row carrying the key as its offlineId.
- */
+/** Server id of the mediafile a take (Upload Pending key) became, once the
+ * pull has brought the row carrying the key as its offlineId. */
 export const serverMediafileId = (
   memory: MemoryLookup,
   key: string
@@ -61,12 +57,8 @@ type WebRunnerParts = Required<
   >
 >;
 
-/**
- * TT-7913: the web parts of the reconnect ITF runner. The desktop runner
- * supplies the rest (upload, replay, busy, errors). The ITF comes from
- * exportReconnectItf, cut off (while it is the snapshot export) at the
- * data-changes time read when the run starts.
- */
+/** TT-7913: web parts of the reconnect ITF runner. The snapshot ITF is cut off
+ * at the data-changes time read when the run starts. */
 export function webCatchUpRunnerParts({
   env,
   showReport,

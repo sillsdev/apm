@@ -24,10 +24,8 @@ interface IProps {
   enabled: boolean;
   performedBy: string;
   mimeType?: string;
-  /**
-   * The audio is stored as mediafile `mediaId`: a server id, or offline on
-   * web the Upload Pending key its local-only mediafile uses.
-   */
+  /** `mediaId` is a server id, or offline on web the Upload Pending key its
+   *  local-only mediafile uses. */
   onStored: (blob: Blob, mediaId: string) => void;
 }
 

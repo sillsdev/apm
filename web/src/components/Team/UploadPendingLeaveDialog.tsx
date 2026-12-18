@@ -1,9 +1,6 @@
-/**
- * Two-step leave gate for web Upload Pending (ADR 0017 / step 05):
- * 1) prompt to upload all before leaving
- * 2) on decline, data-loss warning; confirm discards that project's Upload Pending
- * Cancel at either step keeps the Upload Pending.
- */
+/** Two-step web Upload Pending leave gate (ADR 0017 / step 05): upload-all
+ * prompt, then on decline a data-loss warning whose confirm discards the
+ * project's Upload Pending. Cancel at either step keeps it. */
 import {
   Dialog,
   DialogActions,
@@ -15,11 +12,8 @@ import { shallowEqual, useSelector } from 'react-redux';
 import { Button } from '../../control/Button';
 import { mediaTabSelector, sharedSelector } from '../../selector';
 
-/**
- * `afterSwitch`: another project was opened without passing the gate (a
- * deep link or a reload into a different project), so the prompt is about the
- * previous project.
- */
+/** `afterSwitch`: another project was opened without passing the gate (deep
+ * link or reload), so the prompt is about the previous project. */
 export type UploadPendingLeaveReason = 'switch' | 'logout' | 'afterSwitch';
 
 export type UploadPendingLeavePhase = 'prompt' | 'warn';

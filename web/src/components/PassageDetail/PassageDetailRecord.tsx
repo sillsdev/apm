@@ -276,10 +276,8 @@ export function PassageDetailRecord() {
     }
   };
 
-  /**
-   * `keep`: ids of takes just stored, to spare (web: Upload Pending blob
-   * keys; desktop: server ids, see clearPendingUploads).
-   */
+  /** `keep`: ids of takes just stored, to spare (web: Upload Pending blob
+   * keys; desktop: server ids, see clearPendingUploads). */
   const clearPassagePending = (
     filter?: Parameters<typeof clearPendingUploads>[3],
     keep?: readonly string[]

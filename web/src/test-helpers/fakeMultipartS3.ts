@@ -9,10 +9,8 @@ interface FakeUpload {
   parts: Map<number, { etag: string; body: Blob }>;
 }
 
-/**
- * In-memory S3 behind the lambda's multipart endpoints. `down` holds part
- * numbers whose PUT fails like a dropped connection (status 0).
- */
+/** In-memory S3 behind the lambda's multipart endpoints. `down` holds part
+ * numbers whose PUT fails like a dropped connection (status 0). */
 export const fakeS3 = () => {
   const uploads = new Map<string, FakeUpload>();
   const completed = new Map<string, Blob>();

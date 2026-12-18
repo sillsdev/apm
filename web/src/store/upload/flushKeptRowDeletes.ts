@@ -13,12 +13,9 @@ const SEND_AGAIN = new Set([401, 408, 429]);
 const keepAfterFailure = (status: number | undefined): boolean =>
   status === undefined || status >= 500 || SEND_AGAIN.has(status);
 
-/**
- * Sends every queued kept-row delete. One the server confirms, or that finds
- * the row already gone, leaves the queue; one that couldn't get through stays
- * for the next flush. Any other refusal (e.g. 403) can never succeed, so it is
- * reported and dropped rather than retried forever.
- */
+/** A delete confirmed or finding the row gone leaves the queue; one that
+ * couldn't get through stays. Any other refusal (e.g. 403) can never
+ * succeed, so it is reported and dropped rather than retried forever. */
 export const flushKeptRowDeletes = async (token: string): Promise<void> => {
   if (!token) return;
   const done: string[] = [];

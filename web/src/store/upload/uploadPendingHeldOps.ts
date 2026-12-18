@@ -1,9 +1,6 @@
-/**
- * Changes held on a local-only take's Upload Pending row (see
- * splitLocalOnlyOps): edits to the take, and links to it from other records,
- * kept until the take is on the server and they can be replayed. Kept apart
- * from uploadPendingBlobs so the replay paths need only the blob store.
- */
+/** Changes held on a local-only take's Upload Pending row (splitLocalOnlyOps)
+ * until it is on the server. Apart from uploadPendingBlobs so the replay
+ * paths need only the blob store. */
 import type Memory from '@orbit/memory';
 import type { RecordOperation } from '@orbit/records';
 import { heldOpsToReplay } from '../../crud/localOnlyMedia';
@@ -17,10 +14,8 @@ const heldIn = (request: unknown): RecordOperation[] => {
   return Array.isArray(held) ? (held as RecordOperation[]) : [];
 };
 
-/**
- * Keeps changes to a local-only take, or links to it, on its row until the
- * take is on the server. A take with no row (discarded) needs none.
- */
+/** Keeps changes to a local-only take, or links to it, on its row until the
+ * take is on the server. A take with no row (discarded) needs none. */
 export const holdUploadPendingOps = async (
   key: string,
   ops: RecordOperation[]
@@ -39,10 +34,8 @@ export const uploadPendingHeldOps = async (
 ): Promise<RecordOperation[]> =>
   heldIn((await getLocalMediaBlob(key))?.uploadRequest);
 
-/**
- * Forgets the first `count` held changes once they are replayed; any held
- * since stay for the next replay.
- */
+/** Forgets the first `count` held changes once they are replayed; any held
+ * since stay for the next replay. */
 export const clearUploadPendingHeldOps = async (
   key: string,
   count: number
@@ -55,12 +48,9 @@ export const clearUploadPendingHeldOps = async (
   });
 };
 
-/**
- * Once the take whose blob key is `key` is on the server, sends what was
- * changed on this device while it was local-only (its edits, and links to it
- * from other records) onto `recordId`, the record that now stands for the
- * server row. memory.update sends them through the remote queue.
- */
+/** Once take `key` is on the server, replays its held changes onto
+ * `recordId`, the record now standing for the server row; memory.update
+ * sends them through the remote queue. */
 export const replayUploadPendingHeldOps = async (
   memory: Memory,
   key: string,

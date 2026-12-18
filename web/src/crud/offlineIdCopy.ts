@@ -16,12 +16,8 @@ export const offlineIdOf = (
   return typeof id === 'string' && id !== '' ? id : undefined;
 };
 
-/**
- * Offline-id rule: a record created on this device is sent with its local id
- * as `offlineId`. When the server record comes back carrying that id, it
- * replaces the local copy. Returns the operation that removes the local copy,
- * or undefined when no such copy is in memory.
- */
+/** Offline-id rule: a server record carrying a local id as `offlineId`
+ *  replaces that local copy. Undefined when no such copy is in memory. */
 export const localCopyRemoval = (
   memory: Memory,
   serverRecord: InitializedRecord,
@@ -43,18 +39,9 @@ export interface ServerCopyAdoption {
   local: Pick<InitializedRecord, 'type' | 'id' | 'keys'>;
 }
 
-/**
- * TT-7913: the queue-built ITF creates server rows for records added on this
- * device and keeps each local id as the row's offline-id. When the
- * data-changes pull brings such a row down, the deserializer gives it a new
- * Orbit id. The local record takes it over instead: what points at the
- * pulled copy is pointed at the local record, the local record gets the
- * server's keys, attributes and relationships, and the pulled copy goes. The
- * local id stays valid for everything that holds it (other local records,
- * offline projects, the open plan), and the caller maps the server id to it.
- *
- * Undefined when the pulled record is no copy of a local one.
- */
+/** TT-7913: a pulled copy of a local record (by offline-id) merges into the
+ *  local one, so the local id stays valid for all that holds it; see
+ *  docs/offline-sync.md. Undefined when the pulled record copies none. */
 export const adoptServerCopy = (
   memory: Memory,
   pulled: RecordIdentity,

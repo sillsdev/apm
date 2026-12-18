@@ -37,11 +37,8 @@ export const checkOnDevice = async (
   };
 };
 
-/**
- * Is there room on the device to download this many bytes? Web offline prep
- * writes to IndexedDB, so it stops before filling the quota. Desktop does not
- * check.
- */
+/** Room to download this many bytes? Web offline prep writes to IndexedDB, so
+ * it stops before filling the quota. Desktop does not check. */
 export const hasRoomToDownload = async (
   bytes: number,
   errorReporter: ErrorReporter

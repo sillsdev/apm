@@ -1,7 +1,5 @@
-/**
- * Web Pending Uploads dialog over Upload Pending blobs (TT-7904): a take the
- * server refused shows why, and Retry sends it again.
- */
+/** Web Pending Uploads dialog (TT-7904): a take the server refused shows
+ *  why, and Retry sends it again. */
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { UploadType } from '../UploadType';
 import type { UploadPendingEntry } from '../../store/upload/uploadPendingBlobs';

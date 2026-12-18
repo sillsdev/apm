@@ -1,8 +1,5 @@
-/**
- * Prefix of the non-http path `fetchUrl` returns on web when the media is
- * stored as a Local Media Blob (ADR 0017). It stays a string because
- * `fetchUrl` shares its `string` result with desktop file paths and cloud urls.
- */
+/** Prefix `fetchUrl` gives a Local Media Blob path on web (ADR 0017); a string
+ * since `fetchUrl` also returns desktop file paths and cloud urls. */
 const LOCAL_MEDIA_PATH_PREFIX = 'local-media:';
 
 export const localMediaPath = (mediafileId: string): string =>

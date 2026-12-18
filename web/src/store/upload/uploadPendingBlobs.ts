@@ -1,10 +1,6 @@
-/**
- * Web Upload Pending queue. On web the Local Media Blob store is the source
- * of truth for Upload Pending (ADR 0016): each new recording is saved there
- * before the cloud attempt, stays `uploadPending` until the cloud confirms
- * it, and is then marked Cloud-backed and kept. Desktop keeps its own queue in
- * `pendingMediaUploads.ts` (localStorage rows pointing at media-folder files).
- */
+/** Web Upload Pending queue: Local Media Blobs are its source of truth (ADR
+ * 0016), saved before the cloud attempt and kept Cloud-backed after. Desktop
+ * uses `pendingMediaUploads.ts`. */
 
 import type { RecordOperation } from '@orbit/records';
 import bugsnagClient from '../../auth/bugsnagClient';
@@ -41,10 +37,8 @@ export {
   whenUploadPendingIdle,
 } from './uploadPendingClaims';
 
-/**
- * Same-tab notify for the Team badge. IndexedDB has no `storage` event, and
- * Node tests have no `window`, so listeners live in-process.
- */
+/** Same-tab notify for the Team badge. IndexedDB has no `storage` event, and
+ * Node tests have no `window`, so listeners live in-process. */
 const uploadPendingListeners = new Set<() => void>();
 
 const notifyUploadPendingChanged = (): void => {
@@ -66,27 +60,17 @@ export interface UploadPendingRequest {
   uploadType: UploadType;
   record: PendingUploadMediaRecord;
   restore?: PendingUploadRestore;
-  /**
-   * Server mediafile a failed PUT left without audio (TT-7907). Kept so the
-   * drain PUTs to it; deleted if the user discards the take.
-   */
+  /** Server mediafile a failed PUT left without audio (TT-7907). Kept so the
+   * drain PUTs to it; deleted if the user discards the take. */
   keptMediafileId?: string;
-  /**
-   * Server mediafile whose audio PUT finished for this take (TT-7904), as
-   * desktop's `PendingUploadRecord.audioSentTo`. A later attempt whose POST
-   * gets the same row back (same offline id) skips the PUT.
-   */
+  /** Server mediafile this take's audio PUT reached (TT-7904), as desktop's
+   * `audioSentTo`: a later POST getting that row back skips the PUT. */
   audioSentTo?: string;
-  /**
-   * HTTP status of the server's refusal that parked this take (TT-7904,
-   * see UploadPendingResult). Drains skip it; any new attempt (a user Retry
-   * re-saves the blob) clears it.
-   */
+  /** HTTP status of the refusal that parked this take (TT-7904, see
+   * UploadPendingResult). Drains skip it; a new attempt clears it. */
   parkedStatus?: number;
-  /**
-   * Changes made to this take, or links made to it, while it was local-only
-   * (splitLocalOnlyOps). Replayed once the take is on the server.
-   */
+  /** Changes to, or links to, this take while local-only (splitLocalOnlyOps).
+   * Replayed once the take is on the server. */
   held?: RecordOperation[];
 }
 
@@ -129,13 +113,9 @@ export const isUploadPendingRequest = (
   );
 };
 
-/**
- * The take's file name now. Save makes an autosave permanent by renaming its
- * mediafile; for a take not on the server yet that rename is held here
- * (splitLocalOnlyOps), so the name it was recorded under is out of date.
- * Read from `held`, not written over the request: an attempt already running
- * saves the blob again from the request it started with.
- */
+/** The take's name now, as Save's rename of an autosave is held (see
+ * splitLocalOnlyOps). Read from `held`, not written to the request: a running
+ * attempt re-saves the blob from the request it started with. */
 const currentFileName = (
   key: string,
   { record, held }: UploadPendingRequest
@@ -195,14 +175,9 @@ const toEntry = (row: LocalMediaBlobRecord): UploadPendingEntry | undefined => {
   };
 };
 
-/**
- * Upload Pending entries for one project, oldest first: what the drain and
- * the leave gate upload. Leaves out project resources an earlier build saved
- * (a project resource is no longer Upload Pending): their section resources
- * are made in the Configure step, so uploading one again would leave a
- * mediafile nothing points to. The Pending Uploads dialog still lists them,
- * so they can be discarded.
- */
+/** A project's entries for the drain and leave gate, oldest first. Skips
+ * project resources an older build saved: re-uploading one leaves an orphan
+ * mediafile. The Pending Uploads dialog still lists them for discard. */
 export const listUploadPendingEntries = async (
   projectId: string
 ): Promise<UploadPendingEntry[]> =>
@@ -214,12 +189,9 @@ export const listUploadPendingEntries = async (
         e !== undefined && e.request.uploadType !== UploadType.ProjectResource
     );
 
-/**
- * Upload Pending entries in any of `projectIds`, oldest first (Team badge /
- * dialog). Callers pass the signed-in user's projects, so another user's
- * recordings on a shared device are neither shown nor uploaded with this
- * user's token.
- */
+/** Upload Pending entries in `projectIds`, oldest first (Team badge/dialog).
+ * Callers pass the user's projects so another user's takes on a shared
+ * device are neither shown nor uploaded with this user's token. */
 export const listUploadPendingEntriesForProjects = async (
   projectIds: ReadonlySet<string>
 ): Promise<UploadPendingEntry[]> =>
@@ -237,15 +209,9 @@ export const uploadPendingBlobCountForProjects = async (
     projectIds.has(row.projectId)
   ).length;
 
-/**
- * Key of an Upload Pending blob already saved for this recording identity, so
- * a retried Save replaces it instead of adding a second copy (TT-7365).
- * Requires a passage, for the reason given on `findPendingUploadIdForIdentity`.
- * TT-7904: every recording of a passage gets the same file name, so a blob of
- * another size is another recording, not this one saved again: it keeps its
- * own key (its own offline id and server row), as desktop does
- * (`pendingUploadOfflineFields`).
- */
+/** Key a retried Save reuses (TT-7365); needs a passage, see
+ * `findPendingUploadIdForIdentity`. TT-7904: names repeat per passage, so
+ * size must match too, as desktop `pendingUploadOfflineFields` does. */
 export const findUploadPendingKeyForIdentity = async (
   projectId: string,
   identity: PendingUploadIdentity,
@@ -272,14 +238,9 @@ export const hasUploadPendingForPassage = async (
   );
 };
 
-/**
- * Drops Upload Pending blobs for this passage (replace-pending / clear
- * recording). Skips keys uploading in this tab. Optional `filter` matches
- * desktop `clearPendingUploads` (e.g. autosave-only). `keep` names blobs to
- * spare: a file just imported or recorded offline is saved as one, and is the
- * only copy of its audio. Queues the delete of the cloud row a failed PUT
- * kept for each dropped take, as a discard does (TT-7907).
- */
+/** Drops this passage's Upload Pending blobs, except in-flight and `keep` ones
+ * (a just-saved file is the only copy of its audio); `filter` as desktop
+ * `clearPendingUploads`. Queues kept-row deletes, as discard does (TT-7907) */
 export const clearUploadPendingForPassage = async (
   projectId: string,
   query: { planId: string; passageId: string; artifactTypeId?: string | null },
@@ -306,12 +267,9 @@ export const clearUploadPendingForPassage = async (
   if (toClear.length > 0) notifyUploadPendingChanged();
 };
 
-/**
- * Deletes the blob only while it is still Upload Pending, and gives the
- * cloud row a failed PUT kept for it as it was at the delete (TT-7907), so
- * a take another tab just finished is neither deleted nor has its row
- * deleted. Undefined when nothing was deleted.
- */
+/** Deletes the blob only while still Upload Pending, returning its kept row
+ * as at the delete (TT-7907), so a take another tab just finished keeps both.
+ * Undefined when nothing was deleted. */
 const dropUploadPendingBlob = async (
   key: string
 ): Promise<{ keptRow?: string } | undefined> => {
@@ -325,11 +283,8 @@ const dropUploadPendingBlob = async (
   return isServerMediafileId(keptRow) ? { keptRow } : {};
 };
 
-/**
- * Explicit discard of one Upload Pending Local Media Blob (dialog dismiss).
- * Call only after a user-confirmed data-loss warning (ADR 0017 / step 05).
- * False when the take is no longer Upload Pending (it reached the cloud).
- */
+/** Discards one Upload Pending blob, only after a user-confirmed data-loss
+ * warning (ADR 0017 / step 05). False once the take reached the cloud. */
 export const discardUploadPendingBlob = async (
   key: string
 ): Promise<boolean> => {
@@ -343,12 +298,9 @@ export const discardUploadPendingBlob = async (
   return true;
 };
 
-/**
- * The cloud row a failed PUT kept for this still-pending take (TT-7907), to
- * delete when the take is discarded. None for a take that is uploading now
- * (that upload may PUT to the same row; `evenInFlight` is for that upload's
- * own re-save) or already Cloud-backed.
- */
+/** The row a failed PUT kept for this pending take (TT-7907), deleted on
+ * discard. None once Cloud-backed or while uploading (that upload may PUT to
+ * it; `evenInFlight` is for its own re-save). */
 const keptMediafileIdOf = async (
   key: string,
   options: { evenInFlight?: boolean } = {}
@@ -367,11 +319,8 @@ const heldOpsOf = async (key: string): Promise<RecordOperation[]> => {
   return Array.isArray(held) ? (held as RecordOperation[]) : [];
 };
 
-/**
- * Explicit discard of Upload Pending Local Media Blobs for `projectId`.
- * Call only after a user-confirmed data-loss warning (ADR 0017 / step 05).
- * Never used by free-space or automatic Cloud-backed eviction.
- */
+/** Discards `projectId`'s Upload Pending blobs, only after a user-confirmed
+ * data-loss warning (ADR 0017 / step 05); never used by eviction. */
 export const discardUploadPendingForProject = async (
   projectId: string
 ): Promise<number> => {
@@ -387,20 +336,16 @@ export const discardUploadPendingForProject = async (
 
 export const newUploadPendingKey = (): string => randomId();
 
-/**
- * Saves the recording as an Upload Pending Local Media Blob. Resolves only
- * after a strict commit, so the caller may then attempt the cloud upload
- * knowing the device copy survives a crash or reload.
- */
+/** Saves the recording as an Upload Pending Local Media Blob. Resolves only
+ * after a strict commit, so the device copy survives a crash or reload
+ * before the cloud upload is tried. */
 export const saveUploadPendingBlob = async (args: {
   key: string;
   projectId: string;
   file: File;
   request: UploadPendingRequest;
-  /**
-   * A Retry of the stored take, so these are the bytes an earlier attempt
-   * sent. False for a Save, which may carry a new recording.
-   */
+  /** A Retry of the stored take, so these are the bytes an earlier attempt
+   * sent. False for a Save, which may carry a new recording. */
   isRetry?: boolean;
 }): Promise<void> => {
   const { key, projectId, file, request, isRetry = false } = args;
@@ -430,10 +375,8 @@ export const saveUploadPendingBlob = async (args: {
   notifyUploadPendingChanged();
 };
 
-/**
- * A cloud attempt failed; the blob stays Upload Pending for a later retry.
- * `keptMediafileId` is the server row a failed PUT kept for it (TT-7907).
- */
+/** A cloud attempt failed; the blob stays Upload Pending for a later retry.
+ * `keptMediafileId` is the server row a failed PUT kept for it (TT-7907). */
 export const recordUploadPendingFailure = async (
   key: string,
   keptMediafileId?: string
@@ -448,11 +391,9 @@ export const recordUploadPendingFailure = async (
     }));
 };
 
-/**
- * The PUT finished: note the row the audio reached, so a later attempt that
- * gets the same row back skips the PUT (TT-7904). That row now has audio, so
- * a discard must not delete it as a kept row (TT-7907).
- */
+/** Notes the row the PUT reached, so a later attempt getting it back skips
+ * the PUT (TT-7904); it now has audio, so it is no longer a kept row (TT-7907)
+ * for a discard to delete. */
 export const markUploadPendingAudioSent = async (
   key: string,
   mediafileId: string | undefined
@@ -476,10 +417,8 @@ export const uploadPendingAudioSentTo = async (
   return toEntry(row)?.request.audioSentTo;
 };
 
-/**
- * The server refused this take for good: park it so drains skip it until
- * the user retries (TT-7904). `statusNum` is shown to the user.
- */
+/** The server refused this take for good: park it so drains skip it until
+ * the user retries (TT-7904). `statusNum` is shown to the user. */
 export const parkUploadPending = async (
   key: string,
   statusNum: number
@@ -495,15 +434,9 @@ export const parkUploadPending = async (
 export const isUploadPendingParked = (entry: UploadPendingEntry): boolean =>
   entry.request.parkedStatus !== undefined;
 
-/**
- * Cloud confirmed the upload: mark the blob Cloud-backed under its mediafile
- * id and keep the bytes (ADR 0016). Other Upload Pending blobs for the same
- * passage-scoped recording identity were earlier attempts of this upload and
- * are removed, as `removeMatchingPendingUploads` does on desktop; leaving them
- * would upload the same audio again. Unlike desktop, removing them deletes
- * audio, so without a passage (where unrelated resources can share an
- * identity, PR #603 review) they are left alone.
- */
+/** Marks the blob Cloud-backed (ADR 0016) and drops earlier attempts of the
+ * same Save (identity and size, as findUploadPendingKeyForIdentity). A Retry
+ * drops none (TT-7904). */
 export const settleUploadPending = async (args: {
   key: string;
   mediafileId: string | undefined;
@@ -542,12 +475,9 @@ const NO_IDENTITY: PendingUploadIdentity = {
   originalFile: '',
 };
 
-/**
- * TT-7913 (Q9): a catch-up ITF carried these takes and the server confirmed
- * the import, so each still Upload Pending is settled as a drained upload is.
- * `serverIdFor` gives the mediafile's server id once the pull has brought the
- * row carrying the key as `offlineId`; until then the blob keeps its key.
- */
+/** TT-7913 (Q9): settles takes a confirmed catch-up ITF carried. `serverIdFor`
+ * gives the server id once the pull brings the row with the key as
+ * `offlineId`; until then the blob keeps its key. */
 export const settleUploadPendingFromItf = async (
   keys: readonly string[],
   serverIdFor: (key: string) => string | undefined

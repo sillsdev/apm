@@ -2,17 +2,9 @@ import type Memory from '@orbit/memory';
 import { offlineIdOf } from './offlineIdCopy';
 import { findRecord } from './tryFindRecord';
 
-/**
- * Ids the Local Media Blob of Orbit mediafile `id` may be stored under, in
- * lookup order (TT-7916). A downloaded blob is keyed by the Orbit id. A blob
- * this device uploaded is re-keyed to the server id when the cloud confirms
- * it (`settleUploadPending`), and keeps its Upload Pending key as
- * clientTempId. The record that plays it has neither as its id: an online
- * upload's record gets a new Orbit id, and a drained take's local-only record
- * is replaced by the pulled server row, which names the key only as
- * `offlineId` (TT-7907). Looking up all three finds the blob already on this
- * device instead of downloading a second copy.
- */
+/** TT-7916: ids a mediafile's Local Media Blob may be under, in lookup order:
+ * Orbit id, server id, and `offlineId` (TT-7907), since uploads re-key the
+ * blob; avoids downloading a second copy. See docs/offline-sync.md. */
 export const localMediaBlobIds = (
   memory: Memory | undefined,
   id: string

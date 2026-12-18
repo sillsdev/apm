@@ -53,11 +53,8 @@ interface TransformAttempts {
   heldNotified: boolean;
 }
 
-/**
- * The browser says it has no network (also true under DevTools "Offline").
- * A captive portal or dead Wi-Fi can still report online; those fall through
- * to the bounded retry below.
- */
+// True under DevTools "Offline" too. A captive portal or dead Wi-Fi can still
+// report online; those fall through to the bounded retry below.
 const isBrowserOffline = () =>
   typeof navigator !== 'undefined' && navigator.onLine === false;
 
@@ -154,16 +151,9 @@ export const updateError = ({
   };
   const strings = () => getStrings?.() ?? fallbackStrings;
 
-  /**
-   * Offline, or the queue held for a reconnect ITF (TT-7911): leave the task
-   * failed at the head of the queue, so it and every later edit wait in
-   * order, and keep the change in memory. Waiting is not failing, so the
-   * attempt never counts toward giving up. Each edit pushed meanwhile
-   * re-attempts the head and lands here again. useCheckOnline's
-   * offline→online edge (or the ITF's release) replays the queue in order.
-   * No timer here: a second retry() would reset an in-flight request and
-   * could send it twice. Afterwards the retry budget starts fresh.
-   */
+  // Offline or held (TT-7911): the task waits at the queue head, uncounted,
+  // until the reconnect edge or the ITF's release replays in order. No timer:
+  // a second retry() would reset an in-flight request and could send it twice.
   const waitForReconnect = (attempt: TransformAttempts): boolean => {
     if (!isBrowserOffline() && !isRemoteQueueHeld()) return false;
     attempt.count = 0;
@@ -198,11 +188,9 @@ export const updateError = ({
           orbitError(orbitRetry(null, strings().networkRetrySoon));
         const generation = getRemoteQueueHoldGeneration();
         setTimeout(() => {
-          // TT-7911: a hold that began meanwhile (disconnect or reconnect
-          // ITF) owns the queue, and its release replays it. This attempt
-          // was cut short by the hold, so it does not count.
-          // TT-7904: so is one whose network went meanwhile; the reconnect
-          // edge replays it or sends it in the catch-up ITF.
+          // A hold begun meanwhile owns the queue and its release replays it
+          // (TT-7911); a lost network leaves it to the reconnect edge
+          // (TT-7904). Either way this attempt does not count.
           if (
             isRemoteQueueHeld() ||
             generation !== getRemoteQueueHoldGeneration() ||

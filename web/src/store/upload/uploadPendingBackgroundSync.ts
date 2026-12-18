@@ -1,19 +1,6 @@
-/**
- * Background Sync nudge for Upload Pending (web, ADR 0016).
- *
- * The service worker cannot upload: it has no Auth0 token, presigned URL, or
- * Orbit. While offline the app registers a sync tag; when connectivity returns
- * the browser fires `sync` and `public/upload-pending-sync.js` asks one open
- * tab at a time to drain, waiting for its UploadPendingDrainReply. Upload
- * Pending that remains makes the sync fail, so the browser retries it later.
- * With no tab open nothing uploads; the next app open drains instead.
- *
- * The worker script is plain JS served outside the bundle, so it repeats the
- * tag and message literals below; `uploadPendingSyncWorker.test.ts` runs that
- * file against these constants. The service worker only exists in production
- * builds (`devOptions.enabled: false`): try it with `npm run build` then
- * `npm run serve`.
- */
+// Background Sync (ADR 0016): the worker has no token, so it asks a tab to
+// drain. public/upload-pending-sync.js repeats these literals (checked by its
+// test) and exists only in production builds; see docs/offline-sync.md.
 
 export const UPLOAD_PENDING_SYNC_TAG = 'upload-pending';
 
@@ -23,15 +10,9 @@ export type UploadPendingDrainMessage = {
   type: typeof UPLOAD_PENDING_DRAIN_MESSAGE;
 };
 
-/**
- * - `drained`: nothing is left that a retry now could upload for the tab's
- *   project. Takes the server refused (parked until the user retries) and
- *   takes not ready yet (DataChanges' drain after each sync retries those)
- *   may remain (TT-7904).
- * - `pending`: some is left (upload failed, offline, or still in flight).
- * - `skipped`: this tab cannot drain (no project or token, or another tab is
- *   draining that project), so the worker asks the next tab.
- */
+/** `drained`: only parked or not-ready takes are left (TT-7904); `pending`:
+ *  some is left; `skipped`: this tab can't drain (no project or token, or
+ *  another tab is draining), so the worker asks the next tab. */
 export type UploadPendingDrainResult = 'drained' | 'pending' | 'skipped';
 
 /** Sent back on the MessagePort that came with the drain message. */
@@ -55,12 +36,9 @@ const syncManagerOf = (registration: object): SyncManagerLike | undefined => {
   return sync as SyncManagerLike;
 };
 
-/**
- * Ask the browser to fire the Upload Pending sync when connectivity returns,
- * even if this tab has closed by then. Call it only while offline: online, the
- * sync fires at once and starts a second drain. Never rejects. Web only: in
- * Electron `navigator.serviceWorker.ready` never resolves.
- */
+/** Call only while offline: online, the sync fires at once and starts a second
+ *  drain. Never rejects. Web only: in Electron `navigator.serviceWorker.ready`
+ *  never resolves. */
 export const requestUploadPendingBackgroundSync = async (): Promise<void> => {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
     return;

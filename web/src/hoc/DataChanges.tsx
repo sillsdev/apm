@@ -76,10 +76,9 @@ export function DataChanges(props: PropsWithChildren) {
   const fetchUrlNow = useFetchUrlNow();
   // Web downloads one synced file at a time, after the previous one settles.
   const backgroundFill = useRef<Promise<void>>(Promise.resolve());
-  // Desktop keeps downloading every synced mediafile as before. Web default
-  // is lazy: media is stored when played (useFetchMediaUrl). Only offline
-  // intent on the open project fills during sync (ADR 0017), and that fill
-  // runs in the background so it never holds up the sync loop.
+  // Desktop downloads every synced mediafile; web stores media when played,
+  // except offline intent on the open project (ADR 0017), filled in the
+  // background so it never holds up the sync loop.
   const fetchUrl = useCallback(
     async (props: IFetchNowProps) => {
       if (isElectron) return fetchUrlNow(props);

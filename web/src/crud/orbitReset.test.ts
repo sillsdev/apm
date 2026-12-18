@@ -1,7 +1,5 @@
-/**
- * TT-7911: while a reconnect ITF runs, the queued offline edits it carries must
- * not be replayed. orbitReset is the shared replay path, so it waits.
- */
+/** TT-7911: queued edits a running reconnect ITF carries must not replay;
+ * orbitReset is the shared replay path, so it waits. */
 jest.mock('../utils/logErrorService', () => ({
   __esModule: true,
   default: jest.fn(),

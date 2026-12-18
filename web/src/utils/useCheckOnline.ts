@@ -113,11 +113,9 @@ export const useCheckOnline = (label: string) => {
           setOrbitRetries(OrbitNetworkErrorRetries);
         }
       } else {
-        // TT-7905: queued edits made after this drop must reach the server
-        // through an ITF on the next online start.
-        // TT-7904: on every offline answer, not only the first: a sheet Save
-        // checks the connection before its own edit is queued, so the queue
-        // can still be empty when the drop is noticed.
+        // TT-7905: edits queued after this drop go in an ITF next start.
+        // TT-7904: on every offline answer: a sheet Save checks the
+        // connection before its edit is queued, so the queue may be empty.
         markNeedItfSyncOnDisconnect({
           isElectron,
           offline: Boolean(getGlobal('offline')),

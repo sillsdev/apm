@@ -1,11 +1,8 @@
 import { render, waitFor } from '@testing-library/react';
 import PassageDetailPromptAdmin from './PassageDetailPromptAdmin';
 
-/**
- * Leaving the prompt step with an unsaved take and choosing not to save
- * clears the tool. That must discard only the unsaved take: the prompt
- * already saved for the section stays.
- */
+/** Not saving an unsaved take when leaving the prompt step discards only
+ * that take: the prompt already saved for the section stays. */
 
 const mockDeleteSectionResource = jest.fn().mockResolvedValue(undefined);
 const mockClearCompleted = jest.fn();

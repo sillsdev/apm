@@ -1,9 +1,6 @@
-/**
- * @jest-environment jsdom
- *
- * TT-7913: the status panel shows how far a run is when it knows (the
- * desktop startup ITFs share one bar), and an indeterminate bar otherwise.
- */
+/** @jest-environment jsdom */
+// TT-7913: the panel shows a run's progress when known (desktop startup ITFs
+// share one bar), and an indeterminate bar otherwise.
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 

@@ -1,11 +1,6 @@
-/**
- * TT-7913: a section and passage created on this device while offline reach
- * the server in a queue-built ITF, which keeps each local id as the row's
- * offline-id. When the data-changes pull brings those rows down, the local
- * record takes them over (keeping its local id), so there is one section and
- * one passage, the passage still points at its section, and the server id
- * maps to the local id.
- */
+// TT-7913: a section and passage sent offline in a queue-built ITF come back
+// in the data-changes pull; the local records take them over, so each stays
+// single, keeps its local id and links, and the server id maps to it.
 jest.mock('../utils/axios', () => ({ axiosGet: jest.fn() }));
 jest.mock('../utils', () => ({
   logError: jest.fn(),

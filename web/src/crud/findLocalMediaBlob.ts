@@ -8,17 +8,9 @@ import {
   type ErrorReporter,
 } from '../utils/logErrorService';
 
-/**
- * Web read path (local-first playback): returns the Local Media Blob for a
- * mediafile when this device has one, else undefined so the caller falls back
- * to the cloud. `ids` are the ids the blob may be stored under
- * (`localMediaBlobIds`): the Orbit mediafile id, or the clientTempId a
- * recording was saved under before it had one, and their aliases.
- *
- * A failed IndexedDB read (private browsing, cleared or blocked site data) is
- * not fatal here: the cloud copy is still reachable, so it is logged as info
- * and treated as not found.
- */
+/** Web local-first playback: the Local Media Blob, else undefined for cloud.
+ * `ids` from `localMediaBlobIds`. A failed IndexedDB read is logged as info
+ * and treated as not found, since the cloud copy is still reachable. */
 export const findLocalMediaBlob = async (
   ids: readonly string[],
   reporter: ErrorReporter

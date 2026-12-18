@@ -62,12 +62,9 @@ export async function completePendingUploadRetry({
   });
 }
 
-/**
- * A web take recorded offline has a local-only mediafile whose id is its
- * Upload Pending key, which the upload sent as `offlineId` (TT-7907). Remove
- * it as soon as the server row is pulled, so the take is not listed twice
- * until the data-changes pull (DeleteLocalCopy) would remove it.
- */
+// A web take's local-only mediafile (id = Upload Pending key = `offlineId`,
+// TT-7907) goes once the server row is pulled, so the take is not listed
+// twice until the data-changes pull (DeleteLocalCopy) would remove it.
 async function removeLocalCopy(
   memory: Memory,
   backup: IndexedDBSource,

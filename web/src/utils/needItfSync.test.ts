@@ -261,12 +261,8 @@ describe('markNeedItfSyncOnDisconnect (TT-7905)', () => {
   });
 });
 
-/**
- * TT-7911: the queue is held from the moment the disconnect marks the ITF as
- * due, not only once the ITF starts. Otherwise a retry timer firing after the
- * network returns, but before the reconnect edge is seen, sends a queued edit
- * the ITF then sends again.
- */
+/** TT-7911: held from the disconnect, not the ITF start; else a retry firing
+ * before the reconnect edge is seen sends an edit the ITF sends again. */
 describe('markNeedItfSyncOnDisconnect holds the queue (TT-7911)', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => releaseRemoteQueueOnReconnect());
@@ -305,10 +301,8 @@ describe('markNeedItfSyncOnDisconnect holds the queue (TT-7911)', () => {
     expect(isRemoteQueueHeld()).toBe(false);
   });
 
-  /**
-   * TT-7904: web keeps no flag, but every web reconnect may take the
-   * catch-up path, so queued edits wait for the reconnect edge too.
-   */
+  /** TT-7904: web keeps no flag, but every web reconnect may take the
+   * catch-up path, so queued edits wait for the reconnect edge too. */
   it('holds on web when edits are queued, until the reconnect edge', () => {
     const r = remote(2);
     markNeedItfSyncOnDisconnect({

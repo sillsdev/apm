@@ -1,11 +1,6 @@
-/**
- * Saved progress of resumable ITF multipart uploads (TT-7910), so a dropped
- * connection resumes from the last finished part instead of from zero.
- *
- * Its own database, apart from Orbit's and the Local Media Blob store, so
- * neither schema can disturb the other. Rows are small bookkeeping: losing
- * one only costs re-uploading parts, so writes use `relaxed` durability.
- */
+/** Resumable ITF upload progress (TT-7910), in its own database so no other
+ * schema can disturb it. Losing a row only costs re-uploading parts, so
+ * writes use `relaxed` durability. */
 import { idbStore, requestResult } from '../../utils/idbStore';
 import {
   logError,
@@ -79,11 +74,8 @@ const db = idbStore(ITF_UPLOAD_DB_NAME, DB_VERSION, (database) => {
 /** Closes the cached connection (tests, and before deleting the database). */
 export const closeUploadStateDb = db.close;
 
-/**
- * Returns every well-formed saved upload. A malformed row cannot be resumed
- * or aborted (its upload id is not trustworthy), so it is deleted in the same
- * transaction and reported; the upload then starts from the first part.
- */
+/** A malformed row can't be resumed or aborted (its upload id is not
+ * trustworthy), so it is deleted in the same transaction and reported. */
 export const loadUploadStates = async (
   errorReporter: ErrorReporter
 ): Promise<ResumableUploadState[]> => {

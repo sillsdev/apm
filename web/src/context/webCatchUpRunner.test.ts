@@ -1,9 +1,6 @@
-/**
- * TT-7913: the web runner builds the queue ITF with the data-changes time
- * read when the run starts as its source date, counts the local-only takes it
- * carries towards N, and settles each take under the server id its pulled
- * row carries.
- */
+/** TT-7913: the web runner dates the queue ITF by the data-changes time read
+ * at run start, counts its local-only takes towards N, and settles each take
+ * under its pulled row's server id. */
 jest.mock('../../api-variable', () => ({ isElectron: false }));
 const mockExport = jest.fn();
 /** Local-only takes with their audio here (localTakeCount, exportReconnectItf). */

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
 import { type MediaFileAttributes } from '../../model';
 import type { PutBlobBodyReject } from './putBlobBody';
 import { uploadFile, UploadFileReject } from './actions';

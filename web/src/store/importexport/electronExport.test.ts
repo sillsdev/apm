@@ -1,8 +1,5 @@
-/**
- * TT-7911: reconnect sync runs electronExport repeatedly in one desktop
- * session. Every zipOpen handle lives in a main-process map until zipClose,
- * so each one the export opens must be closed — on success and on failure.
- */
+/** TT-7911: reconnect sync exports repeatedly in one session, and zipOpen
+ * handles live in a main-process map, so each must close, even on failure. */
 import type Memory from '@orbit/memory';
 import type { InitializedRecord } from '@orbit/records';
 
