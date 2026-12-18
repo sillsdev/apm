@@ -114,17 +114,15 @@ export const useVProjectCreate = () => {
     ]);
     await offlineProjectCreate(project);
     AddProjectLoaded(project.id as string);
-    let slug = cleanFileName(name).substring(0, 6);
+    //online, the server makes the slug
+    let slug: string | undefined;
     if (offlineOnly) {
-      //see if slug is unique
-      const plans = findRecords(memory, 'plan');
-      let tmp = '';
-      const findit = (fnd: string) =>
-        plans.findIndex((p) => p.attributes?.slug === fnd);
-      while (findit(slug + tmp) > 0) {
-        tmp = ((parseInt(tmp) ?? 0) + 1).toString();
-      }
-      slug += tmp;
+      const base = cleanFileName(name).substring(0, 6);
+      const used = new Set(
+        findRecords(memory, 'plan').map((p) => p.attributes?.slug)
+      );
+      slug = base;
+      for (let n = 1; used.has(slug); n++) slug = base + n;
     }
     const plan: Plan = {
       type: 'plan',
