@@ -83,6 +83,37 @@ describe('parseBurritoMetadata', () => {
       };
     };
 
+    it('keeps resources from an older export apart from the scripture audio', async () => {
+      jest.resetModules();
+      const root = '/test/path';
+      const metadata = (typeName: string, chapter: string) =>
+        JSON.stringify({
+          type: {
+            flavorType: {
+              name: typeName,
+              flavor: { name: 'audioTranslation' },
+            },
+          },
+          localizedNames: { 'book-mat': { long: { en: 'Matthew' } } },
+          ingredients: { 'a.mp3': { scope: { MAT: [chapter] } } },
+        });
+      setMockIpc({
+        [`${root}/wrapper.json`]: JSON.stringify({
+          meta: { name: { en: 'Test' } },
+          contents: { burritos: [{ path: 'audio' }, { path: 'resources' }] },
+        }),
+        [`${root}/audio/metadata.json`]: metadata('scripture', '1:1-2'),
+        [`${root}/resources/metadata.json`]: metadata('x-resources', '5'),
+      });
+
+      const { buildStructure, BURRITO_CHAPTER_FILTER_OTHER } =
+        await import('../parseBurritoMetadata');
+      const { books } = await buildStructure(root, 'en');
+
+      expect(books[0].burritos).toEqual(['audioTranslation', 'x-resources']);
+      expect(books[0].chapters).toEqual(['1', BURRITO_CHAPTER_FILTER_OTHER]);
+    });
+
     it('should build structure from valid burrito wrapper (real implementation)', async () => {
       jest.resetModules();
 

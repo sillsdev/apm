@@ -144,6 +144,8 @@ export interface BurritoToPtfOptions {
     audio?: boolean;
     /** Include transcription from USFM (sister textTranslation burrito). Default true when omitted. */
     transcription?: boolean;
+    /** Include Internalize resources (x-resources burrito). Default true when omitted. */
+    resources?: boolean;
   };
   /**
    * Selected chapter numbers (strings) for this book; include `__other__` for non-numeric references.

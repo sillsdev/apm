@@ -48,7 +48,7 @@ describe('burritoConversion', () => {
         bookId: 'GEN',
         outputDir: '/tmp/ptf-out-01GEN-12345',
         options: expect.objectContaining({
-          include: { audio: true, transcription: true },
+          include: { audio: true, transcription: true, resources: true },
           chapters: ['1'],
           sister: { transcriptionFlavorName: 'textTranslation' },
         }),
@@ -71,6 +71,25 @@ describe('burritoConversion', () => {
     expect(ipc.burritoToPtf.mock.calls[0][0].options.include).toEqual({
       audio: false,
       transcription: false,
+      resources: false,
+    });
+  });
+
+  it('convertBookToPTF includes resources when they are selected', async () => {
+    const ipc = makeIpc();
+    const { convertBookToPTF } = loadWithApi(ipc);
+
+    await convertBookToPTF('/wrapper', 'GEN', '01GEN', {
+      id: 'GEN',
+      label: 'Genesis',
+      chapters: [],
+      burritos: ['x-resources'],
+    });
+
+    expect(ipc.burritoToPtf.mock.calls[0][0].options.include).toEqual({
+      audio: false,
+      transcription: false,
+      resources: true,
     });
   });
 
