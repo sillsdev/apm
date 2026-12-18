@@ -1,15 +1,13 @@
 import { loadBlobAsync } from './loadBlob';
 import { putCloudBackedLocalMediaBlobIfAbsent } from './localMediaBlobStore';
 import { localMediaPath } from './localMediaPath';
-import { logError, Severity } from './logErrorService';
-
-type Reporter = Parameters<typeof logError>[1];
+import { logError, Severity, type ErrorReporter } from './logErrorService';
 
 export interface DownloadCloudMediaToLocalBlobProps {
   mediafileId: string;
   projectId: string;
   audioUrl: string;
-  reporter: Reporter;
+  reporter: ErrorReporter;
   cancelled?: () => boolean;
 }
 

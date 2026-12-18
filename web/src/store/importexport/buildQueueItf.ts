@@ -14,6 +14,7 @@ import {
 import { LocalKey, localUserKey } from '../../utils/localUserKey';
 import { logError, Severity } from '../../utils/logErrorService';
 import bugsnagClient from '../../auth/bugsnagClient';
+import { queuedTaskId } from '../../utils/remoteQueueHold';
 import { desktopApi } from './exportBackend';
 import {
   collectQueueChanges,
@@ -48,6 +49,8 @@ export interface QueueItf {
    * `taskIds`). Every other task replays per item after the import.
    */
   taskIds: string[];
+  /** Every task in the queue at the build; later ones wait for the pull. */
+  queuedIds: string[];
 }
 
 /** The part of the JSON:API remote this reads. */
@@ -419,6 +422,9 @@ export async function buildQueueItf({
       .filter((t) => t.uploadPending)
       .map((t) => t.blobKey),
     taskIds: collected.taskIds,
+    queuedIds: (queue?.entries ?? [])
+      .map(queuedTaskId)
+      .filter((id): id is string => id !== undefined),
   };
   const fingerprint = archives
     ? await backlogFingerprint({

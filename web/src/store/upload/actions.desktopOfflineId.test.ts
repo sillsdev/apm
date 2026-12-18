@@ -3,6 +3,8 @@ import Axios from 'axios';
 import { UploadType } from '../../components/UploadType';
 import { type MediaFileAttributes } from '../../model';
 import type { PendingUploadRecord } from './pendingMediaUploads';
+import { nextUpload } from './actions';
+import { loadPendingMediaUploads } from './pendingMediaUploads';
 
 // TT-7909: desktop Pending Uploads rows carry an offline id. Network drops
 // during "Retry all" made the server create a second mediafile for the same
@@ -38,10 +40,6 @@ jest.mock('./uploadRetry', () => {
     sleepMs: jest.fn(() => Promise.resolve()),
   };
 });
-
-const { nextUpload } = require('./actions') as typeof import('./actions');
-const { loadPendingMediaUploads } =
-  require('./pendingMediaUploads') as typeof import('./pendingMediaUploads');
 
 const mockedAxios = Axios as jest.Mocked<typeof Axios>;
 const STORAGE_KEY = 'pendingMediaUploadsV1';

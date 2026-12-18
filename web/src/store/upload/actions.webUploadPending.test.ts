@@ -2,6 +2,8 @@
 import Axios from 'axios';
 import { UploadType } from '../../components/UploadType';
 import { type MediaFileAttributes } from '../../model';
+import { nextUpload } from './actions';
+import { logError as logErrorImpl } from '../../utils';
 
 // Web: the Upload Pending queue is the Local Media Blob store (ADR 0016).
 jest.mock('../../../api-variable', () => ({
@@ -82,8 +84,7 @@ jest.mock('./uploadRetry', () => {
   };
 });
 
-const { nextUpload } = require('./actions') as typeof import('./actions');
-const { logError } = require('../../utils') as { logError: jest.Mock };
+const logError = logErrorImpl as jest.Mock;
 
 const mockedAxios = Axios as jest.Mocked<typeof Axios>;
 
@@ -221,6 +222,7 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
         artifactTypeId: '',
         originalFile: 'test.mp3',
       },
+      retry: false,
     });
     expect(releaseUploadPending).toHaveBeenCalledWith('new-key');
     expect(removeMatchingPendingUploads).not.toHaveBeenCalled();
@@ -387,6 +389,21 @@ describe('nextUpload on web saves an Upload Pending Local Media Blob', () => {
         '42'
       );
       expect(settleUploadPending).not.toHaveBeenCalled();
+    });
+
+    // A3: an expired presigned URL (S3 403) clears with a new POST.
+    it('hands the drain no status for an S3 refusal, so the take is not parked', async () => {
+      putStatus = 403;
+      const cb = run({ pendingUploadIdToClearOnSuccess: 'queued-key' });
+      await settle();
+
+      expect(cb).toHaveBeenCalledWith(
+        0,
+        false,
+        undefined,
+        expect.stringContaining('(403)'),
+        undefined
+      );
     });
 
     it('notes the row the audio reached once the PUT finishes', async () => {

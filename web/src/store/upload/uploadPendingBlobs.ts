@@ -511,16 +511,20 @@ export const settleUploadPending = async (args: {
   identity: PendingUploadIdentity;
   /** TT-7913: blobs that are takes of their own, never earlier attempts. */
   keep?: ReadonlySet<string>;
+  /** A drain or dialog Retry of this one take: other takes are left alone. */
+  retry?: boolean;
 }): Promise<void> => {
-  const { key, mediafileId, projectId, identity, keep } = args;
+  const { key, mediafileId, projectId, identity, keep, retry } = args;
+  const size = (await getLocalMediaBlob(key))?.size;
   await markLocalMediaBlobCloudBacked(key, mediafileId);
-  if (identity.passageId) {
+  if (identity.passageId && !retry && size !== undefined) {
     const identityKey = pendingUploadIdentityKey(identity);
     const superseded = (await listUploadPendingEntries(projectId)).filter(
       (e) =>
         e.key !== key &&
         !keep?.has(e.key) &&
         !isUploadPendingInFlight(e.key) &&
+        e.file.size === size &&
         pendingUploadIdentityKey(e.request.record) === identityKey
     );
     for (const e of superseded) {

@@ -74,8 +74,6 @@ export interface IFetchOrbitData {
 }
 
 const fetchOrbitDataFailed = (): IFetchResults => ({
-  syncBuffer: undefined as unknown as Buffer,
-  syncFile: '',
   goRemote: false,
 });
 

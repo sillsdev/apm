@@ -452,7 +452,8 @@ describe('PassageDetailRecord BOLD step completion', () => {
 
     expect(mockClearPendingUploads).toHaveBeenCalledWith(
       ...CLEAR_ARGS,
-      mockIsAutosavePending
+      mockIsAutosavePending,
+      undefined
     );
     expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', false);
     const updateFn = mockMemoryUpdate.mock.calls[0][0] as (

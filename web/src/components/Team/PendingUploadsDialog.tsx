@@ -61,9 +61,10 @@ type DialogRow = {
   id: string;
   originalFile: string;
   secondary: string;
-  desktop?: PendingUploadRecord;
-  web?: UploadPendingEntry;
-};
+} & (
+  | { kind: 'desktop'; row: PendingUploadRecord }
+  | { kind: 'web'; entry: UploadPendingEntry }
+);
 
 export function PendingUploadsDialog(props: IProps) {
   const { open, onClose } = props;
@@ -109,7 +110,8 @@ export function PendingUploadsDialog(props: IProps) {
           id: row.id,
           originalFile: row.record.originalFile,
           secondary: row.localAbsolutePath || '—',
-          desktop: row,
+          kind: 'desktop' as const,
+          row,
         }))
       );
       return;
@@ -130,7 +132,8 @@ export function PendingUploadsDialog(props: IProps) {
                     '{0}',
                     String(entry.request.parkedStatus)
                   ),
-            web: entry,
+            kind: 'web' as const,
+            entry,
           }))
         );
       })
@@ -297,13 +300,10 @@ export function PendingUploadsDialog(props: IProps) {
   }
 
   function dispatchRow(row: DialogRow) {
-    let upload: Promise<void>;
-    if (row.desktop) upload = dispatchDesktop(row.desktop);
-    else if (row.web) upload = dispatchWeb(row.web);
-    else {
-      finishOrContinue();
-      return;
-    }
+    const upload =
+      row.kind === 'desktop'
+        ? dispatchDesktop(row.row)
+        : dispatchWeb(row.entry);
     upload.catch((err: unknown) => {
       // Reading the desktop file failed before nextUpload ran: move on.
       logError(
@@ -342,7 +342,7 @@ export function PendingUploadsDialog(props: IProps) {
 
   const handleDismiss = (row: DialogRow) => {
     if (busy || retryClaimedRef.current) return;
-    if (row.desktop) {
+    if (row.kind === 'desktop') {
       dismissPendingMediaUpload(row.id);
       refresh();
       // Deletes the cloud row a failed PUT kept for this take (TT-7907). Not

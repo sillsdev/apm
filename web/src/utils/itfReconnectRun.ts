@@ -10,6 +10,7 @@ import {
 import {
   holdRemoteQueue,
   releaseRemoteQueueOnReconnect,
+  requeueDeferredTasks,
   waitForQueueIdle,
 } from './remoteQueueHold';
 
@@ -231,7 +232,7 @@ const runOnce = async (current: ItfReconnectRunner) => {
     );
     // TT-7913 (R3): confirmed, so the queued tasks it carried were sent; the
     // ones it could not carry and edits queued since replay below.
-    await markItfImported(remote, file);
+    const deferred = await markItfImported(remote, file);
     // TT-7904: a snapshot ITF's offline-mode deletes were sent.
     forgetOfflineDeletes(file.offlineDeletes);
     // TT-7904: released before the settle, whose pull queries through this
@@ -248,6 +249,13 @@ const runOnce = async (current: ItfReconnectRunner) => {
       await current.replay(remote);
       await current.afterSent();
     });
+    // B1: edits queued since the build replay once the pull (settleImport on
+    // web, afterSent on desktop) has given the ITF's new records server ids.
+    if (deferred.length > 0)
+      await settleAfter(current, async () => {
+        await requeueDeferredTasks(remote, deferred);
+        await current.replay(remote);
+      });
   } catch (err: unknown) {
     // Cancelled or failed: needItfSync stays set so the next reconnect or
     // start tries the ITF again, but the queue is released and replayed now

@@ -284,22 +284,19 @@ export function PassageDetailRecord() {
     filter?: Parameters<typeof clearPendingUploads>[3],
     keep?: readonly string[]
   ) => {
+    const opts = keep ? { keep } : undefined;
     if (isElectron) {
-      if (keep) clearPendingUploads(keyMap, plan, passageId, filter, { keep });
-      else if (filter) clearPendingUploads(keyMap, plan, passageId, filter);
-      else clearPendingUploads(keyMap, plan, passageId);
+      clearPendingUploads(keyMap, plan, passageId, filter, opts);
       return;
     }
     const query = passagePendingQuery();
-    const cleared = keep
-      ? clearUploadPendingForPassage(project, query, filter, { keep })
-      : clearUploadPendingForPassage(project, query, filter);
-    void cleared.catch((err: unknown) =>
-      logError(
-        Severity.error,
-        reporter,
-        infoMsg(err as Error, 'clear Upload Pending for passage failed')
-      )
+    void clearUploadPendingForPassage(project, query, filter, opts).catch(
+      (err: unknown) =>
+        logError(
+          Severity.error,
+          reporter,
+          infoMsg(err as Error, 'clear Upload Pending for passage failed')
+        )
     );
   };
 

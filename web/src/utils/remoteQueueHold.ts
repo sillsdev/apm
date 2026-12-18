@@ -192,6 +192,8 @@ export const ignoreRemovedFromQueue = (error: unknown): void => {
 interface QueueRewrite {
   sentIds: string[];
   keep: Task[];
+  /** Out of the queue until the pull; the record stays until they are back. */
+  deferred?: Task[];
 }
 
 const rewriteKey = (queueName: string) => `${queueName}-itf-rewrite`;
@@ -202,7 +204,8 @@ const isQueueRewrite = (value: unknown): value is QueueRewrite => {
   return (
     Array.isArray(v.sentIds) &&
     v.sentIds.every((id) => typeof id === 'string') &&
-    Array.isArray(v.keep)
+    Array.isArray(v.keep) &&
+    (v.deferred === undefined || Array.isArray(v.deferred))
   );
 };
 
@@ -247,7 +250,7 @@ const rewriteQueue = async (queue: RequestQueue, rewrite: QueueRewrite) => {
     // unshift() can't be awaited for its write, so store the result here;
     // only then is the rewrite record no longer needed.
     await storage.bucket.setItem(storage.name, queue.entries as never);
-    await storage.bucket.removeItem(storage.key);
+    if (!rewrite.deferred?.length) await storage.bucket.removeItem(storage.key);
   }
 };
 
@@ -262,22 +265,64 @@ const rewriteQueue = async (queue: RequestQueue, rewrite: QueueRewrite) => {
  */
 export const clearQueuedEditsSentByItf = async (
   remote: JSONAPISource | undefined,
-  taskIds: readonly string[]
-) => {
+  taskIds: readonly string[],
+  queuedIds?: readonly string[]
+): Promise<Task[]> => {
   const queue = remote?.requestQueue;
-  if (!queue) return;
+  if (!queue) return [];
   const autoProcess = queue.autoProcess;
+  let deferred: Task[] = [];
   try {
     await queue.reified;
     const sent = new Set(taskIds);
-    const keep = queue.entries.filter((t) => {
+    const atBuild = queuedIds && new Set(queuedIds);
+    const left = queue.entries.filter((t) => {
       const id = queuedTaskId(t);
       return id === undefined || !sent.has(id);
     });
-    if (keep.length === queue.length) return;
+    const later = (t: Task) => {
+      const id = queuedTaskId(t);
+      return atBuild !== undefined && id !== undefined && !atBuild.has(id);
+    };
+    const keep = left.filter((t) => !later(t));
+    deferred = left.filter(later);
+    if (keep.length === queue.length) return [];
     // With autoProcess off nothing is sent while the queue is rebuilt.
     queue.autoProcess = false;
-    await rewriteQueue(queue, { sentIds: [...sent], keep });
+    await rewriteQueue(queue, { sentIds: [...sent], keep, deferred });
+  } catch (error) {
+    reportError(error);
+  } finally {
+    queue.autoProcess = autoProcess;
+  }
+  return deferred;
+};
+
+/** Deferred tasks go back at the end, unsent (the caller replays), and the
+ *  rewrite record is dropped. Never throws. */
+export const requeueDeferredTasks = async (
+  remote: JSONAPISource | undefined,
+  deferred: readonly Task[]
+) => {
+  const queue = remote?.requestQueue;
+  if (!queue || deferred.length === 0) return;
+  const autoProcess = queue.autoProcess;
+  try {
+    await queue.reified;
+    // A rewrite that failed before removing them left them in place.
+    const present = new Set(queue.entries.map(taskSignature));
+    queue.autoProcess = false;
+    for (const task of deferred) {
+      // Settles when sent; remote-update-fail handles a send failure.
+      if (!present.has(taskSignature(task)))
+        queue.push(task).catch(() => undefined);
+    }
+    await queue.reified;
+    const storage = storageOf(queue);
+    if (storage) {
+      await storage.bucket.setItem(storage.name, queue.entries as never);
+      await storage.bucket.removeItem(storage.key);
+    }
   } catch (error) {
     reportError(error);
   } finally {
@@ -330,16 +375,19 @@ export const recoverItfQueueRewrite = async (
       throw new Error('unreadable remote queue rewrite record; removed');
     }
     const sent = new Set(saved.sentIds);
-    const kept = new Set(saved.keep.map(taskSignature));
+    const deferred = saved.deferred ?? [];
+    const listed = new Set([...saved.keep, ...deferred].map(taskSignature));
     const rest = queue.entries.filter((t) => {
       const id = queuedTaskId(t);
-      return !(id !== undefined && sent.has(id)) && !kept.has(taskSignature(t));
+      return (
+        !(id !== undefined && sent.has(id)) && !listed.has(taskSignature(t))
+      );
     });
     queue.autoProcess = false;
     // Everything to keep goes in the record, so this run is safe to cut short.
     await rewriteQueue(queue, {
       sentIds: saved.sentIds,
-      keep: [...saved.keep, ...rest],
+      keep: [...saved.keep, ...deferred, ...rest],
     });
   } catch (error) {
     reportError(error);

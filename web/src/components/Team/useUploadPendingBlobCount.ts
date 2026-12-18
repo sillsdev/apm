@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isElectron } from '../../../api-variable';
 import { useGlobal } from '../../context/useGlobal';
 import {
   subscribeUploadPendingBlobs,
@@ -18,6 +19,8 @@ export function useUploadPendingBlobCount(): number {
   const projectIds = useUserProjectIds();
 
   useEffect(() => {
+    // Desktop's badge counts Pending Uploads rows, not blobs.
+    if (isElectron) return;
     let cancelled = false;
     const refresh = () => {
       uploadPendingBlobCountForProjects(projectIds)

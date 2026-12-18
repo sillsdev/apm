@@ -18,13 +18,11 @@ import {
   settleUploadPending,
   uploadPendingAudioSentTo,
 } from './uploadPendingBlobs';
-import type {
-  PendingUploadIdentity,
-  PendingUploadRecord,
-} from './pendingMediaUploads';
+import type { PendingUploadIdentity } from './pendingMediaUploads';
 import type { UploadPendingRequest } from './uploadPendingBlobs';
 import { requestUploadPendingBackgroundSync } from './uploadPendingBackgroundSync';
 import { localMediaPath } from '../../utils/localMediaPath';
+import type { UploadTake, UploadTakeArgs } from './uploadTake';
 
 /** What every step needs to report a failure against this take. */
 export interface UploadPendingReport {
@@ -32,7 +30,26 @@ export interface UploadPendingReport {
   errorReporter: typeof bugsnagClient;
 }
 
-export interface ProtectOnDeviceProps extends UploadPendingReport {
+/** Runs `work`; a failure is logged as `what` and gives `fallback`. */
+const logged = async <T>(
+  work: () => Promise<T>,
+  what: string,
+  { name, errorReporter }: UploadPendingReport,
+  fallback: T
+): Promise<T> => {
+  try {
+    return await work();
+  } catch (err: unknown) {
+    logError(
+      Severity.error,
+      errorReporter,
+      infoMsg(err as Error, `${what}: ${name}`)
+    );
+    return fallback;
+  }
+};
+
+interface ProtectOnDeviceProps extends UploadPendingReport {
   /** The blob key a Retry passed in, if any. */
   retryKey?: string;
   projectId: string;
@@ -41,170 +58,52 @@ export interface ProtectOnDeviceProps extends UploadPendingReport {
   request: UploadPendingRequest;
 }
 
-/**
- * Save the recording as an Upload Pending Local Media Blob before the cloud
- * attempt, so a failed or interrupted upload never loses it. Returns the
- * claimed blob key, or undefined when the device save failed; the upload
- * still proceeds since the cloud may yet succeed. The caller releases the
- * key when its attempt ends.
- */
-export const protectOnDevice = async ({
+/** Saves the take as an Upload Pending blob before the cloud attempt and
+ * claims its key; undefined when the device save failed (upload still goes). */
+const protectOnDevice = async ({
   retryKey,
   projectId,
   identity,
   file,
   request,
-  name,
-  errorReporter,
+  ...report
 }: ProtectOnDeviceProps): Promise<string | undefined> => {
   let key: string | undefined;
-  try {
-    const existing =
-      retryKey ??
-      (await findUploadPendingKeyForIdentity(projectId, identity, file.size));
-    if (existing && !claimUploadPending(existing)) {
-      // TT-7904: that take is already uploading in this tab. A copy under a
-      // new key would be a new offline id, so the server would make a second
-      // mediafile. Share the key instead, and leave its blob alone: the
-      // running attempt may be about to mark it Cloud-backed, which a re-save
-      // would undo.
-      joinUploadPending(existing);
-      return existing;
-    }
-    key = existing ?? newUploadPendingKey();
-    if (key !== existing) claimUploadPending(key);
-    await saveUploadPendingBlob({
-      key,
-      projectId,
-      file,
-      request,
-      isRetry: retryKey !== undefined,
-    });
-    if (!navigator.onLine) {
-      // Offline: the browser wakes an open tab to drain once connectivity
-      // returns. Online, registering would fire at once and start a
-      // second drain beside this upload. Never rejects (catches inside).
-      void requestUploadPendingBackgroundSync();
-    }
-    return key;
-  } catch (err: unknown) {
-    if (key) releaseUploadPending(key);
-    logError(
-      Severity.error,
-      errorReporter,
-      infoMsg(err as Error, `save on this device failed: ${name}`)
-    );
-    return undefined;
-  }
+  const saved = await logged(
+    async () => {
+      const existing =
+        retryKey ??
+        (await findUploadPendingKeyForIdentity(projectId, identity, file.size));
+      if (existing && !claimUploadPending(existing)) {
+        // TT-7904: already uploading in this tab. Share its key (a new key is a
+        // new offline id, so a second mediafile) and leave its blob alone.
+        joinUploadPending(existing);
+        return existing;
+      }
+      key = existing ?? newUploadPendingKey();
+      if (key !== existing) claimUploadPending(key);
+      await saveUploadPendingBlob({
+        key,
+        projectId,
+        file,
+        request,
+        isRetry: retryKey !== undefined,
+      });
+      // Offline only: online, Background Sync would start a second drain now.
+      if (!navigator.onLine) void requestUploadPendingBackgroundSync();
+      return key;
+    },
+    'save on this device failed',
+    report,
+    undefined
+  );
+  if (saved === undefined && key) releaseUploadPending(key);
+  return saved;
 };
 
-/** The upload succeeded: mark the blob Cloud-backed. */
-export const settleOnDevice = async (
-  props: {
-    key: string;
-    mediafileId: string | undefined;
-    projectId: string;
-    identity: PendingUploadIdentity;
-  } & UploadPendingReport
-): Promise<void> => {
-  const { name, errorReporter, ...settle } = props;
-  try {
-    await settleUploadPending(settle);
-  } catch (err: unknown) {
-    // The blob stays Upload Pending, so a later retry uploads it
-    // again: a duplicate in the cloud, but no lost audio.
-    logError(
-      Severity.error,
-      errorReporter,
-      infoMsg(err as Error, `mark Cloud-backed failed: ${name}`)
-    );
-  }
-};
-
-/**
- * The upload failed: the blob stays Upload Pending for the online retry.
- * Counts the retry and records any kept cloud row.
- */
-export const recordFailureOnDevice = async (
-  key: string,
-  keptRow: string | undefined,
-  { name, errorReporter }: UploadPendingReport
-): Promise<void> => {
-  try {
-    await recordUploadPendingFailure(key, keptRow);
-  } catch (err: unknown) {
-    // The retry count, and any kept cloud row, are lost; the blob is
-    // still Upload Pending, so the take itself is safe.
-    logError(
-      Severity.error,
-      errorReporter,
-      infoMsg(err as Error, `count upload retry failed: ${name}`)
-    );
-  }
-};
-
-/**
- * recordFailureOnDevice, returning a record that only feeds the failure
- * message; no localStorage row is kept on web.
- */
-export const webTerminalFailure = async (
-  key: string | undefined,
-  patch: Omit<PendingUploadRecord, 'id' | 'failedAt'>,
-  keptRow: string | undefined,
-  report: UploadPendingReport
-): Promise<PendingUploadRecord> => {
-  if (key) await recordFailureOnDevice(key, keptRow, report);
-  return { ...patch, id: key ?? '', failedAt: new Date().toISOString() };
-};
-
-/**
- * The PUT finished: remember the row the audio reached (TT-7904), and that
- * the kept row now has audio, so a discard must not delete it (TT-7907).
- */
-export const markAudioSentOnDevice = async (
-  key: string,
-  mediafileId: string | undefined,
-  { name, errorReporter }: UploadPendingReport
-): Promise<void> => {
-  try {
-    await markUploadPendingAudioSent(key, mediafileId);
-  } catch (err: unknown) {
-    // A later attempt then sends the audio again, and a discard of this take
-    // would delete its uploaded row.
-    logError(
-      Severity.error,
-      errorReporter,
-      infoMsg(err as Error, `note audio sent failed: ${name}`)
-    );
-  }
-};
-
-/**
- * The server mediafile an earlier attempt already sent this take's audio to,
- * if any (TT-7904). Undefined when it can't be read: the PUT then repeats.
- */
-export const audioSentToOnDevice = async (
-  key: string,
-  { name, errorReporter }: UploadPendingReport
-): Promise<string | undefined> => {
-  try {
-    return await uploadPendingAudioSentTo(key);
-  } catch (err: unknown) {
-    logError(
-      Severity.error,
-      errorReporter,
-      infoMsg(err as Error, `read audio sent failed: ${name}`)
-    );
-    return undefined;
-  }
-};
-
-/**
- * The server was never reached and the take is safe as an Upload Pending
- * blob, so hand its key back. useMediaUpload creates a local-only mediafile
- * from it (localOnlyMedia), letting later steps use the take offline.
- */
-export const savedOnDeviceRecord = (
+/** The server was never reached and the take is safe as an Upload Pending
+ * blob: useMediaUpload makes a local-only mediafile from its key. */
+const savedOnDeviceRecord = (
   record: MediaFileAttributes,
   uploadPendingKey: string
 ): MediaFileAttributes & { uploadPendingKey: string } => ({
@@ -212,3 +111,97 @@ export const savedOnDeviceRecord = (
   audioUrl: localMediaPath(uploadPendingKey),
   uploadPendingKey,
 });
+
+/** Web: the take is an Upload Pending blob; its key is the offline id. */
+export const webTake = ({
+  file,
+  uploadType,
+  snapshot,
+  identity,
+  restore,
+  retryId,
+  projectId,
+  name,
+  errorReporter,
+}: UploadTakeArgs): UploadTake => {
+  const report = { name, errorReporter };
+  let key: string | undefined;
+
+  return {
+    protect: async () => {
+      key = await protectOnDevice({
+        retryKey: retryId,
+        projectId,
+        identity,
+        file,
+        request: {
+          uploadType,
+          record: snapshot(),
+          ...(restore ? { restore } : {}),
+        },
+        ...report,
+      });
+      return key;
+    },
+    audioSentTo: async () =>
+      key
+        ? logged(
+            () => uploadPendingAudioSentTo(key as string),
+            'read audio sent failed',
+            report,
+            undefined
+          )
+        : undefined,
+    markAudioSent: async (mediafileId) => {
+      if (!key) return;
+      const k = key;
+      // On failure a later attempt sends the audio again, and a discard would
+      // delete the uploaded row.
+      await logged(
+        () => markUploadPendingAudioSent(k, mediafileId),
+        'note audio sent failed',
+        report,
+        undefined
+      );
+    },
+    succeeded: async (mediafileId) => {
+      if (!key) return;
+      const k = key;
+      // On failure the blob stays Upload Pending: a duplicate later, no lost audio.
+      await logged(
+        () =>
+          settleUploadPending({
+            key: k,
+            mediafileId,
+            projectId,
+            identity,
+            retry: retryId !== undefined,
+          }),
+        'mark Cloud-backed failed',
+        report,
+        undefined
+      );
+    },
+    terminalFailure: async (patch, keptRow) => {
+      if (key) {
+        const k = key;
+        // On failure the retry count and kept row are lost; the take is safe.
+        await logged(
+          () => recordUploadPendingFailure(k, keptRow),
+          'count upload retry failed',
+          report,
+          undefined
+        );
+      }
+      // Only feeds the failure message; web keeps no localStorage row.
+      return { ...patch, id: key ?? '', failedAt: new Date().toISOString() };
+    },
+    savedOnDevice: (record, statusNum, cloudRowDeleted) =>
+      key && statusNum === undefined && cloudRowDeleted
+        ? savedOnDeviceRecord(record, key)
+        : undefined,
+    release: () => {
+      if (key) releaseUploadPending(key);
+    },
+  };
+};

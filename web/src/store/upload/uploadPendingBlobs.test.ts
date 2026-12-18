@@ -297,7 +297,7 @@ describe('uploadPendingBlobs', () => {
   });
 
   it('removes earlier Upload Pending attempts of the same passage recording', async () => {
-    await save('old');
+    await save('k0');
     await save('k1');
     await save('other-take', { originalFile: 'other.webm' });
 
@@ -310,6 +310,47 @@ describe('uploadPendingBlobs', () => {
 
     expect((await listUploadPendingEntries('proj1')).map((e) => e.key)).toEqual(
       ['other-take']
+    );
+  });
+
+  // TT-7904 (A1): a PUT that failed gave no version, so the next recording
+  // got the same name; a different size means a different recording.
+  it.each([
+    ['A settles', 'take-a', 'take-bb'],
+    ['B settles', 'take-bb', 'take-a'],
+  ])(
+    'keeps a same-named take of another size when %s',
+    async (_, settled, other) => {
+      await save('take-a');
+      await save('take-bb');
+
+      await settleUploadPending({
+        key: settled,
+        mediafileId: '42',
+        projectId: 'proj1',
+        identity: record(),
+      });
+
+      expect(
+        (await listUploadPendingEntries('proj1')).map((e) => e.key)
+      ).toEqual([other]);
+    }
+  );
+
+  it('drops no other take when a Retry settles', async () => {
+    await save('k0');
+    await save('k1');
+
+    await settleUploadPending({
+      key: 'k1',
+      mediafileId: '42',
+      projectId: 'proj1',
+      identity: record(),
+      retry: true,
+    });
+
+    expect((await listUploadPendingEntries('proj1')).map((e) => e.key)).toEqual(
+      ['k0']
     );
   });
 
@@ -331,9 +372,9 @@ describe('uploadPendingBlobs', () => {
   });
 
   it('does not remove an earlier attempt that is uploading right now', async () => {
-    await save('old');
+    await save('k0');
     await save('k1');
-    claimUploadPending('old');
+    claimUploadPending('k0');
 
     await settleUploadPending({
       key: 'k1',
@@ -341,10 +382,10 @@ describe('uploadPendingBlobs', () => {
       projectId: 'proj1',
       identity: record(),
     });
-    releaseUploadPending('old');
+    releaseUploadPending('k0');
 
     expect((await listUploadPendingEntries('proj1')).map((e) => e.key)).toEqual(
-      ['old']
+      ['k0']
     );
   });
 });

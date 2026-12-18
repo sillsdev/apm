@@ -6,7 +6,6 @@ import {
   List,
   ListItem,
   ListItemText,
-  Typography,
 } from '@mui/material';
 import { RecordKeyMap } from '@orbit/records';
 import { IProjectDownloadStrings, ISharedStrings, MediaFileD } from '../model';
@@ -43,32 +42,25 @@ export const MissingFilesDialog = ({ isOpen, onClose, missingIds }: IProps) => {
     >
       <Box>
         <DialogContent>
-          {missingIds.length === 0 ? (
-            <Typography>No missing files.</Typography> // This will never happen because the button is disabled when there are no missing files.
-          ) : (
-            <List>
-              {missingIds.map((id) => {
-                const localid =
-                  remoteIdGuid(
-                    'mediafile',
-                    id,
-                    memory?.keyMap as RecordKeyMap
-                  ) || id;
-                const mediaFile = findRecord(memory, 'mediafile', localid) as
-                  MediaFileD | undefined;
-                const fileName = mediaFileName(mediaFile) || id;
-                return (
-                  <ListItem key={id}>
-                    <ListItemText primary={fileName} />
-                  </ListItem>
-                );
-              })}
-            </List>
-          )}
+          <List>
+            {missingIds.map((id) => {
+              const localid =
+                remoteIdGuid('mediafile', id, memory?.keyMap as RecordKeyMap) ||
+                id;
+              const mediaFile = findRecord(memory, 'mediafile', localid) as
+                MediaFileD | undefined;
+              const fileName = mediaFileName(mediaFile) || id;
+              return (
+                <ListItem key={id}>
+                  <ListItemText primary={fileName} />
+                </ListItem>
+              );
+            })}
+          </List>
         </DialogContent>
         <DialogActions>
           <Button color="primary" onClick={onClose}>
-            {ts.close || 'Close'}
+            {ts.close}
           </Button>
         </DialogActions>
       </Box>

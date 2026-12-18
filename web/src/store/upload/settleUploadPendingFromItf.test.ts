@@ -89,7 +89,7 @@ describe('settleUploadPendingFromItf (TT-7913)', () => {
     // earlier attempt of the same upload that it did not carry.
     await save('k1', 'same.webm');
     await save('k2', 'same.webm');
-    await save('stale', 'same.webm');
+    await save('k0', 'same.webm');
 
     await settleUploadPendingFromItf(['k1', 'k2'], () => undefined);
 
@@ -100,7 +100,7 @@ describe('settleUploadPendingFromItf (TT-7913)', () => {
       status: 'cloudBacked',
     });
     // The drain would otherwise upload it again.
-    expect(await getLocalMediaBlob('stale')).toBeUndefined();
+    expect(await getLocalMediaBlob('k0')).toBeUndefined();
   });
 
   it('skips a key that is gone or already Cloud-backed', async () => {

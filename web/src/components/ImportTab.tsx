@@ -68,8 +68,6 @@ import {
   tryParseJSON,
   useDataChanges,
   doSort,
-  clearNeedItfSync,
-  clearNeedSnapshotItf,
 } from '../utils';
 import { Button, ActionRow } from '../control';
 import { useSelector } from 'react-redux';
@@ -79,7 +77,6 @@ import {
   ImportProjectITFFromElectronProps,
   ImportProjectFromExternalProps,
   ImportProjectToElectronProps,
-  ImportSyncFromElectronProps,
 } from '../store';
 import { RecordIdentity, RecordKeyMap } from '@orbit/records';
 import {
@@ -103,10 +100,6 @@ import { importMountAction } from './shouldStartItfSyncUpload';
 import { findRecords } from '../crud/tryFindRecord';
 
 const ipc = window?.api as MainAPI;
-
-// Module-level: a component ref resets on Strict Mode remount, which would
-// fire uploadSyncITF twice and send itfs twice.
-let lastItfSyncBuffer: Buffer | undefined;
 
 const headerProps = {
   display: 'flex',
@@ -200,8 +193,6 @@ const initialColumnVisibilityModel: GridColumnVisibilityModel = {
 interface IProps {
   project?: string;
   planName?: string;
-  syncBuffer?: Buffer | undefined;
-  syncFile?: string | undefined;
   /** TT-7913: change report of a web catch-up import already done; shown only. */
   report?: string;
   isOpen: boolean;
@@ -209,16 +200,7 @@ interface IProps {
   onOpen: (val: boolean) => void;
 }
 export function ImportTab(props: IProps) {
-  const {
-    isOpen,
-    onOpen,
-    project,
-    planName,
-    syncBuffer,
-    syncFile,
-    offerPtf,
-    report,
-  } = props;
+  const { isOpen, onOpen, project, planName, offerPtf, report } = props;
   const t: IImportStrings = useSelector(importSelector, shallowEqual);
   const ta: IActivityStateStrings = useSelector(activitySelector, shallowEqual);
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
@@ -239,8 +221,6 @@ export function ImportTab(props: IProps) {
   ) => dispatch(actions.importProjectITFFromElectron(props) as any);
   const importProjectFromExternal = (props: ImportProjectFromExternalProps) =>
     dispatch(actions.importFromExternal(props) as any);
-  const importSyncFromElectron = (props: ImportSyncFromElectronProps) =>
-    dispatch(actions.importSyncFromElectron(props) as any);
 
   const locale = useSelector((state: IState) => state.strings.lang);
   const [, setBusy] = useGlobal('importexportBusy');
@@ -387,19 +367,12 @@ export function ImportTab(props: IProps) {
     setImportTitle('');
     setChangeData([]);
     const action = importMountAction({
-      isElectron,
-      hasSyncFile: Boolean(syncFile),
-      syncBuffer,
-      lastStarted: lastItfSyncBuffer,
       offerPtf,
       hasReport: Boolean(report),
     });
     if (action === 'report' && report) {
       setChangeData(getChangeData(report));
       setImportTitle(t.onlineChangeReport);
-    } else if (action === 'sync' && syncBuffer && syncFile) {
-      lastItfSyncBuffer = syncBuffer;
-      uploadSyncITF(syncBuffer, syncFile);
     } else if (action === 'choose') {
       // Need to ask user if they want to import PTF or ITF
       setShowImportTypeSelection(true);
@@ -556,19 +529,6 @@ export function ImportTab(props: IProps) {
     });
     return true;
   };
-  const uploadSyncITF = (buffer: Buffer, fileName: string) => {
-    setImportTitle(t.importSyncUp);
-    setImporting(true);
-    importSyncFromElectron({
-      filename: fileName,
-      file: buffer,
-      token,
-      errorReporter,
-      pendingmsg: t.importPending,
-      completemsg: t.importComplete,
-    });
-  };
-
   const getFilterConfirmation = (
     struct: WrapperStructure
   ): Promise<WrapperStructure | null> => {
@@ -1075,11 +1035,6 @@ export function ImportTab(props: IProps) {
       } else {
         if (importStatus.complete) {
           //import completed ok but might have message
-          // TT-7913: the startup sync is the snapshot ITF of offline mode.
-          if (syncFile) {
-            clearNeedItfSync();
-            clearNeedSnapshotItf();
-          }
           const chdata = getChangeData(importStatus.errMsg);
           setChangeData([...changeData].concat(chdata));
           const syncExtra = userVisibleImportErrMsg(importStatus.errMsg);
@@ -1094,10 +1049,6 @@ export function ImportTab(props: IProps) {
             setImporting(false);
           }
         }
-      }
-    } else {
-      if (syncFile && importTitle === t.importComplete) {
-        handleClose();
       }
     }
   }, [importStatus]);
@@ -1126,9 +1077,7 @@ export function ImportTab(props: IProps) {
       disableEnforceFocus
     >
       <DialogTitle id="importDlg">
-        {syncBuffer || report
-          ? t.importSync
-          : t.importProject + ' ' + (planName || '')}
+        {report ? t.importSync : t.importProject + ' ' + (planName || '')}
       </DialogTitle>
       <DialogContent>
         <div>

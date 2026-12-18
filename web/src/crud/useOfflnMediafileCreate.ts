@@ -10,21 +10,33 @@ import path from 'path-browserify';
 import { getContentType } from '../utils/contentType';
 import { isLocalMediaPath } from '../utils/localMediaPath';
 
+export interface CreateMediaArgs {
+  /** From the upload. */
+  data: MediaFileAttributes & { planId: string };
+  version: number;
+  size: number;
+  passageId: string;
+  artifactTypeId: string | null;
+  sourceMediaId: string;
+  recordedbyUserId: string;
+  /** Web offline take: use the Upload Pending blob key (localOnlyMedia). */
+  id?: string;
+}
+
 export const useOfflnMediafileCreate = () => {
   const [memory] = useGlobal('memory');
   const [plan] = useGlobal('plan'); //will be constant here
   const [user] = useGlobal('user');
-  const createMedia = async (
-    data: MediaFileAttributes & { planId: string }, //from upload
-    version: number,
-    size: number,
-    passageId: string,
-    artifactTypeId: string | null,
-    sourceMediaId: string,
-    recordedbyUserId: string,
-    /** Web offline take: use the Upload Pending blob key (localOnlyMedia). */
-    id?: string
-  ) => {
+  const createMedia = async ({
+    data,
+    version,
+    size,
+    passageId,
+    artifactTypeId,
+    sourceMediaId,
+    recordedbyUserId,
+    id,
+  }: CreateMediaArgs) => {
     if (id) {
       // A re-saved take reuses its blob key; the record already exists.
       const existing = memory.cache.getRecordSync({ type: 'mediafile', id });

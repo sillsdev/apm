@@ -172,8 +172,6 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
 };
 
 interface SourcesReturn {
-  syncBuffer: Buffer | undefined;
-  syncFile: string;
   /** TT-7913: change report of the startup queue ITF, when it lists changes. */
   syncReport?: string;
   goRemote: boolean;
@@ -603,7 +601,7 @@ const sourcesImpl = async (
     throw new BootstrapCancelled();
   }
   // TT-7913: the startup ITFs go from here now; ImportTab shows the report.
-  return { syncBuffer: undefined, syncFile: '', syncReport, goRemote };
+  return { syncReport, goRemote };
 };
 
 export const Sources = (

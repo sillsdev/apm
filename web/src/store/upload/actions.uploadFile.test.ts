@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import { type MediaFileAttributes } from '../../model';
 import type { PutBlobBodyReject } from './putBlobBody';
+import { uploadFile, UploadFileReject } from './actions';
+import { logError as logErrorImpl } from '../../utils';
 
 jest.mock('../../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', sizeLimit: '500' },
@@ -25,9 +27,7 @@ jest.mock('./putBlobBody', () => ({
   putBlobBody: (...args: unknown[]) => mockPutBlobBody(...args),
 }));
 
-const { uploadFile, UploadFileReject } =
-  require('./actions') as typeof import('./actions');
-const { logError } = require('../../utils') as { logError: jest.Mock };
+const logError = logErrorImpl as jest.Mock;
 
 const media = {
   audioUrl: 'https://bucket.s3.test/key?sig=1',

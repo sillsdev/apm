@@ -39,3 +39,8 @@ export const classifyUploadFailure = (
   statusNum !== undefined && PERMANENT_UPLOAD_STATUSES.has(statusNum)
     ? 'permanent'
     : 'transient';
+
+/** Drain status for a failed S3 PUT: S3's refusals (400 RequestTimeout, 403
+ * expired URL) clear with a new POST, so not permanent. */
+export const s3PutDrainStatus = (statusNum: number): number | undefined =>
+  classifyUploadFailure(statusNum) === 'permanent' ? undefined : statusNum;

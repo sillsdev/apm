@@ -129,6 +129,18 @@ export const useFetchMediaUrl = (reporter?: any) => {
       return false;
     };
 
+    /** Plays this device's Local Media Blob; true once there is nothing left to do. */
+    const playLocalBlob = async (): Promise<boolean> => {
+      const blob = await findLocalMediaBlob(
+        localMediaBlobIds(memory, state.id),
+        reporter
+      );
+      if (cancelled()) return true;
+      if (!blob) return false;
+      dispatch({ payload: URL.createObjectURL(blob), type: MediaSt.FETCHED });
+      return true;
+    };
+
     const fetchData = async () => {
       if (isElectron) {
         try {
@@ -175,18 +187,7 @@ export const useFetchMediaUrl = (reporter?: any) => {
         // Web local-first read (ADR 0016/0017): play the Local Media Blob when
         // this device has one; else fetchUrl downloads cloud→IDB (lazy) and we
         // play that blob, or fall through to the cloud url.
-        const blob = await findLocalMediaBlob(
-          localMediaBlobIds(memory, state.id),
-          reporter
-        );
-        if (cancelled()) return;
-        if (blob) {
-          dispatch({
-            payload: URL.createObjectURL(blob),
-            type: MediaSt.FETCHED,
-          });
-          return;
-        }
+        if (await playLocalBlob()) return;
       }
       if (cancelled()) return;
       try {
@@ -200,18 +201,7 @@ export const useFetchMediaUrl = (reporter?: any) => {
         }
         if (cancelled()) return;
         if (url && isLocalMediaPath(url) && !isElectron) {
-          const saved = await findLocalMediaBlob(
-            localMediaBlobIds(memory, state.id),
-            reporter
-          );
-          if (cancelled()) return;
-          if (saved) {
-            dispatch({
-              payload: URL.createObjectURL(saved),
-              type: MediaSt.FETCHED,
-            });
-            return;
-          }
+          if (await playLocalBlob()) return;
         }
         // A local path whose blob vanished (evicted meanwhile) is not a url.
         if (!url || isLocalMediaPath(url)) {

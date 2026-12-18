@@ -193,16 +193,16 @@ describe('markItfImported (TT-7913)', () => {
   it('reports a failed removal instead of throwing', async () => {
     const remote = makeRemote([passageEdit, teamRename]);
     remote.requestQueue.shift.mockRejectedValueOnce(new Error('settling'));
-    await expect(
-      markItfImported(remote, { taskIds: ['t1'] })
-    ).resolves.toBeUndefined();
+    await expect(markItfImported(remote, { taskIds: ['t1'] })).resolves.toEqual(
+      []
+    );
     expect(mockLogError).toHaveBeenCalled();
   });
 
   it('does nothing to a missing remote', async () => {
     await expect(
       markItfImported(undefined, { taskIds: ['t1'] })
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual([]);
   });
 });
 

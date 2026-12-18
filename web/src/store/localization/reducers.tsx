@@ -1407,7 +1407,6 @@ const initialState = {
 	"prompt": new LocalizedStrings({
 		"en": {
 			"adminInstructions": "Record a short prompt for this {0}, then save. Team members will listen before they record.",
-			"offlineCannotAdd": "You must be online to add or replace the prompt recording for this {0}.",
 			"noAudio": "No prompt has been recorded for this {0} yet.",
 		}
 	}),

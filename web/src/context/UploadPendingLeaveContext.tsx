@@ -46,13 +46,15 @@ type LeaveRequest = {
   proceed: () => void;
 };
 
+/** `busy`: uploading or discarding; `failed`: Upload all left takes behind. */
+type GateStatus = 'idle' | 'busy' | 'failed';
+
 type GateState =
   | { phase: 'closed' }
   | {
       phase: UploadPendingLeavePhase;
       request: LeaveRequest;
-      busy: boolean;
-      uploadFailed: boolean;
+      status: GateStatus;
     };
 
 const CLOSED: GateState = { phase: 'closed' };
@@ -60,8 +62,7 @@ const CLOSED: GateState = { phase: 'closed' };
 const openGate = (request: LeaveRequest): GateState => ({
   phase: 'prompt',
   request,
-  busy: false,
-  uploadFailed: false,
+  status: 'idle',
 });
 
 /** Without a provider (tests, desktop shells) leaving is never gated. */
@@ -195,15 +196,13 @@ export function UploadPendingLeaveProvider({
 
   const showUploadFailed = () =>
     setGate((current) =>
-      current.phase === 'prompt'
-        ? { ...current, busy: false, uploadFailed: true }
-        : current
+      current.phase === 'prompt' ? { ...current, status: 'failed' } : current
     );
 
   const handleUploadAll = () => {
-    if (gate.phase !== 'prompt' || gate.busy) return;
+    if (gate.phase !== 'prompt' || gate.status === 'busy') return;
     const { request } = gate;
-    setGate({ ...gate, busy: true, uploadFailed: false });
+    setGate({ ...gate, status: 'busy' });
     const leaving = request.leavingProjectId;
     // TT-7904: after any drain of this project in this or another tab, not
     // beside it. A user's Upload all includes parked takes.
@@ -224,21 +223,21 @@ export function UploadPendingLeaveProvider({
   };
 
   const handleContinueWithoutUpload = () => {
-    if (gate.phase !== 'prompt' || gate.busy) return;
+    if (gate.phase !== 'prompt' || gate.status === 'busy') return;
     setGate({ ...gate, phase: 'warn' });
   };
 
   const handleConfirmDiscard = () => {
-    if (gate.phase !== 'warn' || gate.busy) return;
+    if (gate.phase !== 'warn' || gate.status === 'busy') return;
     const { request } = gate;
-    setGate({ ...gate, busy: true });
+    setGate({ ...gate, status: 'busy' });
     discardUploadPendingForProject(request.leavingProjectId)
       .then(() => finish(request))
       .catch((err: unknown) => {
         logGateError(err, 'Upload Pending discard failed');
         showMessage(t.pendingUploadDiscardFailed, AlertSeverity.Error);
         setGate((current) =>
-          current.phase === 'warn' ? { ...current, busy: false } : current
+          current.phase === 'warn' ? { ...current, status: 'idle' } : current
         );
       });
   };
@@ -252,9 +251,9 @@ export function UploadPendingLeaveProvider({
         <UploadPendingLeaveDialog
           phase={gate.phase}
           reason={gate.request.reason}
-          busy={gate.busy}
+          busy={gate.status === 'busy'}
           canUpload={connected && !offline}
-          uploadFailed={gate.uploadFailed}
+          uploadFailed={gate.status === 'failed'}
           onUploadAll={handleUploadAll}
           onContinueWithoutUpload={handleContinueWithoutUpload}
           onConfirmDiscard={handleConfirmDiscard}

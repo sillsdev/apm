@@ -1,19 +1,12 @@
 import { getLocalMediaBlob } from './localMediaBlobStore';
-import { logError, Severity } from './logErrorService';
+import { logError, Severity, type ErrorReporter } from './logErrorService';
 
-type Reporter = Parameters<typeof logError>[1];
-
-/**
- * Web: a mediafile is missing when this device has no Local Media Blob under
- * any of `ids`, the ids its blob may be stored under (`localMediaBlobIds`,
- * ADR 0017). Desktop continues to use dataPath.
- *
- * A failed IndexedDB read counts as missing, so the caller downloads from the
- * cloud again; it is logged as info because that fallback recovers.
- */
+/** Web: missing when no blob is stored under any of `ids` (ADR 0017). A
+ * failed IndexedDB read counts as missing, so the caller re-downloads; it is
+ * logged as info because that fallback recovers. */
 export const isLocalMediaMissing = async (
   ids: readonly string[],
-  reporter: Reporter
+  reporter: ErrorReporter
 ): Promise<boolean> => {
   if (ids.length === 0) return true;
   try {

@@ -12,6 +12,7 @@ import { infoMsg, logError, Severity } from '../../utils';
 import { DateTime } from 'luxon';
 import type { NextUploadProps } from './nextUploadProps';
 import {
+  s3PutDrainStatus,
   TOO_BIG_UPLOAD_STATUS,
   UNSUPPORTED_UPLOAD_STATUS,
 } from './uploadPendingResult';
@@ -26,18 +27,9 @@ import {
   waitForImportExportIdle,
 } from './uploadRetry';
 import {
-  appendPendingMediaUpload,
-  findPendingUploadIdForIdentity,
-  markPendingUploadAudioSent,
-  pendingUploadOfflineFields,
   PendingUploadIdentity,
-  PendingUploadRecord,
   PendingUploadMediaRecord,
-  removeMatchingPendingUploads,
-  removePendingMediaUpload,
-  updatePendingMediaUpload,
 } from './pendingMediaUploads';
-import { releaseUploadPending } from './uploadPendingBlobs';
 import { flushKeptRowDeletes } from './flushKeptRowDeletes';
 import { toVnd, withOfflineId } from './mediaUploadVnd';
 import { postMediafileWithRetries } from './postMediafile';
@@ -47,15 +39,9 @@ import {
   UploadFileReject,
 } from './uploadFile';
 import { stageFileForOnlineUpload, writeFileLocal } from './writeFileLocal';
-import {
-  audioSentToOnDevice,
-  markAudioSentOnDevice,
-  protectOnDevice,
-  savedOnDeviceRecord,
-  settleOnDevice,
-  webTerminalFailure,
-  type UploadPendingReport,
-} from './webUploadPending';
+import { webTake } from './webUploadPending';
+import { desktopTake } from './desktopUploadTake';
+import type { UploadTake } from './uploadTake';
 
 export {
   deleteMediaAfterFailedUploadWithRetries,
@@ -99,21 +85,6 @@ export const nextUpload =
     const queueForRetry =
       uploadType !== UploadType.ProjectResource ||
       Boolean(pendingUploadIdToClearOnSuccess);
-    // TT-7365: a retried Save (e.g. re-clicked after an offline failure) may
-    // not carry pendingUploadIdToClearOnSuccess (that's only wired from the
-    // Pending Media Uploads dialog's Retry button). Reuse any pending row
-    // already staged for this section/artifact/file so repeated Save clicks
-    // update one row instead of appending a new one each time
-    // writeFileLocal stages the same recording under a new versioned path.
-    // Desktop only: on web the Upload Pending queue is the Local Media Blob
-    // store, and pendingUploadIdToClearOnSuccess is a blob key (ADR 0016).
-    let pendingIdToClear =
-      isElectron && queueForRetry
-        ? (pendingUploadIdToClearOnSuccess ??
-          findPendingUploadIdForIdentity(record as PendingUploadMediaRecord))
-        : undefined;
-    // Web: key of this recording's Upload Pending Local Media Blob, once saved.
-    let uploadPendingKey: string | undefined;
     // statusNum: as completeCB's; nextUpload's own refusals use the HTTP
     // status the server would give, so a drain classifies them alike.
     const sendError = (n: number, message: string, statusNum?: number) => {
@@ -124,7 +95,6 @@ export const nextUpload =
       if (cb) cb(n, false, undefined, message, statusNum);
     };
     const { name, size, type } = files[n] as File;
-    const report: UploadPendingReport = { name, errorReporter };
     const isDownloadable = !isNotDownloadable(type);
 
     const acceptExtPat =
@@ -178,7 +148,8 @@ export const nextUpload =
       success: boolean,
       data: MediaFileAttributes | undefined,
       statusNum: number | undefined,
-      statusText: string
+      statusText: string,
+      s3Put = false
     ): Promise<void> => {
       if (success) {
         dispatch({ payload: n, type: UPLOAD_ITEM_SUCCEEDED });
@@ -199,24 +170,9 @@ export const nextUpload =
           );
           return;
         }
-        if (isElectron) {
-          if (pendingIdToClear) {
-            removePendingMediaUpload(pendingIdToClear);
-          }
-          // A Retry clears only its own row. Its record may now name the
-          // passage by the server id, as a later take of the same name does,
-          // and that take was never sent (TT-7904).
-          if (!pendingUploadIdToClearOnSuccess)
-            removeMatchingPendingUploads(pendingIdentity());
-        } else if (uploadPendingKey) {
-          await settleOnDevice({
-            key: uploadPendingKey,
-            mediafileId: (data as { stringId?: string } | undefined)?.stringId,
-            projectId,
-            identity: pendingIdentity(),
-            ...report,
-          });
-        }
+        await take.succeeded(
+          (data as { stringId?: string } | undefined)?.stringId
+        );
       } else {
         // statusNum is undefined when the request never reached the server,
         // so don't render a literal "(undefined)" at the user (TT-7583).
@@ -225,7 +181,11 @@ export const nextUpload =
           payload: { current: n, error: message },
           type: UPLOAD_ITEM_FAILED,
         });
-        if (cb) cb(n, false, data, message, statusNum);
+        const drainStatus =
+          s3Put && statusNum !== undefined
+            ? s3PutDrainStatus(statusNum)
+            : statusNum;
+        if (cb) cb(n, false, data, message, drainStatus);
       }
     };
 
@@ -244,37 +204,33 @@ export const nextUpload =
       return JSON.parse(JSON.stringify(r)) as PendingUploadMediaRecord;
     };
 
+    // The one place the platforms differ: where the take is kept meanwhile.
+    const take: UploadTake = (isElectron ? desktopTake : webTake)({
+      file: files[n] as File,
+      uploadType,
+      snapshot: snapshotForPending,
+      identity: pendingIdentity(),
+      restore: pendingRestore,
+      retryId: pendingUploadIdToClearOnSuccess,
+      queueForRetry,
+      projectId,
+      name,
+      errorReporter,
+    });
+
     // Every failure inside reports through sendError / completeCB, so the
     // promise is not awaited by the thunk's caller.
     void (async () => {
       try {
         await uploadWithLocalCopy();
       } finally {
-        if (uploadPendingKey) releaseUploadPending(uploadPendingKey);
+        take.release();
       }
     })();
 
     async function uploadWithLocalCopy(): Promise<void> {
       if (getImportExportBusy) {
         await waitForImportExportIdle(getImportExportBusy);
-      }
-
-      // A project resource is never Upload Pending (queueForRetry): its
-      // section resources are made later, in the Configure step, so a drain
-      // that uploaded it again would leave a mediafile nothing points to.
-      if (!isElectron && queueForRetry && !skipUpload && isDownloadable) {
-        uploadPendingKey = await protectOnDevice({
-          retryKey: pendingUploadIdToClearOnSuccess,
-          projectId,
-          identity: pendingIdentity(),
-          file: files[n] as File,
-          request: {
-            uploadType,
-            record: snapshotForPending(),
-            ...(pendingRestore ? { restore: pendingRestore } : {}),
-          },
-          ...report,
-        });
       }
 
       let localAbsolutePath = '';
@@ -296,44 +252,20 @@ export const nextUpload =
         }
       }
 
-      const queueOnDesktop = (
-        patch: Omit<PendingUploadRecord, 'id' | 'failedAt'>
-      ): PendingUploadRecord =>
-        pendingIdToClear
-          ? (updatePendingMediaUpload(pendingIdToClear, patch) ??
-            appendPendingMediaUpload(patch))
-          : appendPendingMediaUpload(patch);
-
-      // Desktop: the Pending Uploads row for this take, written before the
-      // cloud attempt; its offline id goes on the POST (TT-7909).
-      let desktopRow: PendingUploadRecord | undefined;
-      if (localAbsolutePath && queueForRetry) {
-        desktopRow = queueOnDesktop({
-          localAbsolutePath,
-          fileSize: size,
-          uploadType,
-          record: snapshotForPending(),
-          ...(pendingRestore ? { restore: pendingRestore } : {}),
-          ...pendingUploadOfflineFields(
-            pendingIdToClear,
-            size,
-            Boolean(pendingUploadIdToClearOnSuccess)
-          ),
-        });
-        pendingIdToClear = desktopRow.id;
-      }
-
-      // The offline id (web: the Upload Pending key, TT-7907; desktop: the
-      // Pending Uploads row's, TT-7909): the server answers a retried POST
-      // whose first response was lost with the row it already made, and a
-      // web take's local-only record gives way to that row.
-      const offlineId = uploadPendingKey ?? desktopRow?.offlineId;
+      // A project resource is never kept for a retry (queueForRetry): its
+      // section resources come later, so a re-upload would be an orphan.
+      // The offline id lets the server answer a retried POST with its row.
+      const offlineId =
+        queueForRetry && !skipUpload && isDownloadable
+          ? await take.protect(localAbsolutePath)
+          : undefined;
 
       const finalizeTerminalFailure = async (
         remoteId: number | undefined,
         postSucceeded: boolean,
         statusNum: number | undefined,
-        statusText: string
+        statusText: string,
+        s3Put = false
       ): Promise<void> => {
         let cloudRowDeleted = !postSucceeded || remoteId === undefined;
         let failedRemoteMediaId: number | undefined;
@@ -364,14 +296,7 @@ export const nextUpload =
             ...(pendingRestore ? { restore: pendingRestore } : {}),
             ...(keptRow ? { keptMediafileId: keptRow } : {}),
           };
-          const pendingRecord = isElectron
-            ? queueOnDesktop(queuePatch)
-            : await webTerminalFailure(
-                uploadPendingKey,
-                queuePatch,
-                keptRow,
-                report
-              );
+          const pendingRecord = await take.terminalFailure(queuePatch, keptRow);
           onTerminalFailure?.({
             localAbsolutePath: pathForQueue || pendingRecord.localAbsolutePath,
             originalFileName: name,
@@ -380,17 +305,13 @@ export const nextUpload =
             failedRemoteMediaId,
           });
         }
-        // Web: the take is safe on this device; hand it back (localOnlyMedia).
-        // A project resource has no Upload Pending key, so its wizard sees
-        // the failure instead.
-        const savedOnDevice =
-          !isElectron &&
-          uploadPendingKey &&
-          statusNum === undefined &&
+        // Web: a take safe on this device goes back as local-only media.
+        const savedOnDevice = take.savedOnDevice(
+          record,
+          statusNum,
           cloudRowDeleted
-            ? savedOnDeviceRecord(record, uploadPendingKey)
-            : undefined;
-        await completeCB(false, savedOnDevice, statusNum, statusText);
+        );
+        await completeCB(false, savedOnDevice, statusNum, statusText, s3Put);
       };
 
       const postBody = withOfflineId(vndRecord, offlineId);
@@ -415,15 +336,10 @@ export const nextUpload =
         await completeCB(true, mediaA, 0, '');
         return;
       }
-      // TT-7909 / TT-7904: this take's audio already reached this row on an
-      // earlier attempt whose follow-up failed; the server can't tell us, so
-      // the take remembers (desktop: its Pending Uploads row; web: its Upload
-      // Pending blob). Don't send the audio again.
-      const audioSentTo =
-        desktopRow?.audioSentTo ??
-        (uploadPendingKey
-          ? await audioSentToOnDevice(uploadPendingKey, report)
-          : undefined);
+      // TT-7909 / TT-7904: an earlier attempt may have sent the audio to this
+      // row; the server can't tell us, so the take remembers (desktop pending
+      // row, web blob) and the audio isn't sent again.
+      const audioSentTo = await take.audioSentTo();
       if (audioSentTo !== undefined && audioSentTo === String(mediaId)) {
         await completeCB(true, mediaA, 0, '');
         return;
@@ -435,14 +351,9 @@ export const nextUpload =
         try {
           const status = await uploadFile(mediaA, fileForPut, errorReporter);
           if (status.statusNum === 0) {
-            if (desktopRow && mediaId !== undefined)
-              markPendingUploadAudioSent(desktopRow.id, String(mediaId));
-            if (uploadPendingKey)
-              await markAudioSentOnDevice(
-                uploadPendingKey,
-                mediaId === undefined ? undefined : String(mediaId),
-                report
-              );
+            await take.markAudioSent(
+              mediaId === undefined ? undefined : String(mediaId)
+            );
             await completeCB(true, mediaA, 0, '');
             return;
           }
@@ -465,7 +376,8 @@ export const nextUpload =
           await sleepMs(uploadRetryDelayMs(attempt));
         }
       }
-      await finalizeTerminalFailure(mediaId, true, lastNum, lastTxt);
+      // S3 refusals (expired URL, slow-link timeout) clear with a new POST.
+      await finalizeTerminalFailure(mediaId, true, lastNum, lastTxt, true);
     }
   };
 export const uploadComplete = (): UploadMsgs => {

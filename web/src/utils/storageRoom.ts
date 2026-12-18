@@ -1,16 +1,11 @@
-import { logError, Severity } from './logErrorService';
+import { logError, Severity, type ErrorReporter } from './logErrorService';
 
-type Reporter = Parameters<typeof logError>[1];
-
-/**
- * Web offline prep: whether the browser reports room for `bytes` more.
- * Answers true when the browser can't tell (no `navigator.storage.estimate`,
- * or it fails), so a missing API never blocks a download; IndexedDB write
- * failures are still reported per file.
- */
+/** True when the browser can't tell (no `navigator.storage.estimate`, or it
+ *  fails), so a missing API never blocks a download; IndexedDB write failures
+ *  are still reported per file. */
 export const hasStorageRoomFor = async (
   bytes: number,
-  reporter: Reporter
+  reporter: ErrorReporter
 ): Promise<boolean> => {
   if (bytes <= 0) return true;
   if (typeof navigator === 'undefined' || !navigator.storage?.estimate)

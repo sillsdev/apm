@@ -28,6 +28,7 @@ import {
   recoverItfQueueRewrite,
   releaseRemoteQueueOnReconnect,
   RemovedFromQueue,
+  requeueDeferredTasks,
   waitForQueueIdle,
 } from './remoteQueueHold';
 
@@ -151,14 +152,14 @@ describe('clearQueuedEditsSentByItf (TT-7913)', () => {
     queue.shift.mockRejectedValueOnce(new Error('settling'));
     await expect(
       clearQueuedEditsSentByItf(remoteWith(queue), ['t-passage'])
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual([]);
     expect(mockLogError).toHaveBeenCalled();
   });
 
   it('does nothing without a remote', async () => {
     await expect(
       clearQueuedEditsSentByItf(undefined, ['t-passage'])
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual([]);
   });
 });
 
@@ -414,6 +415,55 @@ describe('rewriting the queue after a confirmed ITF keeps unsent edits', () => {
     // Before t-new reached storage, a restart has nothing of it to keep.
     for (const snapshot of snapshots.slice(2))
       expect(await restartFrom(snapshot)).toEqual(['t2', 't3', 't-new']);
+  });
+
+  // B1: a task queued after the build may name a record the ITF creates.
+  it('takes out the tasks queued since the build and puts them back after', async () => {
+    const stored = storageWith(['t1', 't2', 't-late']);
+    const queue = bucketQueue(stored);
+    await queue.reified;
+
+    const deferred = await clearQueuedEditsSentByItf(
+      remoteOf(queue),
+      ['t1'],
+      ['t1', 't2']
+    );
+    await settle();
+
+    expect(deferred.map(queuedTaskId)).toEqual(['t-late']);
+    expect(idsOf(queue)).toEqual(['t2']);
+    // Kept for a restart until they are back in the queue.
+    expect(stored.has('remote-requests-itf-rewrite')).toBe(true);
+
+    await requeueDeferredTasks(remoteOf(queue), deferred);
+    await settle();
+
+    expect(idsOf(queue)).toEqual(['t2', 't-late']);
+    expect(stored.has('remote-requests-itf-rewrite')).toBe(false);
+    expect((stored.get('remote-requests') as Task[]).map(queuedTaskId)).toEqual(
+      ['t2', 't-late']
+    );
+  });
+
+  it('a restart before the requeue puts the deferred tasks back behind the kept ones', async () => {
+    const stored = storageWith(['t1', 't2', 't-late']);
+    const queue = bucketQueue(stored);
+    await queue.reified;
+
+    await clearQueuedEditsSentByItf(remoteOf(queue), ['t1'], ['t1', 't2']);
+    await settle();
+
+    expect(await restartFrom(stored)).toEqual(['t2', 't-late']);
+  });
+
+  it('does not put a task back twice', async () => {
+    const queue = bucketQueue(storageWith(['t2', 't-late']));
+    await queue.reified;
+
+    await requeueDeferredTasks(remoteOf(queue), [update('t-late', [])]);
+    await settle();
+
+    expect(idsOf(queue)).toEqual(['t2', 't-late']);
   });
 
   it('leaves the queue alone at startup when no rewrite was cut short', async () => {

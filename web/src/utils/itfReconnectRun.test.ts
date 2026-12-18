@@ -287,6 +287,39 @@ describe('ITF on reconnect (TT-7911)', () => {
     expect(queue.sent).toEqual([renameTeam]);
   });
 
+  // B1: the edit may name a record the ITF created, whose server id comes
+  // with the pull.
+  it('replays an edit queued since the build only after the pull', async () => {
+    markNeedItfSync();
+    const queue = new FakeQueue([editPassage]);
+    const upload = deferred<void>();
+    const order: string[] = [];
+    makeRunner(queue, {
+      exportItf: jest.fn(async () => ({
+        ...itfFile(),
+        taskIds: ['t-passage'],
+        queuedIds: ['t-passage'],
+      })),
+      uploadItf: jest.fn(() => upload.promise),
+      replay: jest.fn(async (r: JSONAPISource) => {
+        order.push(`replay:${queue.tasks.map(queuedTaskId).join(',')}`);
+        await orbitReset(r, jest.fn());
+      }),
+      afterSent: jest.fn(async () => {
+        order.push('pull');
+      }),
+    });
+
+    startItfOnReconnect({ offline: false });
+    await flush();
+    void queue.push(renameTeam);
+    upload.resolve();
+    await whenItfReconnectSettled();
+
+    expect(order).toEqual(['replay:', 'pull', 'replay:t-org']);
+    expect(queue.sent).toEqual([renameTeam]);
+  });
+
   it('exports before any replay can start and holds the queue until sent', async () => {
     markNeedItfSync();
     const queue = new FakeQueue([editPassage]);

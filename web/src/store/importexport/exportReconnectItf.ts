@@ -6,7 +6,8 @@ import { isLocalOnlyMediafile } from '../../crud/localOnlyMedia';
 import { getLocalMediaBlob } from '../../utils/localMediaBlobStore';
 import { localMediaIdFromPath } from '../../utils/localMediaPath';
 import { isElectron } from '../../../api-variable';
-import type bugsnagClient from '../../auth/bugsnagClient';
+import bugsnagClient from '../../auth/bugsnagClient';
+import logError, { Severity } from '../../utils/logErrorService';
 import type { OfflineProject, Plan, VProject } from '../../model';
 import { isCatchUpBacklog } from '../../utils/catchUpThreshold';
 import { clearNeedItfSync } from '../../utils/needItfSync';
@@ -102,8 +103,13 @@ const keptArchives: QueueItfArchives = {
 export const forgetKeptQueueItf = async () => {
   try {
     await forgetQueueItfArchive();
-  } catch {
+  } catch (err: unknown) {
     // The next build replaces it, or it lingers until then; nothing to undo.
+    logError(
+      Severity.info,
+      bugsnagClient,
+      `queue ITF archive forget failed: ${String(err)}`
+    );
   }
 };
 

@@ -6,19 +6,14 @@ import { mediaLocalUrl } from '../crud/mediaLocalUrl';
 import { dataPath, PathType } from './dataPath';
 import { isLocalMediaMissing } from './isLocalMediaMissing';
 import { hasStorageRoomFor } from './storageRoom';
-import { logError } from './logErrorService';
+import type { ErrorReporter } from './logErrorService';
 
-type Reporter = Parameters<typeof logError>[1];
-
-/**
- * Is this media on the device? Desktop: a file under dataPath. Web: a Local
- * Media Blob in IndexedDB. fileKey names the copy, so one file shared by
- * several plans is counted once.
- */
+/** Is this media on the device (desktop file, web Local Media Blob)? fileKey
+ * names the copy, so one file shared by several plans is counted once. */
 export const checkOnDevice = async (
   m: IPlanMedia,
   memory: Memory,
-  errorReporter: Reporter
+  errorReporter: ErrorReporter
 ): Promise<{ fileKey: string; missing: boolean }> => {
   const mediaKey = m.media.id || m.media?.keys?.remoteId || '';
   if (!isElectron) {
@@ -49,6 +44,6 @@ export const checkOnDevice = async (
  */
 export const hasRoomToDownload = async (
   bytes: number,
-  errorReporter: Reporter
+  errorReporter: ErrorReporter
 ): Promise<boolean> =>
   isElectron || (await hasStorageRoomFor(bytes, errorReporter));

@@ -253,7 +253,7 @@ export function Loading() {
       //set user language
       SetUserLanguage(memory, user, setLanguage);
 
-      if (orbitFetchResults?.syncBuffer || orbitFetchResults?.syncReport) {
+      if (orbitFetchResults?.syncReport) {
         setImportOpen(true);
         setDoSync(true);
       } else {
@@ -523,16 +523,8 @@ export function Loading() {
               )}
               {importOpen && (
                 <ImportTab
-                  syncBuffer={orbitFetchResults?.syncBuffer}
-                  syncFile={orbitFetchResults?.syncFile}
-                  // TT-7913: the startup queue ITF's report, shown only when
-                  // no snapshot ITF follows (that one shows its own).
-                  // TT-7904: web shows it too (a web start's catch-up ITF).
-                  report={
-                    orbitFetchResults?.syncBuffer
-                      ? undefined
-                      : orbitFetchResults?.syncReport
-                  }
+                  // TT-7913: the startup ITFs' change report (web and desktop).
+                  report={orbitFetchResults?.syncReport}
                   isOpen={importOpen}
                   onOpen={setImportOpen}
                   offerPtf={false}

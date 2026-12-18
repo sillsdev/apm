@@ -15,9 +15,12 @@ export enum Severity {
   retry = 2,
 }
 
+/** The global errorReporter (Bugsnag client) or a string tag. */
+export type ErrorReporter = typeof bugsnagClient | string;
+
 export function logError(
   level: Severity,
-  reporter: typeof bugsnagClient | string,
+  reporter: ErrorReporter,
   error: Error | string
 ): void {
   const connected = localStorage.getItem(LocalKey.connected);

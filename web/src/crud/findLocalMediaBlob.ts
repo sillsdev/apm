@@ -2,9 +2,11 @@ import {
   getLocalMediaBlob,
   touchLocalMediaBlob,
 } from '../utils/localMediaBlobStore';
-import { logError, Severity } from '../utils/logErrorService';
-
-type Reporter = Parameters<typeof logError>[1];
+import {
+  logError,
+  Severity,
+  type ErrorReporter,
+} from '../utils/logErrorService';
 
 /**
  * Web read path (local-first playback): returns the Local Media Blob for a
@@ -19,7 +21,7 @@ type Reporter = Parameters<typeof logError>[1];
  */
 export const findLocalMediaBlob = async (
   ids: readonly string[],
-  reporter: Reporter
+  reporter: ErrorReporter
 ): Promise<Blob | undefined> => {
   if (ids.length === 0) return undefined;
   let record;

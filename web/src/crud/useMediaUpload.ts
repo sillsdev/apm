@@ -272,16 +272,16 @@ export const useMediaUpload = ({
       if (localKey) {
         // Web offline: the take is an Upload Pending blob. Give it a
         // local-only mediafile so later steps can use it (localOnlyMedia).
-        const created = await createMedia(
+        const created = await createMedia({
           data,
-          getLatestVersion(),
-          (files[n] as File).size,
-          fields.passageId ?? '',
-          fields.artifactId,
-          fields.sourceMediaId ?? '',
-          user,
-          localKey
-        );
+          version: getLatestVersion(),
+          size: (files[n] as File).size,
+          passageId: fields.passageId ?? '',
+          artifactTypeId: fields.artifactId,
+          sourceMediaId: fields.sourceMediaId ?? '',
+          recordedbyUserId: user,
+          id: localKey,
+        });
         return created.id;
       }
       setOrbitRetries(OrbitNetworkErrorRetries - 1); //notify of possible network issue
@@ -291,15 +291,15 @@ export const useMediaUpload = ({
     if (data) {
       // offlineOnly
       const num = getLatestVersion();
-      const created = await createMedia(
+      const created = await createMedia({
         data,
-        num,
-        (files[n] as File).size,
-        fields.passageId ?? '',
-        fields.artifactId,
-        fields.sourceMediaId ?? '',
-        user
-      );
+        version: num,
+        size: (files[n] as File).size,
+        passageId: fields.passageId ?? '',
+        artifactTypeId: fields.artifactId,
+        sourceMediaId: fields.sourceMediaId ?? '',
+        recordedbyUserId: user,
+      });
       return created.id;
     }
     return '';

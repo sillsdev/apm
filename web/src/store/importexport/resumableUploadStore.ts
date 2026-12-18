@@ -7,10 +7,13 @@
  * one only costs re-uploading parts, so writes use `relaxed` durability.
  */
 import { idbStore, requestResult } from '../../utils/idbStore';
-import { logError, Severity } from '../../utils/logErrorService';
+import {
+  logError,
+  Severity,
+  type ErrorReporter,
+} from '../../utils/logErrorService';
 
-/** The global errorReporter (Bugsnag client) or a string tag. */
-export type ErrorReporter = Parameters<typeof logError>[1];
+export type { ErrorReporter };
 
 export const ITF_UPLOAD_DB_NAME = 'itfUpload';
 export const ITF_UPLOAD_STORE = 'uploads';

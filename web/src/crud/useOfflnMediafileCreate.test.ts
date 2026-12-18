@@ -28,7 +28,16 @@ const create = async (audioUrl: string, id?: string) => {
     contentType: 'audio/wav',
     audioUrl,
   } as MediaFileAttributes & { planId: string };
-  return result.current.createMedia(data, 1, 10, 'ps1', null, '', 'u1', id);
+  return result.current.createMedia({
+    data,
+    version: 1,
+    size: 10,
+    passageId: 'ps1',
+    artifactTypeId: null,
+    sourceMediaId: '',
+    recordedbyUserId: 'u1',
+    id,
+  });
 };
 
 describe('useOfflnMediafileCreate originalFile', () => {
