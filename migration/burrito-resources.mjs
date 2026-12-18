@@ -5,10 +5,42 @@ import { relIdNamed, setRel } from './burrito-apmdata.mjs';
 
 const RESOURCE_TYPE = 'resource';
 const SHARED_RESOURCE_TYPE = 'sharedresource';
+const PROJECT_RESOURCE_TYPE = 'projectresource';
 
 /** Text resources (markdown, links) keep their content in `original-file`. */
 function isTextMedia(mediafile) {
   return /^text\//i.test(mediafile.attributes?.['content-type'] ?? '');
+}
+
+/**
+ * Faithbridge audio is a URL with no file of its own. The export writes the
+ * URL to a text file, which must not replace the link (TT-7277).
+ */
+function isLinkMedia(mediafile) {
+  const attributes = mediafile.attributes ?? {};
+  return (
+    !attributes['audio-url'] &&
+    /^https?:\/\//i.test(String(attributes['original-file'] ?? '').trim())
+  );
+}
+
+/**
+ * Appends -2, -3, ... before the extension until the name is free.
+ * @param {string} filename
+ * @param {(name: string) => boolean} isTaken
+ */
+export function uniqueMediaFilename(filename, isTaken) {
+  if (!isTaken(filename)) {
+    return filename;
+  }
+  const dot = filename.lastIndexOf('.');
+  const stem = dot > 0 ? filename.slice(0, dot) : filename;
+  const ext = dot > 0 ? filename.slice(dot) : '';
+  let n = 2;
+  while (isTaken(`${stem}-${n}${ext}`)) {
+    n += 1;
+  }
+  return `${stem}-${n}${ext}`;
 }
 
 /**
@@ -41,10 +73,24 @@ function findMediaIngredient(mediafile, mediaById, keysByApmId) {
   return sameFile ? keysByApmId.get(source?.id) : undefined;
 }
 
+/** General resources of the exported project's plans. */
+function planGeneralResources(snapshot, typesById) {
+  const planIds = new Set(
+    snapshot.sections
+      .map((section) => relIdNamed(section, 'plan'))
+      .filter(Boolean)
+  );
+  return snapshot.mediafiles.filter(
+    (media) =>
+      typesById.get(relIdNamed(media, 'artifactType'))?.attributes?.typename ===
+        PROJECT_RESOURCE_TYPE && planIds.has(relIdNamed(media, 'plan'))
+  );
+}
+
 /**
  * @param {{
  *   snapshot: { sectionResources: any[]; mediafiles: any[]; artifactTypes: any[]; artifactCategories: any[] };
- *   idMap: Map<string, string>;
+ *   idMaps: { section: Map<string, string>; passage: Map<string, string>; orgworkflowstep: Map<string, string> };
  *   ingredients: Record<string, any>;
  *   context: {
  *     generateId: () => string;
@@ -56,6 +102,7 @@ function findMediaIngredient(mediafile, mediaById, keysByApmId) {
  *     artifactTypeId: (typename: string) => string;
  *     artifactCategoryId: (category: any) => string;
  *     mediaFilename: (ingredientKey: string) => string;
+ *     hasFile: (ingredientKey: string) => boolean;
  *   };
  * }} input
  * @returns {{
@@ -67,7 +114,7 @@ function findMediaIngredient(mediafile, mediaById, keysByApmId) {
  */
 export function buildBurritoResources({
   snapshot,
-  idMap,
+  idMaps,
   ingredients,
   context,
 }) {
@@ -83,6 +130,13 @@ export function buildBurritoResources({
   const files = new Map();
   const missing = [];
   const newMediaIds = new Map();
+  const filenamesByKey = new Map();
+  const mappedId = (map, record, relName) =>
+    map.get(relIdNamed(record, relName)) ?? null;
+  const passageRef = (record, relName) => {
+    const id = mappedId(idMaps.passage, record, relName);
+    return id ? { type: 'passage', id } : null;
+  };
 
   const cloneRecord = (record, attributes) => {
     const clone = {
@@ -103,7 +157,9 @@ export function buildBurritoResources({
   };
 
   const fileAttributes = (media, key) => {
-    const filename = context.mediaFilename(key);
+    // A clip and its source share one file.
+    const filename = filenamesByKey.get(key) ?? context.mediaFilename(key);
+    filenamesByKey.set(key, filename);
     files.set(filename, key);
     return {
       'audio-url': `media/${filename}`,
@@ -118,10 +174,11 @@ export function buildBurritoResources({
     if (newMediaIds.has(media.id)) {
       return newMediaIds.get(media.id);
     }
-    const key = isTextMedia(media)
-      ? null
-      : findMediaIngredient(media, mediaById, keysByApmId);
-    if (key === undefined) {
+    const key =
+      isTextMedia(media) || isLinkMedia(media)
+        ? null
+        : findMediaIngredient(media, mediaById, keysByApmId);
+    if (key === undefined || (key && !context.hasFile(key))) {
       newMediaIds.set(media.id, null);
       return null;
     }
@@ -164,21 +221,22 @@ export function buildBurritoResources({
     );
     setRel(clone, 'plan', { type: 'plan', id: context.plan.id });
     setRel(clone, 'recordedbyUser', { type: 'user', id: user.id });
-    const stepId = idMap.get(relIdNamed(media, 'orgWorkflowStep'));
+    const stepId = mappedId(idMaps.orgworkflowstep, media, 'orgWorkflowStep');
     setRel(
       clone,
       'orgWorkflowStep',
       stepId ? { type: 'orgworkflowstep', id: stepId } : null
     );
-    setRel(clone, 'passage', null);
-    setRel(clone, 'resourcePassage', null);
+    // Reconfiguring a general resource finds its clips by passage.
+    setRel(clone, 'passage', passageRef(media, 'passage'));
+    setRel(clone, 'resourcePassage', passageRef(media, 'resourcePassage'));
     mediafiles.push(clone);
     return clone.id;
   };
 
   for (const resource of snapshot.sectionResources) {
     // The export lists every project's section resources.
-    const sectionId = idMap.get(relIdNamed(resource, 'section'));
+    const sectionId = mappedId(idMaps.section, resource, 'section');
     const media = mediaById.get(relIdNamed(resource, 'mediafile'));
     if (!sectionId || !media) {
       continue;
@@ -190,18 +248,13 @@ export function buildBurritoResources({
       );
       continue;
     }
-    const passageId = idMap.get(relIdNamed(resource, 'passage'));
     const stepId =
-      idMap.get(relIdNamed(resource, 'orgWorkflowStep')) ??
+      mappedId(idMaps.orgworkflowstep, resource, 'orgWorkflowStep') ??
       context.defaultStepId;
     const clone = cloneRecord(resource, {});
     setRel(clone, 'section', { type: 'section', id: sectionId });
     setRel(clone, 'mediafile', { type: 'mediafile', id: mediaId });
-    setRel(
-      clone,
-      'passage',
-      passageId ? { type: 'passage', id: passageId } : null
-    );
+    setRel(clone, 'passage', passageRef(resource, 'passage'));
     setRel(
       clone,
       'orgWorkflowStep',
@@ -209,6 +262,18 @@ export function buildBurritoResources({
     );
     setRel(clone, 'project', { type: 'project', id: context.project.id });
     sectionResources.push(clone);
+  }
+
+  // General resources not yet split into section resources.
+  for (const media of planGeneralResources(snapshot, typesById)) {
+    if (newMediaIds.has(media.id)) {
+      continue;
+    }
+    if (!importMedia(media)) {
+      missing.push(
+        media.attributes?.topic || media.attributes?.['original-file']
+      );
+    }
   }
 
   return { mediafiles, sectionResources, files, missing };

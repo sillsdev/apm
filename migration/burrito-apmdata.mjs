@@ -252,15 +252,19 @@ export function setRel(record, relName, target) {
  *   sections: unknown[];
  *   passages: unknown[];
  *   orgWorkflowSteps: unknown[];
- *   idMap: Map<string, string>;
- * }} `idMap` maps each exported id to its new id
+ *   idMaps: { section: Map<string, string>; passage: Map<string, string>; orgworkflowstep: Map<string, string> };
+ * }} `idMaps` maps each table's exported ids to new ids; online exports
+ *   number each table separately, so one map would mix them up (TT-7277).
  */
 export function remapApmDataSnapshot(snapshot, context) {
   const { generateId, createdAt, user, organization, plan } = context;
-  /** @type {Map<string, string>} */
-  const idMap = new Map();
+  const idMaps = {
+    section: new Map(),
+    passage: new Map(),
+    orgworkflowstep: new Map(),
+  };
 
-  const cloneWithNewIds = (records) =>
+  const cloneWithNewIds = (records, idMap) =>
     records.map((record) => {
       const source = /** @type {{ id?: string }} */ (record);
       const oldId = source.id;
@@ -282,18 +286,22 @@ export function remapApmDataSnapshot(snapshot, context) {
       };
     });
 
-  const orgWorkflowSteps = cloneWithNewIds(snapshot.orgWorkflowSteps).map(
-    (step) => {
-      setRel(step, 'lastModifiedByUser', { type: 'user', id: user.id });
-      setRel(step, 'organization', {
-        type: 'organization',
-        id: organization.id,
-      });
-      return step;
-    }
+  const orgWorkflowSteps = cloneWithNewIds(
+    snapshot.orgWorkflowSteps,
+    idMaps.orgworkflowstep
   );
+  const sections = cloneWithNewIds(snapshot.sections, idMaps.section);
+  const passages = cloneWithNewIds(snapshot.passages, idMaps.passage);
 
-  const sections = cloneWithNewIds(snapshot.sections).map((section) => {
+  orgWorkflowSteps.forEach((step) => {
+    setRel(step, 'lastModifiedByUser', { type: 'user', id: user.id });
+    setRel(step, 'organization', {
+      type: 'organization',
+      id: organization.id,
+    });
+  });
+
+  sections.forEach((section) => {
     setRel(section, 'lastModifiedByUser', { type: 'user', id: user.id });
     setRel(section, 'plan', { type: 'plan', id: plan.id });
     setRel(section, 'titleMediafile', null);
@@ -308,30 +316,25 @@ export function remapApmDataSnapshot(snapshot, context) {
     section.relationships.passages = {
       data: passageRels
         .map((item) => {
-          const mapped = item?.id ? idMap.get(item.id) : null;
+          const mapped = item?.id ? idMaps.passage.get(item.id) : null;
           return mapped ? { type: 'passage', id: mapped } : null;
         })
         .filter(Boolean),
     };
-    return section;
   });
 
-  const passages = cloneWithNewIds(snapshot.passages).map((passage) => {
+  passages.forEach((passage) => {
     setRel(passage, 'lastModifiedByUser', { type: 'user', id: user.id });
-    const sectionId = relIdNamed(passage, 'section');
-    if (sectionId && idMap.has(sectionId)) {
-      setRel(passage, 'section', {
-        type: 'section',
-        id: idMap.get(sectionId),
-      });
+    const sectionId = idMaps.section.get(relIdNamed(passage, 'section'));
+    if (sectionId) {
+      setRel(passage, 'section', { type: 'section', id: sectionId });
     }
     setRel(passage, 'sharedResource', null);
     setRel(passage, 'passagetype', null);
     passage.relationships.mediafiles = { data: [] };
-    return passage;
   });
 
-  return { sections, passages, orgWorkflowSteps, idMap };
+  return { sections, passages, orgWorkflowSteps, idMaps };
 }
 
 export { APM_DATA_TABLE_FILES };

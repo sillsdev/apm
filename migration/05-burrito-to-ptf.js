@@ -1622,7 +1622,7 @@ async function transformBurritoToPTF(cli) {
         BURRITO_RESOURCES_FLAVOR_NAME
       )
     : null;
-  const { buildBurritoResources } = await import(
+  const { buildBurritoResources, uniqueMediaFilename } = await import(
     pathToFileURL(path.join(__dirname, 'burrito-resources.mjs')).href
   );
   if (apmdataSister) {
@@ -1810,7 +1810,17 @@ async function transformBurritoToPTF(cli) {
           passageMatchesChapterFilter(entry.reference?.reference, chapterFilter)
         );
       }
-      if (entriesForBook.length === 0) {
+      const apmSnapshot = apmdataSister
+        ? apmDataHelpers.loadApmDataSnapshot(
+            apmdataSister.pkg.entries,
+            apmdataSister.metadata,
+            bookGroupCode
+          )
+        : null;
+
+      // Resources hang on ApmData sections, so they need no passage audio.
+      const wantsResources = Boolean(apmSnapshot && resourcesSister);
+      if (entriesForBook.length === 0 && !wantsResources) {
         console.warn(
           `  Skipping ${bookGroupCode} in ${packageLabel}: no passages match chapter filter`
         );
@@ -2242,21 +2252,13 @@ async function transformBurritoToPTF(cli) {
         }
       });
 
-      const apmSnapshot = apmdataSister
-        ? apmDataHelpers.loadApmDataSnapshot(
-            apmdataSister.pkg.entries,
-            apmdataSister.metadata,
-            bookGroupCode
-          )
-        : null;
-
       let sections;
       let passages;
       const mediafiles = [];
       const sectionResources = [];
       const passageBySection = new Map();
       let passageSeq = 1;
-      let exportedIdMap = new Map();
+      let exportedIdMaps = null;
 
       if (apmSnapshot) {
         const remapped = apmDataHelpers.remapApmDataSnapshot(apmSnapshot, {
@@ -2269,7 +2271,7 @@ async function transformBurritoToPTF(cli) {
         orgWorkflowSteps = remapped.orgWorkflowSteps;
         sections = remapped.sections;
         passages = remapped.passages;
-        exportedIdMap = remapped.idMap;
+        exportedIdMaps = remapped.idMaps;
         plan.attributes.sectionCount = sections.length;
         const passagesBySectionId = new Map();
         for (const passage of passages) {
@@ -2570,9 +2572,10 @@ async function transformBurritoToPTF(cli) {
       });
 
       if (apmSnapshot && resourcesSister) {
+        const resourceFilenames = new Set();
         const resources = buildBurritoResources({
           snapshot: apmSnapshot,
-          idMap: exportedIdMap,
+          idMaps: exportedIdMaps,
           ingredients: resourcesSister.metadata.ingredients ?? {},
           context: {
             generateId,
@@ -2584,17 +2587,24 @@ async function transformBurritoToPTF(cli) {
               findResourceWorkflowStep(orgWorkflowSteps)?.id ?? null,
             artifactTypeId: findArtifactTypeByTypename,
             artifactCategoryId: findOrAddArtifactCategory,
-            mediaFilename: (key) =>
-              burritoIngredientMediaFilename(`resources/${key}`),
+            // Names in other scripts sanitize to the same name.
+            mediaFilename: (key) => {
+              const filename = uniqueMediaFilename(
+                burritoIngredientMediaFilename(`resources/${key}`),
+                (name) =>
+                  resourceFilenames.has(name) ||
+                  ptfZip.getEntry(`media/${name}`) !== null
+              );
+              resourceFilenames.add(filename);
+              return filename;
+            },
+            hasFile: (key) =>
+              Boolean(findBurritoEntry(resourcesSister.pkg.entries, key)),
           },
         });
         for (const [filename, key] of resources.files) {
           const entry = findBurritoEntry(resourcesSister.pkg.entries, key);
-          if (entry) {
-            ptfZip.addFile(`media/${filename}`, entry.getData());
-          } else {
-            console.warn(`  Resource file ${key} was not found in package`);
-          }
+          ptfZip.addFile(`media/${filename}`, entry.getData());
         }
         resources.missing.forEach((name) =>
           console.warn(`  No file for resource "${name}"; skipping`)

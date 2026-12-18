@@ -1648,7 +1648,10 @@ async function addLukeResources(rootDir, { legacyFlavor }) {
   );
 }
 
-async function withLukeResources({ legacyFlavor, include = {} }, run) {
+async function withLukeResources(
+  { legacyFlavor, include = {}, chapters, prepare },
+  run
+) {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'burrito-ptf-'));
   const outputDir = path.join(rootDir, 'out');
   await fs.mkdir(outputDir, { recursive: true });
@@ -1656,16 +1659,18 @@ async function withLukeResources({ legacyFlavor, include = {} }, run) {
     await writeLukeScopedAudioBurrito(rootDir);
     await writeLukeApmDataBurrito(rootDir);
     await addLukeResources(rootDir, { legacyFlavor });
+    await prepare?.(rootDir);
     await transformBurritoToPTF({
       input: rootDir,
       output: outputDir,
       book: LUK_BOOK,
-      optionsJson: JSON.stringify({ include }),
+      optionsJson: JSON.stringify({ include, chapters }),
       jsonResult: true,
     });
     const ptfFile = (await fs.readdir(outputDir)).find((f) =>
       f.endsWith('.ptf')
     );
+    assert.ok(ptfFile, 'expected a .ptf file');
     await run(path.join(outputDir, ptfFile));
   } finally {
     await fs.rm(rootDir, { recursive: true, force: true });
@@ -1771,3 +1776,196 @@ test('TT-7277: resources are left out when they are not selected', async () => {
     }
   );
 });
+
+/**
+ * @param {string} rootDir
+ * @param {string} relPath
+ * @param {(json: any) => void} change
+ */
+async function editJson(rootDir, relPath, change) {
+  const file = path.join(rootDir, relPath);
+  const json = JSON.parse(await fs.readFile(file, 'utf-8'));
+  change(json);
+  await fs.writeFile(file, JSON.stringify(json));
+}
+
+/** Rename an ingredient of one of the fixture burritos, and its file. */
+async function renameIngredient(rootDir, burrito, from, to) {
+  await fs.rename(
+    path.join(rootDir, burrito, from),
+    path.join(rootDir, burrito, to)
+  );
+  await editJson(rootDir, `${burrito}/metadata.json`, (metadata) => {
+    metadata.ingredients[to] = metadata.ingredients[from];
+    delete metadata.ingredients[from];
+  });
+}
+
+const tableData = (ptfPath, name) => readPtfTable(ptfPath, `${name}.json`).data;
+const relIdOf = (record, name) =>
+  record?.relationships?.[name]?.data?.id ?? null;
+
+/** Passage recordings keep their own audio, not a resource's. */
+function assertRecordingsKept(ptfPath) {
+  const zip = new AdmZip(ptfPath);
+  const recordings = tableData(ptfPath, 'H_mediafiles').filter(
+    (m) => relIdOf(m, 'passage') && !relIdOf(m, 'sourceMedia')
+  );
+  assert.ok(recordings.length > 0);
+  for (const media of recordings) {
+    const bytes = zip.getEntry(media.attributes['audio-url'])?.getData();
+    assert.equal(
+      bytes?.subarray(0, 4).toString(),
+      'RIFF',
+      media.attributes['audio-url']
+    );
+  }
+}
+
+function resourceBytes(ptfPath, description) {
+  const resource = tableData(ptfPath, 'I_sectionresources').find(
+    (r) => r.attributes.description === description
+  );
+  const media = tableData(ptfPath, 'H_mediafiles').find(
+    (m) => m.id === relIdOf(resource, 'mediafile')
+  );
+  return new AdmZip(ptfPath)
+    .getEntry(media.attributes['audio-url'])
+    ?.getData()
+    .toString();
+}
+
+test('TT-7277: resource files whose names differ only in other scripts are all kept', async () => {
+  await withLukeResources(
+    {
+      legacyFlavor: false,
+      prepare: async (rootDir) => {
+        await renameIngredient(rootDir, 'resources', 'audio.mp3', 'Аудио.mp3');
+        await renameIngredient(rootDir, 'resources', 'shared.mp3', 'Общий.mp3');
+      },
+    },
+    (ptfPath) => {
+      assert.equal(resourceBytes(ptfPath, 'audio'), 'audio.mp3');
+      assert.equal(resourceBytes(ptfPath, 'shared'), 'shared.mp3');
+      assertRecordingsKept(ptfPath);
+    }
+  );
+});
+
+test('TT-7277: a resource file is not written over passage audio', async () => {
+  await withLukeResources(
+    {
+      legacyFlavor: false,
+      prepare: async (rootDir) => {
+        // Both flatten to resources_audio.mp3 in the PTF.
+        await renameIngredient(
+          rootDir,
+          'audio',
+          'ingredients/luk-1-1-4.wav',
+          'resources_audio.mp3'
+        );
+      },
+    },
+    (ptfPath) => {
+      assert.equal(resourceBytes(ptfPath, 'audio'), 'audio.mp3');
+      assertRecordingsKept(ptfPath);
+    }
+  );
+});
+
+test('TT-7277: resources of sections outside the chapter filter point at sections in the PTF', async () => {
+  const dataDir = `apmdata/${PROJECT_FOLDER}/data`;
+  await withLukeResources(
+    {
+      legacyFlavor: false,
+      chapters: ['1'],
+      prepare: async (rootDir) => {
+        await editJson(rootDir, `${dataDir}/F_sections.json`, (json) => {
+          json.data.push({
+            type: 'sections',
+            id: 'section-luke-ch2',
+            attributes: { sequencenum: 3, name: 'Chapter 2', level: 3 },
+            relationships: {
+              plan: { data: { type: 'plan', id: PLAN_ID } },
+              passages: {
+                data: [{ type: 'passage', id: 'passage-luke-ch2' }],
+              },
+            },
+          });
+        });
+        await editJson(rootDir, `${dataDir}/G_passages.json`, (json) => {
+          json.data.push({
+            type: 'passages',
+            id: 'passage-luke-ch2',
+            attributes: {
+              sequencenum: 1,
+              book: LUK_BOOK,
+              reference: '2:1-7',
+              'start-chapter': 2,
+              'start-verse': 1,
+              'end-chapter': 2,
+              'end-verse': 7,
+            },
+            relationships: {
+              section: { data: { type: 'section', id: 'section-luke-ch2' } },
+            },
+          });
+        });
+        await editJson(
+          rootDir,
+          `${dataDir}/I_sectionresources.json`,
+          (json) => {
+            json.data.push({
+              type: 'sectionresources',
+              id: 'ch2',
+              attributes: { 'sequence-num': 1, description: 'ch2' },
+              relationships: {
+                section: {
+                  data: { type: 'sections', id: 'section-luke-ch2' },
+                },
+                mediafile: { data: { type: 'mediafiles', id: 'm-text' } },
+              },
+            });
+          }
+        );
+      },
+    },
+    (ptfPath) => {
+      const sectionIds = new Set(
+        tableData(ptfPath, 'F_sections').map((s) => s.id)
+      );
+      const resources = tableData(ptfPath, 'I_sectionresources');
+      assert.ok(resources.some((r) => r.attributes.description === 'ch2'));
+      for (const resource of resources) {
+        assert.ok(
+          sectionIds.has(relIdOf(resource, 'section')),
+          `${resource.attributes.description} points at a section in the PTF`
+        );
+      }
+    }
+  );
+});
+
+for (const chapters of [undefined, ['1'], ['2']]) {
+  test(`TT-7277: resources import without the passage audio (chapters ${JSON.stringify(chapters)})`, async () => {
+    await withLukeResources(
+      {
+        legacyFlavor: false,
+        chapters,
+        include: { audio: false, transcription: false, resources: true },
+      },
+      (ptfPath) => {
+        assert.deepEqual(
+          tableData(ptfPath, 'I_sectionresources')
+            .map((r) => r.attributes.description)
+            .sort(),
+          ['audio', 'clip', 'shared', 'text']
+        );
+        const recordings = tableData(ptfPath, 'H_mediafiles').filter(
+          (m) => relIdOf(m, 'passage') && !relIdOf(m, 'sourceMedia')
+        );
+        assert.deepEqual(recordings, [], 'no passage recordings');
+      }
+    );
+  });
+}
