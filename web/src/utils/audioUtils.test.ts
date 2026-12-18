@@ -4,6 +4,7 @@ import {
   insertAudio,
   insertSilenceAudio,
   normalizeAudio,
+  normalizeBuffer,
   replaceAudioSegment,
   spliceAudio,
 } from './audioUtils';
@@ -344,5 +345,20 @@ describe('normalizeAudio', () => {
 
   it('is undefined for silence', async () => {
     expect(await normalized([new Array(LOUD_RATE).fill(0)])).toBeUndefined();
+  });
+});
+
+describe('normalizeBuffer', () => {
+  it('keeps samples above full scale distinct while lowering them', () => {
+    const tone = sine(1.2, 1);
+    const buffer = new FakeAudioBuffer(1, tone.length, LOUD_RATE);
+    buffer.getChannelData(0).set(tone);
+    expect(normalizeBuffer(buffer as unknown as AudioBuffer)).toBe(true);
+    const out = buffer.getChannelData(0);
+    const loudest = tone.indexOf(Math.max(...tone));
+    const gain = out[loudest] / tone[loudest];
+    expect(gain).toBeLessThan(1);
+    // One gain for every sample: clipping first would flatten the peaks.
+    tone.forEach((sample, i) => expect(out[i]).toBeCloseTo(sample * gain, 6));
   });
 });

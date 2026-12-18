@@ -803,21 +803,23 @@ export function useWaveSurfer(
     return slice ? slice.end - slice.start : wsDuration();
   };
 
+  /** A float copy of the selected region, or of all the audio when none is selected. */
+  const wsRegionBuffer = () => {
+    const original = blobAudioRef.current;
+    if (!original) return undefined;
+    const { start, end } = regionSlice() ?? {
+      start: 0,
+      end: original.duration,
+    };
+    return sliceAudioBuffer(original, start, end, (channels, length, rate) =>
+      audioContext().createBuffer(channels, length, rate)
+    );
+  };
+
   const wsRegionBlob = async () => {
     if (!wavesurfer) return;
-    const slice = regionSlice();
-    if (!slice) return wsBlob();
-    const { start, end } = slice;
-
-    const originalBuffer = blobAudioRef.current;
-    if (!originalBuffer) return wsBlob();
-    const regionBuffer = sliceAudioBuffer(
-      originalBuffer,
-      start,
-      end,
-      (channels, length, sampleRate) =>
-        audioContext().createBuffer(channels, length, sampleRate)
-    );
+    if (!regionSlice()) return wsBlob();
+    const regionBuffer = wsRegionBuffer();
     if (!regionBuffer) return wsBlob();
     return await audioBufferToWavBlob(regionBuffer);
   };
@@ -1281,6 +1283,7 @@ export function useWaveSurfer(
     wsLoad,
     wsBlob,
     wsRegionBlob,
+    wsRegionBuffer,
     wsRegionDuration,
     wsClear,
     wsIsPlaying,

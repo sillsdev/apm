@@ -98,7 +98,7 @@ export const useFetchMediaUrl = (reporter?: any) => {
     return path;
   };
   const guidId = (id: string) => {
-    return !isNaN(Number(id))
+    return !Number.isNaN(Number(id))
       ? (remoteIdGuid(
           'mediafile',
           id,
@@ -108,7 +108,7 @@ export const useFetchMediaUrl = (reporter?: any) => {
   };
 
   const remId = (id: string) => {
-    return isNaN(Number(id))
+    return Number.isNaN(Number(id))
       ? (remoteId('mediafile', id, memory?.keyMap as RecordKeyMap) as string)
       : id;
   };
