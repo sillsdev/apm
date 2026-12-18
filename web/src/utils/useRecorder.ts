@@ -21,10 +21,12 @@ export function useRecorder(stream: MediaStream | undefined): {
     ws: WaveSurfer | null,
     onRecorded: (audio: Blob) => void
   ) => Promise<void>;
-  stopRecording: () => void;
+  /** Rejects when the take cannot be finished; onRecorded is then not called. */
+  stopRecording: () => Promise<void>;
 } {
   return useMemo(() => {
-    let stop: () => void = () => {};
+    const noTake = () => Promise.resolve();
+    let stop: () => Promise<void> = noTake;
     return {
       /** Resolves once the take is being captured. */
       startRecording: async (
@@ -38,7 +40,7 @@ export function useRecorder(stream: MediaStream | undefined): {
         const stopTake = await startTake(stream);
         const stopDrawing = ws ? drawRecording(ws, stream, at) : () => {};
         stop = async () => {
-          stop = () => {};
+          stop = noTake;
           stopDrawing();
           const take = await stopTake();
           onRecorded(await insertAudio(audio, at, take));

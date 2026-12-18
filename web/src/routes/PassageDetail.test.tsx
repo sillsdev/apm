@@ -12,7 +12,7 @@ const mockBlocker = {
 };
 let mockShouldBlock: ShouldBlock | undefined;
 // What the guard reads from UnsavedContext.
-const mockUnsaved = { anyToolSavesOnLeave: false };
+const mockUnsaved = { anyToolSavesOnLeave: false, leaveBlocked: false };
 const mockLeavePage = jest.fn();
 
 // The message TT-7694 agreed on for steps mobile does not implement yet.
@@ -69,6 +69,7 @@ jest.mock('../context/UnsavedContext', () => {
     UnsavedContext: React.createContext({
       state: {
         anyToolSavesOnLeave: () => mockUnsaved.anyToolSavesOnLeave,
+        isLeaveBlocked: () => mockUnsaved.leaveBlocked,
         leavePage: (leave: () => void, askToSaveOtherTools: () => void) =>
           mockLeavePage(leave, askToSaveOtherTools),
       },
@@ -233,6 +234,7 @@ describe('PassageDetail', () => {
     mockStrings.mobile.desktopOnlyStep = desktopOnlyEn;
     for (const key of Object.keys(mockGlobals)) delete mockGlobals[key];
     mockUnsaved.anyToolSavesOnLeave = false;
+    mockUnsaved.leaveBlocked = false;
     mockLeavePage.mockReset();
   });
 
@@ -273,6 +275,20 @@ describe('PassageDetail', () => {
       expect(mockBlocker.reset).toHaveBeenCalledTimes(1);
       expect(mockBlocker.proceed).not.toHaveBeenCalled();
       expect(navigationCancelled).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays without asking or saving while recording (TT-7972)', () => {
+      mockUnsaved.leaveBlocked = true;
+      mockUnsaved.anyToolSavesOnLeave = true;
+      mockBlocker.state = 'blocked';
+      render(<PassageDetail />);
+      expect(mockShouldBlock!({ nextLocation: { pathname: '/team' } })).toBe(
+        true
+      );
+      expect(mockBlocker.reset).toHaveBeenCalledTimes(1);
+      expect(navigationCancelled).toHaveBeenCalledTimes(1);
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(mockLeavePage).not.toHaveBeenCalled();
     });
 
     describe('with a tool saved on leave', () => {

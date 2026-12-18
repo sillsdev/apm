@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { IconButton, Tooltip } from '@mui/material';
 import CloudOffIcon from '@mui/icons-material/CloudOff';
 import CloudOnIcon from '@mui/icons-material/Cloud';
@@ -7,6 +7,7 @@ import ExitToAppIcon from '@mui/icons-material/ExitToApp';
 import { shallowEqual, useSelector } from 'react-redux';
 import { IMainStrings, ISharedStrings, IState } from '../../model';
 import { useGlobal, useGetGlobal } from '../../context/useGlobal';
+import { UnsavedContext } from '../../context/UnsavedContext';
 import { isElectron } from '../../../api-variable';
 import { LocalKey } from '../../utils/localUserKey';
 import { markNeedItfSync } from '../../utils/needItfSync';
@@ -61,6 +62,8 @@ export const HeadStatus = (props: IProps) => {
   const { showMessage } = useSnackBar();
   const t: IMainStrings = useSelector(mainSelector, shallowEqual);
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
+  // Switching logs out, which would lose a take being recorded.
+  const { leaveBlocked } = useContext(UnsavedContext).state;
 
   const cloudAction = () => {
     localStorage.setItem(
@@ -157,7 +160,7 @@ export const HeadStatus = (props: IProps) => {
   return (
     <>
       {orbitStatus !== undefined || !connected ? (
-        <IconButton onClick={() => handleSetOnline()}>
+        <IconButton disabled={leaveBlocked} onClick={() => handleSetOnline()}>
           <CloudOffIcon color="action" />
         </IconButton>
       ) : (
@@ -167,6 +170,7 @@ export const HeadStatus = (props: IProps) => {
         (plan || hasOfflineProjects) && (
           <Button
             variant="outlined"
+            disabled={leaveBlocked}
             onClick={goOnlineWarning.request}
             startIcon={
               isOffline ? (

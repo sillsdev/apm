@@ -11,7 +11,7 @@ import bugsnagClient from '../../auth/bugsnagClient';
 import LocalizedStrings from 'react-localization';
 import localizationReducer from '../../store/localization/reducers';
 import DataProvider from '../../hoc/DataProvider';
-import { UnsavedProvider } from '../../context/UnsavedContext';
+import { UnsavedContext, UnsavedProvider } from '../../context/UnsavedContext';
 import { TeamContext } from '../../context/TeamContext';
 import { TokenContext } from '../../context/TokenProvider';
 
@@ -150,6 +150,17 @@ const mockStore = createStore(
   })
 );
 
+/** Stands in for a tool that is recording. */
+const RecordingTool = () => {
+  const { setLeaveBlocked } = React.useContext(UnsavedContext).state;
+  return (
+    <>
+      <button onClick={() => setLeaveBlocked('tool', true)}>start</button>
+      <button onClick={() => setLeaveBlocked('tool', false)}>stop</button>
+    </>
+  );
+};
+
 describe('AppHead', () => {
   let mockTeamDelete: ReturnType<typeof cy.stub>;
 
@@ -215,7 +226,8 @@ describe('AppHead', () => {
   const mountAppHead = (
     initialState: ReturnType<typeof createInitialState>,
     initialEntries: string[] = ['/'],
-    props: { resetRequests?: () => Promise<void> } = {}
+    props: { resetRequests?: () => Promise<void> } = {},
+    tool?: React.ReactNode
   ) => {
     // Create memory with plan data if plan exists in state
     const planId = initialState.plan;
@@ -329,6 +341,7 @@ describe('AppHead', () => {
                 <TokenContext.Provider value={mockTokenContextValue as any}>
                   <TeamContext.Provider value={mockTeamContextValue as any}>
                     <AppHead {...props} />
+                    {tool}
                   </TeamContext.Provider>
                 </TokenContext.Provider>
               </UnsavedProvider>
@@ -504,6 +517,23 @@ describe('AppHead', () => {
       expect(win.localStorage.getItem('selected-plan')).to.be.null;
       expect(win.localStorage.getItem('mode')).to.be.null;
     });
+  });
+
+  it('should disable the back button while a tool is recording', () => {
+    mountAppHead(
+      createInitialState(),
+      ['/detail/test-plan/test-passage'],
+      {},
+      <div style={{ marginTop: 100 }}>
+        <RecordingTool />
+      </div>
+    );
+
+    cy.get('header button[aria-label="back"]').should('be.enabled');
+    cy.contains('button', 'start').click();
+    cy.get('header button[aria-label="back"]').should('be.disabled');
+    cy.contains('button', 'stop').click();
+    cy.get('header button[aria-label="back"]').should('be.enabled');
   });
 
   it('should show offline icon when not connected', () => {

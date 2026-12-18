@@ -125,6 +125,8 @@ export interface AudioPlayerProps {
   onReady?: (duration: number) => void;
   /** Called when a recording completes (provides the recorded Blob) */
   onRecordingComplete?: (blob: Blob) => void;
+  /** This player's own recorder only; the context's `recording` is shared. */
+  onRecordingChange?: (recording: boolean) => void;
   /** Called once when playback reaches the end of the clip. */
   onFinish?: () => void;
   /** Called with the audio's estimated file size whenever its length changes. */
@@ -261,6 +263,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       stickySelection,
       shouldStopAfterStickySelection = true,
       onRecordingComplete,
+      onRecordingChange,
       onFinish,
       onSizeChange,
       onAudioChange,
@@ -459,6 +462,10 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     };
 
     const recorder = useRecorder(micStream);
+    const endTake = () => {
+      setRecording(false);
+      onRecordingChange?.(false);
+    };
     const startRecording = async () => {
       if (conversionProcessing) return;
       try {
@@ -468,7 +475,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
           wsRef.current,
           (audio) => {
             handleInsert(audio);
-            setRecording(false);
+            endTake();
             onRecordingComplete?.(audio);
           }
         );
@@ -477,8 +484,22 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
         return;
       }
       setRecording(true);
+      onRecordingChange?.(true);
     };
-    const stopRecording = () => recorder.stopRecording();
+    const stopRecording = async () => {
+      try {
+        await recorder.stopRecording();
+      } catch (err) {
+        // The take is lost. Release it, or the page stays blocked.
+        endTake();
+        const error = toError(err);
+        logError(Severity.error, reporter, error);
+        showMessage(
+          t.changeFailed.replace('{0}', error.message),
+          AlertSeverity.Error
+        );
+      }
+    };
 
     // Apply or clear the single selection region.
     const applySelection = (sel: TimeRange | null) => {
@@ -1125,6 +1146,8 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
               {allowRecord && (
                 <MenuItem
                   aria-label={`${label} select microphone`}
+                  // A new microphone would lose the take being recorded.
+                  disabled={recording}
                   onClick={() => {
                     handleMenuClose();
                     setMicDialogOpen(true);

@@ -11,6 +11,12 @@ const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
+const mockSetLeaveBlocked = jest.fn();
+const mockToolChanged = jest.fn();
+const mockSaveCompleted = jest.fn();
+const mockStopRecording = jest.fn();
+const mockSaveRequested = jest.fn(() => false);
+const mockSavedAudio = jest.fn();
 
 const PENDING_WARN_TEXT =
   'A recording for this passage is already pending upload. Recording it again will replace the existing pending recording. Do you want to continue?';
@@ -21,6 +27,7 @@ const REMOTE_IDS: Record<string, string> = { plan1: '101', p1: '201' };
 
 let capturedPlayerProps: {
   onAudioChange?: (audio: Blob | null) => void;
+  onRecordingChange?: (recording: boolean) => void;
   onSizeChange?: (size: SizePackage) => void;
   allowRecord?: boolean;
   showCut?: boolean;
@@ -79,6 +86,7 @@ jest.mock('../AudioPlayer', () => {
       capturedPlayerProps = props;
       ReactActual.useImperativeHandle(ref, () => ({
         startRecording: mockStartRecording,
+        stopRecording: mockStopRecording,
         setTime: jest.fn(),
       }));
       return <div data-testid="audio-player" />;
@@ -92,10 +100,13 @@ jest.mock('../AudioPlayer', () => {
 });
 
 jest.mock('./usePassageAudioSave', () => ({
-  usePassageAudioSave: (props: { enabled?: boolean }) => {
+  usePassageAudioSave: (props: {
+    enabled?: boolean;
+    currentBlob?: Blob | null;
+  }) => {
     capturedSaveProps = props;
     return {
-      save: jest.fn().mockResolvedValue(undefined),
+      save: async () => mockSavedAudio(props.currentBlob),
       saving: false,
     };
   },
@@ -185,14 +196,15 @@ jest.mock('../../context/UnsavedContext', () => {
     UnsavedContext: ReactActual.createContext({
       state: {
         startSave: jest.fn(),
-        saveCompleted: jest.fn(),
-        toolChanged: jest.fn(),
+        saveCompleted: mockSaveCompleted,
+        toolChanged: mockToolChanged,
         toolsChanged: 0,
-        saveRequested: jest.fn(() => false),
+        saveRequested: mockSaveRequested,
         clearRequested: jest.fn(() => false),
         clearCompleted: jest.fn(),
         waitForSave: jest.fn(),
         setSaveOnLeave: mockSetSaveOnLeave,
+        setLeaveBlocked: mockSetLeaveBlocked,
       },
     }),
   };
@@ -327,6 +339,7 @@ const resetState = () => {
   capturedUploaderProps = null;
   capturedSaveProps = null;
   mockStepComplete.mockReturnValue(false);
+  mockSaveRequested.mockReturnValue(false);
   mockVersionCount.mockReturnValue(1);
   passageDetailCtx.isBoldWorkflow = true;
   passageDetailCtx.mediafileId = 'mf1';
@@ -448,6 +461,53 @@ describe('PassageDetailRecord save on leave', () => {
     unmount();
 
     expect(mockSetSaveOnLeave).toHaveBeenLastCalledWith('RecordTool', false);
+  });
+});
+
+describe('PassageDetailRecord leaving mid-recording (TT-7972)', () => {
+  beforeEach(resetState);
+
+  const setRecording = (recording: boolean) =>
+    act(() => capturedPlayerProps!.onRecordingChange!(recording));
+
+  it('keeps the user on the page, with the take unsaved, until it stops', () => {
+    renderRecord();
+    expect(mockSetLeaveBlocked).toHaveBeenLastCalledWith('RecordTool', false);
+
+    setRecording(true);
+    expect(mockSetLeaveBlocked).toHaveBeenLastCalledWith('RecordTool', true);
+    expect(mockToolChanged).toHaveBeenLastCalledWith('RecordTool', true);
+
+    setRecording(false);
+    expect(mockSetLeaveBlocked).toHaveBeenLastCalledWith('RecordTool', false);
+  });
+
+  it('lets the user leave once it unmounts', () => {
+    const { unmount } = renderRecord();
+    setRecording(true);
+
+    unmount();
+
+    expect(mockSetLeaveBlocked).toHaveBeenLastCalledWith('RecordTool', false);
+  });
+
+  it('stops the take and saves its audio when a save is requested mid-take', async () => {
+    const take = new Blob(['take']);
+    mockSaveRequested.mockReturnValue(true);
+    mockStopRecording.mockImplementation(() => {
+      capturedPlayerProps!.onAudioChange!(take);
+      capturedPlayerProps!.onRecordingChange!(false);
+    });
+    renderRecord();
+    await act(async () => {});
+    mockSavedAudio.mockClear();
+
+    await act(async () => capturedPlayerProps!.onRecordingChange!(true));
+
+    expect(mockStopRecording).toHaveBeenCalledTimes(1);
+    expect(mockSavedAudio).toHaveBeenCalledTimes(1);
+    expect(mockSavedAudio).toHaveBeenCalledWith(take);
+    expect(mockSaveCompleted).toHaveBeenLastCalledWith('RecordTool');
   });
 });
 

@@ -85,7 +85,8 @@ export function AppHead({
     authSessionCleared: false,
   };
   const ctx = useContext(UnsavedContext);
-  const { checkSavedFn, startSave, toolsChanged, anySaving } = ctx.state;
+  const { checkSavedFn, startSave, toolsChanged, anySaving, leaveBlocked } =
+    ctx.state;
   const { goHome } = useHome();
 
   const { isMobileWidth } = useMobile();
@@ -166,8 +167,8 @@ export function AppHead({
     }
 
     if (isElectron && /Logout/i.test(what)) {
-      localStorage.removeItem(LocalKey.userId);
       checkSavedFn(() => {
+        localStorage.removeItem(LocalKey.userId);
         drainQueuesForLogout(
           waitForRemoteQueue,
           waitForDataChangesQueue,
@@ -222,6 +223,7 @@ export function AppHead({
   };
 
   const handleUserMenu = (what: string) => {
+    if (leaveBlocked) return;
     localStorage.removeItem('mode');
     localStorage.removeItem(LocalKey.plan);
     handleMenu(what);
@@ -367,6 +369,7 @@ export function AppHead({
           ) : (
             <IconButton
               aria-label={'back'}
+              disabled={leaveBlocked}
               onClick={() => navigate(planUrl || '/team')}
               sx={{ flexShrink: 0 }}
             >

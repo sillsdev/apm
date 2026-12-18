@@ -45,6 +45,11 @@ const initState = {
   /** Mark a tool to be saved, without asking, when the user leaves the page. */
   setSaveOnLeave: (toolId: string, saveOnLeave: boolean) => {},
   anyToolSavesOnLeave: () => false,
+  /** Keep the user on the page while a tool is mid-recording. */
+  setLeaveBlocked: (toolId: string, blocked: boolean) => {},
+  leaveBlocked: false,
+  /** Live `leaveBlocked`, for callbacks made in an earlier render. */
+  isLeaveBlocked: () => false,
   /** See leavePage in UnsavedProvider. */
   leavePage: async (
     leave: () => any,
@@ -93,6 +98,10 @@ const UnsavedProvider = (props: PropsWithChildren) => {
   // Tools saved without asking when the user leaves. Kept apart from
   // toolsChangedRef, because a tool in that list counts as unsaved.
   const saveOnLeaveRef = useRef(new Set<string>());
+  const leaveBlockersRef = useRef(new Set<string>());
+  const [leaveBlocked, setLeaveBlockedx] = useState(false);
+  // The latest checkSavedFn refused while blocked, run once the block clears.
+  const leaveWhenUnblockedRef = useRef<(() => any) | undefined>(undefined);
   const getGlobal = useGetGlobal();
   const setChanged = (c: boolean) => {
     setChangedx(c);
@@ -307,6 +316,25 @@ const UnsavedProvider = (props: PropsWithChildren) => {
 
   const anyToolSavesOnLeave = () => saveOnLeaveRef.current.size > 0;
 
+  const isLeaveBlocked = () => leaveBlockersRef.current.size > 0;
+
+  const setLeaveBlocked = (toolId: string, blocked: boolean) => {
+    if (blocked) leaveBlockersRef.current.add(toolId);
+    else leaveBlockersRef.current.delete(toolId);
+    setLeaveBlockedx(isLeaveBlocked());
+    const method = leaveWhenUnblockedRef.current;
+    if (isLeaveBlocked() || !method) return;
+    leaveWhenUnblockedRef.current = undefined;
+    checkSavedFn(method);
+  };
+
+  /** True when leaving must wait: `method` then runs once the block clears. */
+  const deferWhileLeaveBlocked = (method: () => any) => {
+    if (!isLeaveBlocked()) return false;
+    leaveWhenUnblockedRef.current = method;
+    return true;
+  };
+
   /**
    * Leave the page by running `leave`, after saving every save-on-leave tool
    * without asking. During network loss, such a tool's unsaved changes can't
@@ -350,6 +378,7 @@ const UnsavedProvider = (props: PropsWithChildren) => {
   };
 
   const checkSavedFn = (method: () => any) => {
+    if (deferWhileLeaveBlocked(method)) return;
     const timeout =
       getGlobal('remoteBusy') || getGlobal('importexportBusy') || anySaving()
         ? 200
@@ -364,12 +393,14 @@ const UnsavedProvider = (props: PropsWithChildren) => {
         () => false,
         1000
       )
-        .then(() =>
-          leavePage(method, () => {
+        .then(() => {
+          // A take may have started during the wait.
+          if (deferWhileLeaveBlocked(method)) return;
+          return leavePage(method, () => {
             saveConfirm.current = method;
             setAlertOpen(true);
-          })
-        )
+          });
+        })
         .catch((err) => {
           showMessage(t.loadingTable);
         });
@@ -419,6 +450,9 @@ const UnsavedProvider = (props: PropsWithChildren) => {
           forceClearPending,
           setSaveOnLeave,
           anyToolSavesOnLeave,
+          setLeaveBlocked,
+          leaveBlocked,
+          isLeaveBlocked,
           leavePage,
           anySaving,
           toolChanged,
