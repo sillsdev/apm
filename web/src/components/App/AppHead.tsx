@@ -35,6 +35,7 @@ import { spreadSx, rowSx, flexibleSx, rigidSx } from '../../control';
 import HelpMenu from '../HelpMenu';
 import PolicyDialog from '../PolicyDialog';
 import ProjectDownloadAlert from '../ProjectDownloadAlert';
+import ReferenceTextDownload from '../ReferenceTextDownload';
 import WebOfflinePrepAlert from '../WebOfflinePrepAlert';
 import UserMenu from '../UserMenu';
 import DetailTitle from './DetailTitle';
@@ -102,6 +103,7 @@ export function AppHead({
   const [doExit, setDoExit] = useState(false);
   const [exitAlert, setExitAlert] = useState(false);
   const [downloadAlert, setDownloadAlert] = useState(false);
+  const [savingTexts, setSavingTexts] = useState(false);
   const [updateTipOpen, setUpdateTipOpen] = useState(false);
   const [showTerms, setShowTerms] = useState('');
   const downloadAlertReason = useRef<DownloadAlertReason | null>(null);
@@ -153,6 +155,17 @@ export function AppHead({
       if (doExit) exitApp();
       else relaunchApp();
     } else setView('Logout');
+  };
+
+  // Reference Text passages are saved last, once going offline is certain
+  const handleMediaDownloaded = (cancel?: boolean) => {
+    if (cancel || !isElectron) downDone(cancel);
+    else setSavingTexts(true);
+  };
+
+  const handleTextsSaved = () => {
+    setSavingTexts(false);
+    downDone();
   };
 
   const handleUserMenuAction = (
@@ -413,7 +426,10 @@ export function AppHead({
           {!isPreAuthPath(pathname) && <UserMenu action={handleUserMenu} />}
         </Box>
       </Box>
-      {downloadAlert && <ProjectDownloadAlert cb={downDone} />}
+      {downloadAlert && !savingTexts && (
+        <ProjectDownloadAlert cb={handleMediaDownloaded} />
+      )}
+      {savingTexts && <ReferenceTextDownload onDone={handleTextsSaved} />}
       {!isElectron && <WebOfflinePrepAlert />}
       <PolicyDialog
         isOpen={Boolean(showTerms)}

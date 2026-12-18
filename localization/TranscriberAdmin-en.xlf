@@ -5916,7 +5916,13 @@
       </unit>
       <unit id="passageDetailArtifacts.referenceTextNoVoiceOffline">
          <segment>
-            <source>Voices for {0} on this device need the internet.</source>
+            <source>The voice for {0} on this device needs the internet. Check your internet connection.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="passageDetailArtifacts.referenceTextOffline">
+         <segment>
+            <source>This passage is not saved on this device. It needs an internet connection to load.</source>
             <target/>
          </segment>
       </unit>
@@ -7279,6 +7285,12 @@
       <unit id="projectDownload.projectDetails">
          <segment>
             <source>Project Details</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="projectDownload.savingReferenceTexts">
+         <segment>
+            <source>Saving Reference Texts for offline use</source>
             <target/>
          </segment>
       </unit>

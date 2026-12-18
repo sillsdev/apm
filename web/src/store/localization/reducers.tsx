@@ -1205,7 +1205,8 @@ const initialState = {
 			"referenceTextLoading": "Loading passage…",
 			"referenceTextNoRange": "This passage has no verse range.",
 			"referenceTextNoVoice": "No voice for {0} on this device.",
-			"referenceTextNoVoiceOffline": "Voices for {0} on this device need the internet.",
+			"referenceTextNoVoiceOffline": "The voice for {0} on this device needs the internet. Check your internet connection.",
+			"referenceTextOffline": "This passage is not saved on this device. It needs an internet connection to load.",
 			"referenceTextRenewLogin": "Renew login",
 			"referenceTextRetry": "Try again",
 			"referenceTextSpeakFailed": "The passage could not be spoken.",
@@ -1485,6 +1486,7 @@ const initialState = {
 			"projects": "Projects",
 			"project": "Project",
 			"projectDetails": "Project Details",
+			"savingReferenceTexts": "Saving Reference Texts for offline use",
 			"team": "Team",
 			"total": "Total MB",
 		}

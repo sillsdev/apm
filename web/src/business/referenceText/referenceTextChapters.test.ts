@@ -20,6 +20,7 @@ import {
   clearChapterCache,
   getChapter,
   getChapters,
+  saveChapters,
 } from './referenceTextChapters';
 import { logError } from '../../utils/logErrorService';
 
@@ -159,6 +160,16 @@ describe('getChapter on desktop', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('fetches and saves without a login, as in offline mode', async () => {
+    mockFetch.mockReturnValueOnce(ok(jhn3));
+    await getChapter('BSB', 'JHN', 3, null);
+    expect(mockFetch).toHaveBeenCalledWith(
+      'https://api.test/api/hao/BSB/JHN/3',
+      { headers: {} }
+    );
+    expect(api.write).toHaveBeenCalledTimes(1);
+  });
+
   it('fetches again when the saved file is damaged', async () => {
     mockFetch.mockReturnValue(ok(jhn3));
     await getChapter('BSB', 'JHN', 3, 'tok');
@@ -179,5 +190,45 @@ describe('getChapter on desktop', () => {
       number: 3,
     });
     expect(logError).toHaveBeenCalled();
+  });
+});
+
+describe('saveChapters on desktop', () => {
+  const files = new Map<string, string>();
+  const chapters = [3, 4, 5].map((chapter) => ({
+    id: 'BSB',
+    book: 'JHN',
+    chapter,
+  }));
+
+  beforeEach(() => {
+    mockElectron.value = true;
+    files.clear();
+    (window as unknown as { api: unknown }).api = {
+      exists: (name: string) => Promise.resolve(files.has(name)),
+      read: (name: string) => Promise.resolve(files.get(name) ?? ''),
+      write: (name: string, data: string) => {
+        files.set(name, data);
+        return Promise.resolve();
+      },
+      createFolder: () => Promise.resolve(),
+    };
+  });
+
+  it('saves every chapter, going on past one that fails', async () => {
+    mockFetch.mockImplementation((url: string) =>
+      url.endsWith('/4') ? notFound() : ok(jhn3)
+    );
+    const progress = jest.fn();
+    await saveChapters(chapters, 'tok', progress, () => false);
+    expect(files.size).toBe(2);
+    expect(progress).toHaveBeenLastCalledWith(3);
+    expect(logError).toHaveBeenCalled();
+  });
+
+  it('fetches nothing more once cancelled', async () => {
+    mockFetch.mockReturnValue(ok(jhn3));
+    await saveChapters(chapters, 'tok', jest.fn(), () => true);
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

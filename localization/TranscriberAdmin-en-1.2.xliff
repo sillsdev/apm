@@ -6900,10 +6900,17 @@
             </context-group>
          </trans-unit>
          <trans-unit id="passageDetailArtifacts.referenceTextNoVoiceOffline">
-            <source>Voices for {0} on this device need the internet.</source>
+            <source>The voice for {0} on this device needs the internet. Check your internet connection.</source>
             <target/>
             <context-group context-type="sourcefile">
                <context context-type="sourcefile">ReferenceTextDialog.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="passageDetailArtifacts.referenceTextOffline">
+            <source>This passage is not saved on this device. It needs an internet connection to load.</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">ReferenceTextStatus.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="passageDetailArtifacts.referenceTextRenewLogin">
@@ -8495,6 +8502,13 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">ProjectDownloadAlert.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="projectDownload.savingReferenceTexts">
+            <source>Saving Reference Texts for offline use</source>
+            <target/>
+            <context-group context-type="sourcefile">
+               <context context-type="sourcefile">ReferenceTextDownload.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="projectDownload.team">
