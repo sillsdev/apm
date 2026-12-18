@@ -75,7 +75,10 @@ export default function ClauseAudioPlayer({
           () =>
             mediaStateRef.current.status === MediaSt.FETCHED &&
             mediaStateRef.current.id === mediaId,
-          () => mediaStateRef.current.status === MediaSt.ERROR,
+          // a previous media's error must not cancel this one's load
+          () =>
+            mediaStateRef.current.status === MediaSt.ERROR &&
+            mediaStateRef.current.id === mediaId,
           500
         );
       } catch {

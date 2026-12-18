@@ -7,6 +7,7 @@ import { mediaLocalUrl } from './mediaLocalUrl';
 import { ISharedStrings, MediaFileD } from '../model';
 import { infoMsg, logError, Severity } from '../utils';
 import { NoOfflineFile } from '../utils/mediaErrorMessage';
+import { toError } from '../utils/toError';
 import { useFetchUrlNow } from './useFetchUrlNow';
 import { RecordKeyMap } from '@orbit/records';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -169,41 +170,38 @@ export const useFetchMediaUrl = (reporter?: any) => {
               return;
             }
           }
-        } catch (e: any) {
+        } catch (e: unknown) {
           if (cancelled()) return;
-          // we don't have it in our keymap?
-          logError(Severity.error, reporter, infoMsg(e, ''));
-          dispatch({ payload: e.message, type: MediaSt.ERROR });
+          // Not an error yet: the server copy may still be there
+          logError(
+            Severity.error,
+            reporter,
+            infoMsg(toError(e), 'local media lookup failure')
+          );
         }
       }
       if (cancelled()) return;
       try {
-        fetchUrl({ id: state.remoteId, cancelled }).then((url) => {
-          if (url === ts.expiredToken) {
-            dispatch({
-              payload: ts.expiredToken,
-              type: MediaSt.ERROR,
-            });
-            return;
-          }
-          if (url)
-            safeURL(url).then((path) => {
-              dispatch({
-                payload: path,
-                type: MediaSt.FETCHED,
-              });
-            });
-          else if (cancelled()) return;
-          else
-            dispatch({
-              payload: 'no url',
-              type: MediaSt.ERROR,
-            });
-        });
-      } catch (e: any) {
+        const url = await fetchUrl({ id: state.remoteId, cancelled });
+        if (url === ts.expiredToken) {
+          dispatch({ payload: ts.expiredToken, type: MediaSt.ERROR });
+          return;
+        }
+        if (url) {
+          dispatch({ payload: await safeURL(url), type: MediaSt.FETCHED });
+          return;
+        }
         if (cancelled()) return;
-        logError(Severity.error, reporter, infoMsg(e, 'media fetch failure'));
-        dispatch({ payload: e.message, type: MediaSt.ERROR });
+        dispatch({ payload: 'no url', type: MediaSt.ERROR });
+      } catch (e: unknown) {
+        if (cancelled()) return;
+        const error = toError(e);
+        logError(
+          Severity.error,
+          reporter,
+          infoMsg(error, 'media fetch failure')
+        );
+        dispatch({ payload: error.message, type: MediaSt.ERROR });
       }
     };
 

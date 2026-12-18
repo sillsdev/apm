@@ -10,6 +10,7 @@ type WsProps = {
   onDuration?: (d: number) => void;
 };
 let ws: WsProps | undefined;
+let mockDeferFetch = false;
 
 const mediaState = {
   status: 0,
@@ -42,9 +43,15 @@ jest.mock('../crud', () => ({
     // Mutates the shared object so mediaStateRef sees the result synchronously,
     // standing in for the real hook once its fetch has settled.
     fetchMediaUrl: ({ id }: { id: string }) => {
-      mediaState.id = id;
-      mediaState.url = id ? `http://audio/${id}` : '';
-      mediaState.status = id ? 2 : 0;
+      const settleFetch = () => {
+        mediaState.id = id;
+        mediaState.url = id ? `http://audio/${id}` : '';
+        mediaState.status = id ? 2 : 0;
+        mediaState.error = null;
+      };
+      // The real hook settles on a later render, after the caller checks it
+      if (mockDeferFetch) setTimeout(settleFetch, 0);
+      else settleFetch();
     },
     mediaState,
   }),
@@ -163,6 +170,8 @@ describe('MediaRecord existing-take loading', () => {
     mediaState.status = 0;
     mediaState.id = '';
     mediaState.url = '';
+    mediaState.error = null;
+    mockDeferFetch = false;
   });
   afterEach(() => cleanup());
 
@@ -202,5 +211,16 @@ describe('MediaRecord existing-take loading', () => {
     await waitFor(() => expect(loadCalls).toContain(url('m1')));
     await finishLoad('m1');
     expect(ws?.blob).toBe(delivered['m1']);
+  });
+
+  it("loads the take even though the previous take's file was missing", async () => {
+    mediaState.status = 3;
+    mediaState.id = 'm1';
+    mediaState.error = 'no offline file m1';
+    mockDeferFetch = true;
+    render(<MediaRecord {...props} mediaId="m2" />);
+    await waitFor(() => expect(loadCalls).toContain(url('m2')), {
+      timeout: 3000,
+    });
   });
 });

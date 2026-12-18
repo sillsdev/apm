@@ -223,4 +223,68 @@ describe('playing media whose local file is missing', () => {
     );
     expect(mockFetchUrl).not.toHaveBeenCalled();
   });
+
+  it('says why when the server fetch fails', async () => {
+    mockGlobals.offline = false;
+    mockRemoteId = '42';
+    mockFetchUrl.mockRejectedValue(new Error('network down'));
+    render(<SheetPlay />);
+    await clickPlay();
+    await waitFor(() =>
+      expect(mockShowMessage).toHaveBeenCalledWith(
+        expect.stringMatching(/^network down/)
+      )
+    );
+    expect(screen.getByRole('button')).toHaveTextContent('Play');
+  });
+
+  describe('when the local lookup fails but the server has the file', () => {
+    beforeEach(() => {
+      mockGlobals.offline = false;
+      mockRemoteId = '42';
+      mockExists.mockRejectedValue(new Error('ipc failed'));
+      mockFetchUrl.mockResolvedValue('https://server/take.mp3');
+    });
+
+    it('plays the server copy without an error', async () => {
+      const { container } = render(<SheetPlay />);
+      await clickPlay();
+      await waitFor(() =>
+        expect(container.querySelector('audio')).toHaveAttribute(
+          'src',
+          'https://server/take.mp3'
+        )
+      );
+      expect(mockShowMessage).not.toHaveBeenCalled();
+    });
+
+    it('loads the blob from the server copy', async () => {
+      // A real download takes a while, so the hook renders in between
+      mockFetchUrl.mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve('https://server/take.mp3'), 50)
+          )
+      );
+      const fetchSpy = jest.fn(async () => ({
+        ok: true,
+        blob: async () => new Blob(['a'], { type: 'audio/mpeg' }),
+      }));
+      (global as unknown as { fetch: unknown }).fetch = fetchSpy;
+      const Loader = () => {
+        const [state, fetchBlob] = useFetchMediaBlob();
+        return (
+          <button onClick={() => fetchBlob('m1')}>
+            {state.blobStat === BlobStatus.FETCHED ? 'loaded' : state.error}
+          </button>
+        );
+      };
+      render(<Loader />);
+      await clickPlay();
+      await waitFor(() =>
+        expect(screen.getByRole('button')).toHaveTextContent('loaded')
+      );
+      expect(fetchSpy).toHaveBeenCalledWith('https://server/take.mp3');
+    });
+  });
 });
