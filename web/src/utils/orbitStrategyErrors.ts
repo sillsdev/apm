@@ -219,7 +219,9 @@ export const updateError = ({
         memory.rollback(transform.id, -1);
       }
 
-      return remote.requestQueue.skip();
+      // Pass the real error: without it the caller (and Bugsnag) only sees
+      // "Processing cancelled via `TaskQueue#skip`".
+      return remote.requestQueue.skip(ex as Error);
     }
   };
 };

@@ -2,7 +2,7 @@ import React from 'react';
 import { IMainStrings, IState } from '../model';
 import { connect } from 'react-redux';
 import localStrings from '../selector/localize';
-import { LocalKey, logError, Severity } from '../utils';
+import { httpStatusText, LocalKey, logError, Severity } from '../utils';
 import { withBucket } from './withBucket';
 import { ModalMessage } from '../components/ErrorPage';
 
@@ -74,13 +74,13 @@ export class ErrorBoundary extends React.Component<IProps, typeof initState> {
     if (orbitStatus && orbitStatus >= 400) {
       logError(Severity.error, errorReporter, {
         message: orbitMessage,
-        name: orbitStatus.toString(),
+        name: httpStatusText(orbitStatus) || 'No HTTP response',
       });
       return (
         <ModalMessage
           message={
             <>
-              {t.apiError + ' ' + orbitStatus.toString()}
+              {t.apiError + ' ' + httpStatusText(orbitStatus)}
               <br />
               {orbitMessage}
             </>
