@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { useGlobal } from '../../../context/useGlobal';
 import {
   MediaFile,
@@ -12,12 +11,7 @@ import {
   RecordOperation,
   RecordTransformBuilder,
 } from '@orbit/records';
-import {
-  ArtifactTypeSlug,
-  related,
-  useArtifactType,
-  useSecResCreate,
-} from '../../../crud';
+import { related, useSecResCreate } from '../../../crud';
 import {
   getSegments,
   prettySegment,
@@ -29,60 +23,52 @@ import {
   UpdateRecord,
   UpdateRelatedRecord,
 } from '../../../model/baseModel';
-import { useFullReference, IInfo } from '.';
+import { IInfo } from '.';
+import { findProjectResourceMedia } from './projectResourceAssignments';
 
 interface IProps {
   t: RecordTransformBuilder;
   media: MediaFile;
   i: IInfo;
   topicIn: string;
+  /** The Title typed for this chunk, kept as its region's `label`. */
+  title: string;
   limitValue: string;
   mediafiles: MediaFile[];
   sectionResources: SectionResource[];
+  /**
+   * Artifact type id of a chunk (`resource` slug), the same one the caller
+   * used to find the chunks it shows.
+   */
+  resourceTypeId: string | undefined;
 }
 
 export const useProjectResourceSave = () => {
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
   const { AddSectionResource } = useSecResCreate({} as RecordIdentity);
-  const { getTypeId } = useArtifactType();
-  const fullReference = useFullReference();
-
-  const resourceType = useMemo(
-    () => getTypeId(ArtifactTypeSlug.Resource) || '',
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
-  );
 
   return async (props: IProps) => {
-    const { t, media, i, topicIn, limitValue, mediafiles, sectionResources } =
-      props;
-    let topic = topicIn;
+    const {
+      t,
+      media,
+      i,
+      topicIn,
+      title,
+      limitValue,
+      mediafiles,
+      sectionResources,
+      resourceTypeId,
+    } = props;
+    const topic = topicIn;
     const ops: RecordOperation[] = [];
-    let medResRec: MediaFile | undefined = undefined;
-    if (i.passage)
-      medResRec = mediafiles.find(
-        (m) =>
-          related(m, 'passage') === i.passage?.id &&
-          related(m, 'sourceMedia') === media.id
-      );
-    else {
-      //there is no sectionid in mediafiles...so get all the ones without a passage that use this sourceMedia
-      const mfs = mediafiles
-        .filter(
-          (m) =>
-            !related(m, 'passage') && related(m, 'sourceMedia') === media.id
-        )
-        .map((m) => m.id);
-      //use those to find the section resource for this section
-      const sr = sectionResources.find(
-        (sr) =>
-          related(sr, 'section') === i.section.id &&
-          mfs.includes(related(sr, 'mediafile'))
-      );
-      //and then go back and pick the mediafile attached to our segment
-      medResRec = mediafiles.find((m) => m.id === related(sr, 'mediafile'));
-    }
+    const medResRec = findProjectResourceMedia({
+      sourceMedia: media,
+      info: i,
+      mediafiles,
+      sectionResources,
+      resourceTypeId,
+    });
 
     if (medResRec) {
       const attr = medResRec.attributes;
@@ -92,12 +78,16 @@ export const useProjectResourceSave = () => {
       );
       const firstSeg = prettySegment(regions[0]);
       const limits = limitValue.split('-');
+      const newLimits = firstSeg !== limitValue && limits.length === 2;
       let change = false;
-      if (firstSeg !== limitValue && limits.length === 2) {
-        regions[0] = {
-          start: parseFloat(limits[0]),
-          end: parseFloat(limits[1]),
-        };
+      if (newLimits || regions[0]?.label !== title) {
+        regions[0] = newLimits
+          ? {
+              start: parseFloat(limits[0]),
+              end: parseFloat(limits[1]),
+              label: title,
+            }
+          : { ...regions[0], label: title };
         const segments = updateSegments(
           NamedRegions.ProjectResource,
           attr.segments,
@@ -166,6 +156,7 @@ export const useProjectResourceSave = () => {
           {
             start: parseFloat(limits[0]),
             end: parseFloat(limits[1]),
+            label: title,
           },
         ];
         segments = updateSegments(
@@ -174,7 +165,6 @@ export const useProjectResourceSave = () => {
           JSON.stringify(regions) //this doesn't match the rest of the mediafiles but is only used to play resources so leave it.
         );
       }
-      if (!topic) topic = fullReference(i);
       const newMedia = {
         type: 'mediafile',
         attributes: {
@@ -191,7 +181,7 @@ export const useProjectResourceSave = () => {
           newMedia as MediaFileD,
           'artifactType',
           'artifacttype',
-          resourceType,
+          resourceTypeId,
           user
         )
       );

@@ -7,6 +7,7 @@ import type {
   SectionResource,
   SectionResourceD,
 } from '../../../model';
+import type { IInfo } from './useFullReference';
 
 /** Stable `type:id` key for comparing {@link RecordIdentity} values in a Set. */
 const identityKey = (identity: RecordIdentity) =>
@@ -30,6 +31,47 @@ const derivedResourceMedia = (
       related(media, 'sourceMedia') === sourceMedia.id &&
       (!resourceTypeId || related(media, 'artifactType') === resourceTypeId)
   );
+
+interface FindResourceMediaProps {
+  sourceMedia: MediaFile;
+  /** The passage or section to find the copy for. */
+  info: IInfo;
+  mediafiles: MediaFile[];
+  sectionResources: SectionResource[];
+  /**
+   * Artifact type id of a derived resource copy (`resource` slug). Artifact
+   * types will have been loaded by this point.
+   */
+  resourceTypeId?: string | null;
+}
+
+/**
+ * The copy of `sourceMedia` already made for this passage or section, if any:
+ * the reverse of {@link getProjectResourceAssignments} for one item.
+ */
+export const findProjectResourceMedia = ({
+  sourceMedia,
+  info,
+  mediafiles,
+  sectionResources,
+  resourceTypeId,
+}: FindResourceMediaProps): MediaFile | undefined => {
+  const copies = derivedResourceMedia(sourceMedia, mediafiles, resourceTypeId);
+  if (info.passage)
+    return copies.find(
+      (media) => related(media, 'passage') === info.passage?.id
+    );
+  // A section copy has no passage; its section is on its SectionResource.
+  return copies.find(
+    (media) =>
+      !related(media, 'passage') &&
+      sectionResources.some(
+        (resource) =>
+          related(resource, 'mediafile') === media.id &&
+          related(resource, 'section') === info.section.id
+      )
+  );
+};
 
 /**
  * Resolves which passages/sections a project-resource media file is already
