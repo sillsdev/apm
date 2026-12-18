@@ -100,6 +100,8 @@ const UnsavedProvider = (props: PropsWithChildren) => {
   const saveOnLeaveRef = useRef(new Set<string>());
   const leaveBlockersRef = useRef(new Set<string>());
   const [leaveBlocked, setLeaveBlockedx] = useState(false);
+  // The latest checkSavedFn refused while blocked, run once the block clears.
+  const leaveWhenUnblockedRef = useRef<(() => any) | undefined>(undefined);
   const getGlobal = useGetGlobal();
   const setChanged = (c: boolean) => {
     setChangedx(c);
@@ -320,6 +322,17 @@ const UnsavedProvider = (props: PropsWithChildren) => {
     if (blocked) leaveBlockersRef.current.add(toolId);
     else leaveBlockersRef.current.delete(toolId);
     setLeaveBlockedx(isLeaveBlocked());
+    const method = leaveWhenUnblockedRef.current;
+    if (isLeaveBlocked() || !method) return;
+    leaveWhenUnblockedRef.current = undefined;
+    checkSavedFn(method);
+  };
+
+  /** True when leaving must wait: `method` then runs once the block clears. */
+  const deferWhileLeaveBlocked = (method: () => any) => {
+    if (!isLeaveBlocked()) return false;
+    leaveWhenUnblockedRef.current = method;
+    return true;
   };
 
   /**
@@ -365,7 +378,7 @@ const UnsavedProvider = (props: PropsWithChildren) => {
   };
 
   const checkSavedFn = (method: () => any) => {
-    if (isLeaveBlocked()) return;
+    if (deferWhileLeaveBlocked(method)) return;
     const timeout =
       getGlobal('remoteBusy') || getGlobal('importexportBusy') || anySaving()
         ? 200
@@ -380,12 +393,14 @@ const UnsavedProvider = (props: PropsWithChildren) => {
         () => false,
         1000
       )
-        .then(() =>
-          leavePage(method, () => {
+        .then(() => {
+          // A take may have started during the wait.
+          if (deferWhileLeaveBlocked(method)) return;
+          return leavePage(method, () => {
             saveConfirm.current = method;
             setAlertOpen(true);
-          })
-        )
+          });
+        })
         .catch((err) => {
           showMessage(t.loadingTable);
         });

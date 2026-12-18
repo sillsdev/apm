@@ -462,6 +462,10 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     };
 
     const recorder = useRecorder(micStream);
+    const endTake = () => {
+      setRecording(false);
+      onRecordingChange?.(false);
+    };
     const startRecording = async () => {
       if (conversionProcessing) return;
       try {
@@ -471,8 +475,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
           wsRef.current,
           (audio) => {
             handleInsert(audio);
-            setRecording(false);
-            onRecordingChange?.(false);
+            endTake();
             onRecordingComplete?.(audio);
           }
         );
@@ -483,7 +486,20 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       setRecording(true);
       onRecordingChange?.(true);
     };
-    const stopRecording = () => recorder.stopRecording();
+    const stopRecording = async () => {
+      try {
+        await recorder.stopRecording();
+      } catch (err) {
+        // The take is lost. Release it, or the page stays blocked.
+        endTake();
+        const error = toError(err);
+        logError(Severity.error, reporter, error);
+        showMessage(
+          t.changeFailed.replace('{0}', error.message),
+          AlertSeverity.Error
+        );
+      }
+    };
 
     // Apply or clear the single selection region.
     const applySelection = (sel: TimeRange | null) => {
@@ -1130,6 +1146,8 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
               {allowRecord && (
                 <MenuItem
                   aria-label={`${label} select microphone`}
+                  // A new microphone would lose the take being recorded.
+                  disabled={recording}
                   onClick={() => {
                     handleMenuClose();
                     setMicDialogOpen(true);

@@ -80,11 +80,24 @@ jest.mock('react-router-dom', () => ({
 }));
 
 import { HeadStatus } from './HeadStatus';
+import { UnsavedContext } from '../../context/UnsavedContext';
 
 const renderStatus = () =>
   render(
     <HeadStatus handleMenu={mockHandleMenu} onUpdateTipOpen={jest.fn()} />
   );
+
+/** Renders as when a take is being recorded on the Record step. */
+const renderStatusWhileRecording = () => {
+  const state = { leaveBlocked: true };
+  return render(
+    <UnsavedContext.Provider
+      value={{ state: state as never, setState: jest.fn() }}
+    >
+      <HeadStatus handleMenu={mockHandleMenu} onUpdateTipOpen={jest.fn()} />
+    </UnsavedContext.Provider>
+  );
+};
 
 const LAST_SYNC = '2026-12-01T10:00:00.000Z';
 const AFTER_SYNC = '2026-12-02T10:00:00.000Z';
@@ -171,5 +184,21 @@ describe('HeadStatus Go Online', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(mockHandleMenu).toHaveBeenCalledWith('Logout', 'cloud');
+  });
+
+  // TT-7972: switching mid-take would log out with the take unsaved.
+  it.each([
+    ['Go Online', true],
+    ['Go Offline', false],
+  ])('disables %s while a take is recording', (name, offline) => {
+    mockGlobals.offline = offline;
+    renderStatusWhileRecording();
+    expect(screen.getByRole('button', { name })).toBeDisabled();
+  });
+
+  it('disables reconnecting while a take is recording', () => {
+    mockGlobals.connected = false;
+    renderStatusWhileRecording();
+    expect(screen.getByTestId('CloudOffIcon').closest('button')).toBeDisabled();
   });
 });

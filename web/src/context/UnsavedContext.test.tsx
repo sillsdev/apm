@@ -210,7 +210,9 @@ describe('UnsavedContext while a tool blocks leaving (TT-7972)', () => {
   });
   afterEach(() => jest.useRealTimers());
 
-  it('does not leave until no tool blocks it', async () => {
+  const runTimers = () => act(() => jest.runAllTimersAsync());
+
+  it('does not leave until no tool blocks it, then leaves', async () => {
     const leave = jest.fn();
     act(() => {
       unsaved.setLeaveBlocked(recordToolId, true);
@@ -220,13 +222,48 @@ describe('UnsavedContext while a tool blocks leaving (TT-7972)', () => {
     expect(unsaved.leaveBlocked).toBe(true);
 
     unsaved.checkSavedFn(leave);
-    await act(() => jest.runAllTimersAsync());
+    await runTimers();
+    expect(leave).not.toHaveBeenCalled();
+
+    // An automatic logout asked mid-take still happens once the take ends.
+    act(() => unsaved.setLeaveBlocked(recordToolId, false));
+    expect(unsaved.leaveBlocked).toBe(false);
+    await runTimers();
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the latest way asked while blocked, once', async () => {
+    const goHome = jest.fn();
+    const logout = jest.fn();
+    act(() => unsaved.setLeaveBlocked(recordToolId, true));
+
+    unsaved.checkSavedFn(goHome);
+    unsaved.checkSavedFn(logout);
+    await runTimers();
+    act(() => unsaved.setLeaveBlocked(recordToolId, false));
+    await runTimers();
+    act(() => {
+      unsaved.setLeaveBlocked(recordToolId, true);
+      unsaved.setLeaveBlocked(recordToolId, false);
+    });
+    await runTimers();
+
+    expect(goHome).not.toHaveBeenCalled();
+    expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not leave when a take starts while waiting for the app to be idle', async () => {
+    const leave = jest.fn();
+    mockGlobals.remoteBusy = true;
+    unsaved.checkSavedFn(leave);
+
+    act(() => unsaved.setLeaveBlocked(recordToolId, true));
+    mockGlobals.remoteBusy = false;
+    await runTimers();
     expect(leave).not.toHaveBeenCalled();
 
     act(() => unsaved.setLeaveBlocked(recordToolId, false));
-    expect(unsaved.leaveBlocked).toBe(false);
-    unsaved.checkSavedFn(leave);
-    await act(() => jest.runAllTimersAsync());
+    await runTimers();
     expect(leave).toHaveBeenCalledTimes(1);
   });
 });

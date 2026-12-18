@@ -50,6 +50,7 @@ const mockClipAudio = jest.fn();
 const mockSetClip = jest.fn();
 const mockInsertSilenceAudio = jest.fn();
 const mockStartRecording = jest.fn();
+const mockStopRecording = jest.fn(() => Promise.resolve());
 // Stable reference: the player's mic effect depends on this function.
 const mockGetMic = jest.fn(() => Promise.resolve({ stream: {} }));
 
@@ -82,7 +83,7 @@ jest.mock('../utils/audioUtils', () => ({
 jest.mock('../utils/useRecorder', () => ({
   useRecorder: () => ({
     startRecording: mockStartRecording,
-    stopRecording: jest.fn(),
+    stopRecording: mockStopRecording,
   }),
 }));
 jest.mock('../crud/useUserMedia', () => ({
@@ -147,6 +148,7 @@ jest.mock('react-redux', () => ({
     playTip: 'Play [{0}]',
     pauseTip: 'Pause [{0}]',
     recordStartFailed: 'Recording could not start: {0}',
+    changeFailed: 'Could not update the recording: {0}',
   }),
   shallowEqual: jest.fn(),
 }));
@@ -328,6 +330,45 @@ describe('AudioPlayer', () => {
       onDecode(DURATION + 2);
 
       expect(mockWs.setTime).toHaveBeenLastCalledWith(5);
+    });
+
+    it('releases the take and tells the user when stop fails (TT-7972)', async () => {
+      mockShowMessage.mockClear();
+      mockLogError.mockClear();
+      const onRecordingChange = jest.fn();
+      const ref = renderLoaded({ onRecordingChange });
+      await act(() => ref.current!.startRecording());
+      expect(onRecordingChange).toHaveBeenLastCalledWith(true);
+
+      const failure = new Error('disk full');
+      mockStopRecording.mockRejectedValueOnce(failure);
+      await act(async () => ref.current!.stopRecording());
+
+      expect(onRecordingChange).toHaveBeenLastCalledWith(false);
+      expect(mockShowMessage).toHaveBeenCalledWith(
+        'Could not update the recording: disk full',
+        'error'
+      );
+      expect(mockLogError).toHaveBeenCalledWith('error', undefined, failure);
+    });
+
+    it('keeps the microphone while a take is recording (TT-7972)', async () => {
+      const player = () => (
+        <ThemeProvider theme={createAppTheme('en')}>
+          <AudioPlayer audioSource={AUDIO} allowRecord />
+        </ThemeProvider>
+      );
+      const { rerender } = render(player());
+      emit('decode', DURATION);
+      await userEvent.click(button('passage audio menu'));
+      const selectMic = () =>
+        screen.getByRole('menuitem', { name: 'passage select microphone' });
+      expect(selectMic()).not.toHaveAttribute('aria-disabled', 'true');
+
+      // Recording starts from the hotkey while the menu is open.
+      mockPassage.recording = true;
+      rerender(player());
+      expect(selectMic()).toHaveAttribute('aria-disabled', 'true');
     });
   });
 
