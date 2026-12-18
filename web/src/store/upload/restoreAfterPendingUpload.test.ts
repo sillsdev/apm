@@ -29,6 +29,26 @@ const schema = new RecordSchema({
         dateUpdated: { type: 'string' },
       },
       relationships: {
+        artifactCategory: { kind: 'hasOne', type: 'artifactcategory' },
+        passage: { kind: 'hasOne', type: 'passage' },
+        lastModifiedByUser: { kind: 'hasOne', type: 'user' },
+      },
+    },
+    artifactcategory: { attributes: {}, relationships: {} },
+    passage: { attributes: {}, relationships: {} },
+    orgworkflowstep: { attributes: {}, relationships: {} },
+    sectionresource: {
+      attributes: {
+        sequenceNum: { type: 'number' },
+        description: { type: 'string' },
+        dateCreated: { type: 'string' },
+        dateUpdated: { type: 'string' },
+      },
+      relationships: {
+        section: { kind: 'hasOne', type: 'section' },
+        mediafile: { kind: 'hasOne', type: 'mediafile' },
+        orgWorkflowStep: { kind: 'hasOne', type: 'orgworkflowstep' },
+        passage: { kind: 'hasOne', type: 'passage' },
         lastModifiedByUser: { kind: 'hasOne', type: 'user' },
       },
     },
@@ -226,5 +246,48 @@ describe('restoreAfterPendingUpload (TT-7363)', () => {
       id: 'sec-1',
     }) as SectionD;
     expect(related(section, 'titleMediafile')).toBe('media-1');
+  });
+
+  const sectionResourceRestore: PendingUploadRestore = {
+    kind: 'sectionresource',
+    sectionId: 'sec-1',
+    description: 'Resource',
+    sequenceNum: 1,
+    orgWorkflowStepId: 'ows-1',
+    passageId: 'psg-1',
+    artifactCategoryId: 'cat-1',
+  };
+
+  it('creates a sectionresource and links the mediafile', async () => {
+    await restoreAfterPendingUpload({
+      mediaId: 'media-1',
+      restore: sectionResourceRestore,
+      memory,
+      user,
+    });
+
+    const [secRes] = findRecords(memory, 'sectionresource');
+    expect(related(secRes, 'section')).toBe('sec-1');
+    expect(related(secRes, 'mediafile')).toBe('media-1');
+    expect(related(secRes, 'orgWorkflowStep')).toBe('ows-1');
+    expect(related(secRes, 'passage')).toBe('psg-1');
+    const [media] = findRecords(memory, 'mediafile');
+    expect(related(media, 'artifactCategory')).toBe('cat-1');
+    expect(related(media, 'passage')).toBe('psg-1');
+  });
+
+  it('links the mediafile by id when it is not in memory', async () => {
+    await restoreAfterPendingUpload({
+      mediaId: 'media-2',
+      restore: sectionResourceRestore,
+      memory,
+      user,
+    });
+
+    const media = findRecords(memory, 'mediafile').find(
+      (m) => m.id === 'media-2'
+    );
+    expect(media && related(media, 'artifactCategory')).toBe('cat-1');
+    expect(media && related(media, 'passage')).toBe('psg-1');
   });
 });
