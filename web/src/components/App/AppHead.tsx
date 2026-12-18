@@ -42,6 +42,7 @@ import DetailTitle from './DetailTitle';
 import { HeadStatus } from './HeadStatus';
 import { OrgHead } from './OrgHead';
 import { useUpdateCheck } from './useUpdateCheck';
+import { useGoOfflineStages } from './useGoOfflineStages';
 
 type ResetRequests = () => Promise<void>;
 export type DownloadAlertReason = 'cloud';
@@ -103,7 +104,6 @@ export function AppHead({
   const [doExit, setDoExit] = useState(false);
   const [exitAlert, setExitAlert] = useState(false);
   const [downloadAlert, setDownloadAlert] = useState(false);
-  const [savingTexts, setSavingTexts] = useState(false);
   const [updateTipOpen, setUpdateTipOpen] = useState(false);
   const [showTerms, setShowTerms] = useState('');
   const downloadAlertReason = useRef<DownloadAlertReason | null>(null);
@@ -158,15 +158,8 @@ export function AppHead({
   };
 
   // Reference Text passages are saved last, once going offline is certain
-  const handleMediaDownloaded = (cancel?: boolean) => {
-    if (cancel || !isElectron) downDone(cancel);
-    else setSavingTexts(true);
-  };
-
-  const handleTextsSaved = () => {
-    setSavingTexts(false);
-    downDone();
-  };
+  const { savingTexts, handleMediaDownloaded, handleTextsSaved } =
+    useGoOfflineStages({ downDone, isDone: () => doingDone.current });
 
   const handleUserMenuAction = (
     what: string,
