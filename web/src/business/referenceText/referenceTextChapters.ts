@@ -4,6 +4,7 @@ import { MainAPI } from '../../model/main-api';
 import { HelloAoSimpleChapterBody } from '../../model/helloAoChapter';
 import { dataPath, PathType } from '../../utils/dataPath';
 import { logError, Severity } from '../../utils/logErrorService';
+import { chapterFile, ReferenceTextChapter } from './passageChapters';
 import { parseChapter } from './passageText';
 
 /** Chapter on our API, e.g. `{host}/api/hao/eng_abt/LUK/1`. */
@@ -13,16 +14,17 @@ export const helloAoChapterUrl = (id: string, book: string, chapter: number) =>
 // Read at call time so tests can stub window.api
 const ipc = () => window?.api as MainAPI;
 
-const chapterFile = (id: string, book: string, chapter: number) =>
-  `${id}/${book}/${chapter}.simple.json`;
-
 /** Settled and in-flight chapter requests, shared by every view of a passage. */
 const chapterCache = new Map<string, Promise<HelloAoSimpleChapterBody>>();
+
+/** Chapters fetched at once while saving for offline use. */
+const SAVE_CONCURRENCY = 6;
 
 /** Forgets cached chapters; for tests. */
 export const clearChapterCache = () => chapterCache.clear();
 
-const localChapterPath = async (file: string) => {
+/** The chapter's path in the offline data folder. */
+export const localChapterPath = async (file: string) => {
   const out = { localname: '' };
   await dataPath(file, PathType.REFERENCE_TEXT, out);
   return out.localname;
@@ -51,9 +53,10 @@ const writeLocalChapter = async (localPath: string, json: unknown) => {
 };
 
 /** `url` names the chapter in errors; a rejected request carries its HTTP `status`. */
-const fetchChapter = async (url: string, token: string) => {
+const fetchChapter = async (url: string, token: string | null) => {
+  // Offline mode has no login; the API serves chapters without one
   const response = await fetch(url, {
-    headers: { Authorization: 'Bearer ' + token },
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
   });
   if (!response.ok)
     throw Object.assign(
@@ -66,7 +69,7 @@ const fetchChapter = async (url: string, token: string) => {
   return { json, body };
 };
 
-const loadChapter = async (file: string, url: string, token: string) => {
+const loadChapter = async (file: string, url: string, token: string | null) => {
   if (!isElectron) return (await fetchChapter(url, token)).body;
   const localPath = await localChapterPath(file);
   const local = await readLocalChapter(localPath);
@@ -84,9 +87,9 @@ export const getChapter = (
   id: string,
   book: string,
   chapter: number,
-  token: string
+  token: string | null
 ) => {
-  const file = chapterFile(id, book, chapter);
+  const file = chapterFile({ id, book, chapter });
   const cached = chapterCache.get(file);
   if (cached) return cached;
   const url = helloAoChapterUrl(id, book, chapter);
@@ -103,5 +106,31 @@ export const getChapters = (
   id: string,
   book: string,
   chapters: number[],
-  token: string
+  token: string | null
 ) => Promise.all(chapters.map((c) => getChapter(id, book, c, token)));
+
+/**
+ * Saves the chapters on this device, a few at a time, until all are tried or
+ * `cancelled`. A chapter that fails is logged and left to load when online.
+ */
+export const saveChapters = async (
+  chapters: ReferenceTextChapter[],
+  token: string | null,
+  onProgress: (tried: number) => void,
+  cancelled: () => boolean
+) => {
+  let next = 0;
+  let tried = 0;
+  const worker = async () => {
+    while (next < chapters.length && !cancelled()) {
+      const { id, book, chapter } = chapters[next++];
+      try {
+        await getChapter(id, book, chapter, token);
+      } catch (err) {
+        logError(Severity.error, undefined, err as Error);
+      }
+      onProgress(++tried);
+    }
+  };
+  await Promise.all(Array.from({ length: SAVE_CONCURRENCY }, worker));
+};

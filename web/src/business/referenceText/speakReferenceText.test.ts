@@ -185,6 +185,15 @@ describe('speakReferenceText', () => {
     expect(spoken).toHaveLength(1);
   });
 
+  it('reports noVoiceOffline when an online voice fails', async () => {
+    voices = [google];
+    setOnline(true); // connected to a network that has no internet
+    const speaking = speakReferenceText(bsb, text);
+    await settle();
+    spoken[0].onerror?.({ error: 'synthesis-failed' });
+    await expect(speaking.done).resolves.toBe('noVoiceOffline');
+  });
+
   it('stops the passage already speaking when another starts', async () => {
     const first = speakReferenceText(bsb, text);
     await settle();

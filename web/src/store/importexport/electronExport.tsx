@@ -40,6 +40,9 @@ import { MainAPI } from '@model/main-api';
 import { createExportCollector } from './exportTableRecs';
 import { isAttachedMediaFile } from './isAttachedMediaFile';
 import { findRecords } from '../../crud/tryFindRecord';
+import { chapterFile } from '../../business/referenceText/passageChapters';
+import { projectsReferenceTextChapters } from '../../business/referenceText/projectsReferenceTextChapters';
+import { localChapterPath } from '../../business/referenceText/referenceTextChapters';
 
 const ipc = window?.api as MainAPI;
 
@@ -266,6 +269,16 @@ export async function electronExport(
           await ipc?.zipAddLocal(zip, fontfile, PathType.FONTS, items[i]);
       }
     };
+    // Chapters not saved on this device are left out; they load when online
+    const AddReferenceTexts = async () => {
+      for (const c of projectsReferenceTextChapters(memory, [projRec.id])) {
+        const file = chapterFile(c);
+        await AddStreamEntry(
+          await localChapterPath(file),
+          `${PathType.REFERENCE_TEXT}/${file}`
+        );
+      }
+    };
     const needsRemoteIds = Boolean(projRec?.keys?.remoteId);
     const {
       getTableRecs: GetTableRecs,
@@ -435,6 +448,7 @@ export async function electronExport(
           await AddAll(info, projRec, needsRemoteIds);
         }
         await AddFonts();
+        await AddReferenceTexts();
         const support = await AddSupportingProjects(projRec);
         numRecs += support.Added;
         numFiltered += support.Filtered;

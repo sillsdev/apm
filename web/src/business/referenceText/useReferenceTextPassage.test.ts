@@ -2,11 +2,9 @@ import { createElement, ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import jhn3 from './__fixtures__/BSB_JHN_3.simple.json';
 
+const mockGlobals: Record<string, unknown> = {};
 jest.mock('../../context/useGlobal', () => ({
-  useGlobal: (key: string) => [
-    key === 'project' ? 'proj1' : undefined,
-    jest.fn(),
-  ],
+  useGlobal: (key: string) => [mockGlobals[key], jest.fn()],
 }));
 const mockProjects: { value: unknown[] } = { value: [] };
 jest.mock('../../hoc/useOrbitData', () => ({
@@ -69,6 +67,8 @@ const passage = (reference: string) =>
 const mockGetChapters = getChapters as jest.Mock;
 
 beforeEach(() => {
+  mockGlobals.project = 'proj1';
+  mockGlobals.offline = false;
   setProject([primary, secondary]);
   mockGetChapters.mockReset();
 });
@@ -144,6 +144,33 @@ describe('useReferenceTextPassage', () => {
       );
     }
   );
+
+  it('reports a 401 as offline in offline mode, where no login can be renewed', async () => {
+    mockGlobals.offline = true;
+    mockGetChapters.mockRejectedValue(
+      Object.assign(new Error('denied'), { status: 401 })
+    );
+    const { result } = renderHook(() =>
+      useReferenceTextPassage(passage('3:1'), primary)
+    );
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        status: 'error',
+        referenceText: primary,
+        error: 'offline',
+        retry: expect.any(Function),
+      })
+    );
+  });
+
+  it('reads a saved passage in offline mode', async () => {
+    mockGlobals.offline = true;
+    mockGetChapters.mockResolvedValue([parseChapter(jhn3)]);
+    const { result } = renderHook(() =>
+      useReferenceTextPassage(passage('3:1'), primary)
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+  });
 
   it('fetches again when a renewed login brings a new token', async () => {
     mockGetChapters

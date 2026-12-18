@@ -74,6 +74,7 @@ jest.mock('../../../selector', () => ({
     referenceTextNoVoice: 'No voice for {0} on this device.',
     referenceTextNoVoiceOffline:
       'Voices for {0} on this device need the internet.',
+    referenceTextOffline: 'This passage needs an internet connection.',
     referenceTextRenewLogin: 'Renew login',
     referenceTextRetry: 'Try again',
     referenceTextSpeakFailed: 'The passage could not be spoken.',
@@ -241,6 +242,23 @@ describe('ReferenceTextRows', () => {
     expect(
       screen.getByText('The passage could not be loaded.')
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers retry but no login renewal when offline', () => {
+    const retry = jest.fn();
+    mockPassages.primary = {
+      status: 'error',
+      referenceText: bible(),
+      error: 'offline',
+      retry,
+    };
+    render(<ReferenceTextRows />);
+    expect(
+      screen.getByText('This passage needs an internet connection.')
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Renew login' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(retry).toHaveBeenCalledTimes(1);
   });

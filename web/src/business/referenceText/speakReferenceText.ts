@@ -84,7 +84,10 @@ export const speakText = (options: SpeakTextOptions): Speaking => {
         report(offset);
         speak(index + 1);
       };
-      utterance.onerror = () => finish('error');
+      // Chrome reports a lost connection only as a generic synthesis failure,
+      // so a failing online voice is taken to need the internet
+      utterance.onerror = () =>
+        finish(voice.localService ? 'error' : 'noVoiceOffline');
       globalThis.speechSynthesis.speak(utterance);
     };
     speak(0);
