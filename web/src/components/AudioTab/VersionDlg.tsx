@@ -16,10 +16,13 @@ import { useOrbitData } from '../../hoc/useOrbitData';
 import { shallowEqual, useSelector } from 'react-redux';
 import { doSort } from '../../utils/index';
 import type { GridSortModel } from '@mui/x-data-grid';
-import { Box } from '@mui/material';
+import { Box, CircularProgress } from '@mui/material';
 import { sharedSelector } from '../../selector/selectors';
 import { Button } from '../../control';
 import { usePassageVersionAudioRows } from './usePassageVersionAudioRows';
+import { useDataChanges } from '../../utils/useDataChanges';
+import { logError, Severity } from '../../utils/logErrorService';
+import { toError } from '../../utils/toError';
 
 interface IProps {
   passId: string;
@@ -38,10 +41,32 @@ export const VersionDlg = (props: IProps) => {
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
+  const [offline] = useGlobal('offline');
+  const [reporter] = useGlobal('errorReporter');
+  const forceDataChanges = useDataChanges();
+  const [syncing, setSyncing] = useState(!offline);
   const [playItem, setPlayItem] = useState('');
   const [selectedId, setSelectedId] = useState('');
   const { data, sectionArr, shared, readonly, handleRefresh } =
     usePassageVersionAudioRows(passId, playItem);
+
+  // An autosave's new audio changes its version only on the server, so sync
+  // before showing the versions.
+  useEffect(() => {
+    if (offline) return;
+    let cancelled = false;
+    forceDataChanges()
+      .catch((err: unknown) => logError(Severity.error, reporter, toError(err)))
+      .finally(() => {
+        if (cancelled) return;
+        handleRefresh();
+        setSyncing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const versions = useMemo(
     () => data.map((d) => parseInt(d.version || '0', 10)),
     [data]
@@ -110,6 +135,13 @@ export const VersionDlg = (props: IProps) => {
     setSelectedId(getVernacularMediaRec(passId, memory)?.id ?? '');
     onVersionApplied?.();
   };
+
+  if (syncing)
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
+        <CircularProgress />
+      </Box>
+    );
 
   return (
     <>

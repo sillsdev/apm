@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { act, render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import VersionDlg from './VersionDlg';
 import { findRecord, getVernacularMediaRec } from '../../crud';
 
@@ -8,7 +8,9 @@ interface TableProps {
   setRefresh: () => void;
 }
 
-let table: TableProps;
+let table: TableProps | undefined;
+const mockSync = jest.fn();
+const mockHandleRefresh = jest.fn();
 
 const mockRows = [
   { id: 'v1', version: '1' },
@@ -29,8 +31,15 @@ jest.mock('./usePassageVersionAudioRows', () => ({
     sectionArr: [],
     shared: false,
     readonly: false,
-    handleRefresh: jest.fn(),
+    handleRefresh: mockHandleRefresh,
   }),
+}));
+jest.mock('../../utils/useDataChanges', () => ({
+  useDataChanges: () => mockSync,
+}));
+jest.mock('../../utils/logErrorService', () => ({
+  logError: jest.fn(),
+  Severity: { error: 'error' },
 }));
 jest.mock('../../crud', () => ({
   findRecord: jest.fn(),
@@ -63,31 +72,56 @@ const renderDlg = (onVersionApplied: () => void) =>
     />
   );
 
+/** Render the dialog and let its opening sync finish. */
+const renderSynced = async (onVersionApplied: () => void) => {
+  renderDlg(onVersionApplied);
+  await act(async () => {});
+};
+
 describe('VersionDlg table change', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    table = undefined;
+    mockSync.mockResolvedValue(undefined);
     (getVernacularMediaRec as jest.Mock).mockReturnValue({ id: 'v2' });
   });
 
-  it('selects the next newest version and applies it when the active version is deleted', () => {
-    (findRecord as jest.Mock).mockReturnValue(undefined);
-    const onVersionApplied = jest.fn();
-    renderDlg(onVersionApplied);
+  it('shows a spinner until the sync finishes, then the refreshed versions', async () => {
+    let finishSync = () => {};
+    mockSync.mockReturnValue(
+      new Promise<void>((resolve) => (finishSync = resolve))
+    );
+    renderDlg(jest.fn());
 
-    act(() => table.setRefresh());
+    expect(screen.getByRole('progressbar')).toBeTruthy();
+    expect(table).toBeUndefined();
 
-    expect(onVersionApplied).toHaveBeenCalledTimes(1);
-    expect(table.selectedId).toBe('v2');
+    await act(async () => finishSync());
+
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(mockHandleRefresh).toHaveBeenCalled();
+    expect(table).toBeDefined();
   });
 
-  it('leaves the active version alone when its record still exists', () => {
+  it('selects the next newest version and applies it when the active version is deleted', async () => {
+    (findRecord as jest.Mock).mockReturnValue(undefined);
+    const onVersionApplied = jest.fn();
+    await renderSynced(onVersionApplied);
+
+    act(() => table?.setRefresh());
+
+    expect(onVersionApplied).toHaveBeenCalledTimes(1);
+    expect(table?.selectedId).toBe('v2');
+  });
+
+  it('leaves the active version alone when its record still exists', async () => {
     (findRecord as jest.Mock).mockReturnValue({ id: 'v3' });
     const onVersionApplied = jest.fn();
-    renderDlg(onVersionApplied);
+    await renderSynced(onVersionApplied);
 
-    act(() => table.setRefresh());
+    act(() => table?.setRefresh());
 
     expect(onVersionApplied).not.toHaveBeenCalled();
-    expect(table.selectedId).toBe('v3');
+    expect(table?.selectedId).toBe('v3');
   });
 });

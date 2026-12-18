@@ -5,12 +5,17 @@ import { RecordTransformBuilder } from '@orbit/records';
 import type { SizePackage } from '../useSizeLimit';
 
 const mockSetStepComplete = jest.fn().mockResolvedValue(undefined);
-const mockStepComplete = jest.fn(() => false);
+const mockStepComplete = jest.fn((_stepId: string) => false);
 const mockMemoryUpdate = jest.fn().mockResolvedValue(undefined);
 const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
+// Output artifact slugs linked to the take that survives a reset; null = none survives.
+const mockSurvivingOutputs = jest.fn(
+  (_passageId: string, _removedId: string): ReadonlySet<string> | null => null
+);
+const mockCanDoVernacular = jest.fn(() => true);
 
 const PENDING_WARN_TEXT =
   'A recording for this passage is already pending upload. Recording it again will replace the existing pending recording. Do you want to continue?';
@@ -58,6 +63,14 @@ const passageDetailCtx = {
   isBoldWorkflow: true,
   setStepComplete: mockSetStepComplete,
   stepComplete: mockStepComplete,
+  orgWorkflowSteps: [
+    ['step-record', 1, 'record'],
+    ['step-careful', 2, 'carefulSpeech'],
+    ['step-done', 3, 'done'],
+  ].map(([id, sequencenum, tool]) => ({
+    id,
+    attributes: { sequencenum, tool: JSON.stringify({ tool }) },
+  })),
 };
 
 jest.mock(
@@ -149,7 +162,14 @@ jest.mock('../SpeakerName', () => {
 });
 const mockVersionCount = jest.fn(() => 1);
 jest.mock('../AudioTab/usePassageVersionAudioRows', () => ({
-  usePassageVernacularVersionCount: () => mockVersionCount(),
+  usePassageVernacularVersionCount: () => 1,
+}));
+jest.mock('./useSurvivingTakeOutputs', () => ({
+  useSurvivingTakeOutputs: () => ({
+    outputsOfSurvivingTake: (passageId: string, removedId: string) =>
+      mockSurvivingOutputs(passageId, removedId),
+    transcriptionTypeOf: () => 'vernacular',
+  }),
 }));
 jest.mock('../../control', () => ({
   Button: (props: {
@@ -235,6 +255,7 @@ jest.mock('../../store/upload/pendingMediaUploads', () => ({
 }));
 
 jest.mock('../../crud/useStepTool', () => ({
+  ...jest.requireActual('../../crud/useStepTool'),
   useStepTool: () => ({ settings: {} }),
 }));
 
@@ -248,7 +269,7 @@ jest.mock('../../crud/useWavRecorder', () => ({
 
 jest.mock('../../utils/useStepPermission', () => ({
   useStepPermissions: () => ({
-    canDoVernacular: () => true,
+    canDoVernacular: () => mockCanDoVernacular(),
   }),
 }));
 
@@ -327,7 +348,8 @@ const resetState = () => {
   capturedUploaderProps = null;
   capturedSaveProps = null;
   mockStepComplete.mockReturnValue(false);
-  mockVersionCount.mockReturnValue(1);
+  mockSurvivingOutputs.mockReturnValue(null);
+  mockCanDoVernacular.mockReturnValue(true);
   passageDetailCtx.isBoldWorkflow = true;
   passageDetailCtx.mediafileId = 'mf1';
   passageDetailCtx.currentstep = 'step-record';
@@ -418,6 +440,63 @@ describe('PassageDetailRecord BOLD step completion', () => {
       id: 'mf1',
     });
   });
+
+  it('marks a complete Careful speech step incomplete when the source recording is cleared (TT-7461)', () => {
+    mockStepComplete.mockImplementation(
+      (stepId: string) => stepId !== 'step-done'
+    );
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).toHaveBeenCalledWith('step-careful', false);
+    expect(mockSetStepComplete).not.toHaveBeenCalledWith('step-done', false);
+  });
+
+  it('clears a dependent step when the surviving older take lacks its data (review A)', () => {
+    mockStepComplete.mockImplementation(
+      (stepId: string) => stepId !== 'step-done'
+    );
+    mockSurvivingOutputs.mockReturnValue(new Set<string>());
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).toHaveBeenCalledWith('step-careful', false);
+  });
+
+  it('keeps dependent steps complete when the surviving older take has their data', () => {
+    mockStepComplete.mockImplementation(
+      (stepId: string) => stepId !== 'step-done'
+    );
+    mockSurvivingOutputs.mockReturnValue(new Set(['carefulspeech']));
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    // The surviving take is the one left once the cleared take is gone.
+    expect(mockSurvivingOutputs.mock.calls[0]?.[1]).toBe('mf1');
+    expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', false);
+    expect(mockSetStepComplete).not.toHaveBeenCalledWith('step-careful', false);
+  });
+
+  it('leaves dependent steps alone when the source recording is cleared outside BOLD', () => {
+    passageDetailCtx.isBoldWorkflow = false;
+    mockStepComplete.mockReturnValue(true);
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).not.toHaveBeenCalled();
+  });
 });
 
 describe('PassageDetailRecord save on leave', () => {
@@ -488,6 +567,34 @@ describe('PassageDetailRecord linked note play-only (TT-5873)', () => {
     expect(
       document.querySelector('[data-testid="audio-player"]')
     ).not.toBeNull();
+  });
+});
+
+describe('PassageDetailRecord reset permission', () => {
+  beforeEach(resetState);
+
+  it('offers Reset Audio to a user who can record', () => {
+    renderRecord();
+    expect(capturedPlayerProps!.showTrash).toBe(true);
+  });
+
+  it('does not offer Reset Audio to a user who can only play the recording', () => {
+    mockCanDoVernacular.mockReturnValue(false);
+    renderRecord();
+    expect(capturedPlayerProps!.showTrash).toBe(false);
+  });
+
+  it('changes no step and deletes nothing when a play-only user clears the audio', () => {
+    mockCanDoVernacular.mockReturnValue(false);
+    mockStepComplete.mockReturnValue(true);
+    renderRecord();
+
+    act(() => {
+      capturedPlayerProps!.onAudioChange!(null);
+    });
+
+    expect(mockSetStepComplete).not.toHaveBeenCalled();
+    expect(mockMemoryUpdate).not.toHaveBeenCalled();
   });
 });
 
