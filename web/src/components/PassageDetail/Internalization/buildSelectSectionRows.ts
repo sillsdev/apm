@@ -2,7 +2,7 @@ import { BookName, PassageD, SectionD } from '../../../model';
 import { related } from '../../../crud/related';
 import { sectionCompare, sectionLabel } from '../../../crud/section';
 import { passageCompare, passageRefText } from '../../../crud/passage';
-import { flatSectionRefPassage } from '../../../crud/flatSectionRefPassage';
+import { flatSectionRefPassage } from '../../../crud/flatSectionReference';
 import { passageTypeFromRef } from '../../../control/passageTypeFromRef';
 import { PassageTypeEnum } from '../../../model/passageType';
 
@@ -50,7 +50,6 @@ export function buildSelectSectionRows(opts: {
         // defined string — no `?? ''` fallback (which could seed duplicate
         // empty-string keys and break selection mapping).
         recId: section.id,
-        // A flat section's book/reference live on its passage.
         name: refPassage
           ? passageRefText(refPassage, bookData)
           : sectionLabel(section, organizedBy),

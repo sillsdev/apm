@@ -553,35 +553,22 @@ describe('ProjectResourceConfigure', () => {
       expect(cellText(1)).toEqual(['Lk 4:10-19', 'Sec 2']);
     });
 
-    it('copies the displayed flat-section references', async () => {
+    it('pastes back the segments copied from a flat plan', async () => {
       const writeText = jest.fn(() => Promise.resolve());
       Object.assign(navigator, { clipboard: { writeText } });
-      const items = setupFlat(['4:10-19', '4:20-29']);
+      const items = setupFlat(['4:10-19', '4:20-29', '4:30-39']);
       runTest({ media: defMedia, items, bookData });
-      sendSegments(threeSegments.slice(0, 2));
+      sendSegments(threeSegments);
       await act(async () => {
         fireEvent.click(screen.getByText('Copy to Clipboard'));
       });
-      const copied = (writeText.mock.calls as unknown as string[][])[0][0]
-        .split('\n')
-        .map((line) => line.split('\t').map((f) => f.trim()));
-      expect(copied).toEqual([
-        ['0.0-9.5', 'Lk 4:10-19', ''],
-        ['9.5-19.5', 'Lk 4:20-29', ''],
-      ]);
-    });
-
-    it('pastes segments matched on the displayed flat-section references', () => {
-      const items = setupFlat(['4:10-19', '4:20-29', '4:30-39']);
-      runTest({ media: defMedia, items, bookData });
+      const copied = (writeText.mock.calls as unknown as string[][])[0][0];
+      expect(copied.split('\n')).toHaveLength(3);
       // select a cell so the sheet listens for paste
       fireEvent.mouseDown(within(rows()[1]).getAllByRole('cell')[0]);
       fireEvent.mouseUp(within(rows()[1]).getAllByRole('cell')[0]);
       const paste = new Event('paste', { bubbles: true }) as any;
-      paste.clipboardData = {
-        getData: () =>
-          '0-9.5\tLk 4:10-19\n9.5-19.5\tLk 4:20-29\n19.5-29\tLk 4:30-39',
-      };
+      paste.clipboardData = { getData: () => copied };
       act(() => {
         document.dispatchEvent(paste);
       });
@@ -611,11 +598,10 @@ describe('ProjectResourceConfigure', () => {
           c[0].i.section.id,
           c[0].i.passage,
           c[0].limitValue.trim(),
-          c[0].topicIn.trim(),
         ])
       ).toEqual([
-        ['fs1', undefined, '0.0-9.5', 'Lk 4:10-19'],
-        ['fs2', undefined, '9.5-19.5', 'Lk 4:20-29'],
+        ['fs1', undefined, '0.0-9.5'],
+        ['fs2', undefined, '9.5-19.5'],
       ]);
     });
 

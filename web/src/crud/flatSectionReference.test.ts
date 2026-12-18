@@ -3,7 +3,7 @@ import { Passage, Section } from '../model';
 import {
   findFlatSectionRefPassage,
   flatSectionRefPassage,
-} from './flatSectionRefPassage';
+} from './flatSectionReference';
 
 const passage = (id: string, sequencenum: number, reference?: string) =>
   ({
@@ -43,6 +43,7 @@ describe('flatSectionRefPassage', () => {
     expect(flatSectionRefPassage([passage('p1', 1, '')])).toBeUndefined();
   });
 
+  // I don't think flat sections are supposed to have multiple passages. But this is the behavior if they were to.
   it('skips an unreferenced passage and takes the first by sequence', () => {
     const p1 = passage('p1', 1, '');
     const p2 = passage('p2', 3, '4:20-29');

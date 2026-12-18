@@ -17,6 +17,7 @@ import {
   SectionResource,
   BookName,
   IState,
+  Passage,
 } from '../../../model';
 import {
   Box,
@@ -41,8 +42,8 @@ import { related } from '../../../crud/related';
 import { useOrganizedBy } from '../../../crud/useOrganizedBy';
 import { sectionLabel } from '../../../crud/section';
 import { passageRefText } from '../../../crud/passage';
-import { findFlatSectionRefPassage } from '../../../crud/flatSectionRefPassage';
-import { takesOwnSegment } from './takesOwnSegment';
+import { findFlatSectionRefPassage } from '../../../crud/flatSectionReference';
+import { isChunkRow } from './isChunkRow';
 import {
   resourceSelector,
   sharedSelector,
@@ -178,12 +179,13 @@ interface ICell {
    * When set, the cell shows a localized label derived from this row's
    * passage/section at render time (see `handleValueRenderer`) instead of
    * `value`. Kept as the source (not a pre-rendered string) so the label
-   * follows a runtime language change; `value` keeps the reference string
-   * used for copy, paste-matching and the saved resource topic.
+   * follows a runtime language change; `value` keeps the original reference
+   * string used to build the saved resource topic.
    */
   info?: IInfo;
-  /** Flat-plan section row: id of the passage holding the section's reference. */
-  refPassageId?: string;
+  /** Flat-plan section row: the passage holding the section's reference. */
+  // Not worried about staleness: the user can't change passages while this dialog is open.
+  refPassage?: Passage;
   readOnly?: boolean;
   width?: number;
   className?: string;
@@ -319,20 +321,14 @@ export const ProjectResourceConfigure = (props: IProps) => {
         // `value` keeps the original reference (feeds the saved topic, copy, and
         // paste-matching); `info` drives the localized row label rendered on
         // screen, recomputed per render so it tracks language changes.
-        // A flat section stores its passage's reference, the same text it
-        // shows, so a spreadsheet of the displayed references pastes back.
-        const refPassage = v.passage
-          ? undefined
-          : findFlatSectionRefPassage(memory, v.section);
-        const cells = rowCells([
-          '',
-          refPassage
-            ? passageRefText(refPassage, labelBookData)
-            : fullReference(v),
-          '',
-        ]);
+        const cells = rowCells(['', fullReference(v), '']);
         cells[ColName.Ref].info = v;
-        cells[ColName.Ref].refPassageId = refPassage?.id;
+        if (!v.passage) {
+          cells[ColName.Ref].refPassage = findFlatSectionRefPassage(
+            memory,
+            v.section
+          );
+        }
         newData.push(cells);
       });
       infoRef.current = newInfo;
@@ -445,7 +441,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
   const loadPastedSegments = (newData: ICell[][]) => {
     const duration = media?.attributes.duration || 0;
     const segBoundaries = newData
-      .filter((r, i) => i > 0 && takesOwnSegment(infoRef.current, i - 1))
+      .filter((r, i) => i > 0 && isChunkRow(infoRef.current, i - 1))
       .map((s) => s[ColName.Limits].value); //should be like "0.0-34.9"
     let regs = segBoundaries
       .map((b: string) => {
@@ -562,7 +558,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
     const secI = new Map<number, number>();
     regions.forEach((r) => {
       const v = prettySegment(r);
-      while (ix < ilen && !takesOwnSegment(infoRef.current, ix)) {
+      while (ix < ilen && !isChunkRow(infoRef.current, ix)) {
         secI.set(infoRef.current[ix].secNum, ix + 1);
         ix += 1;
         newData.push(dataRef.current[ix]);
@@ -642,11 +638,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
   // the saved topic) so a row with missing info never shows a blank cell.
   const handleValueRenderer = (cell: ICell) => {
     if (!cell.info) return cell.value;
-    const refPassage =
-      cell.info.passage ??
-      (cell.refPassageId
-        ? findRecord(memory, 'passage', cell.refPassageId)
-        : undefined);
+    const refPassage = cell.info.passage ?? cell.refPassage;
     const label = refPassage
       ? passageRefText(refPassage, labelBookData)
       : sectionLabel(cell.info.section, organizedBy);
