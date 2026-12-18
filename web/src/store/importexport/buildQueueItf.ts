@@ -365,8 +365,11 @@ export async function buildQueueItf({
 }: BuildQueueItfArgs): Promise<QueueItf | undefined> {
   const queue = remote?.requestQueue;
   if (queue) await queue.reified;
+  // Read once: a task pushed while takes are read was not checked here, so
+  // it must not count as queued at build (it is deferred to after the pull).
+  const entries = [...(queue?.entries ?? [])];
   const serverId = serverIdIn(memory);
-  const collected = collectQueueChanges(queue?.entries ?? [], {
+  const collected = collectQueueChanges(entries, {
     schema: memory.schema,
     serverId,
   });
@@ -395,7 +398,7 @@ export async function buildQueueItf({
       .filter((t) => t.uploadPending)
       .map((t) => t.blobKey),
     taskIds: collected.taskIds,
-    queuedIds: (queue?.entries ?? [])
+    queuedIds: entries
       .map(queuedTaskId)
       .filter((id): id is string => id !== undefined),
   };

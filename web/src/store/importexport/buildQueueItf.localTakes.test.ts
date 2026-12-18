@@ -41,6 +41,8 @@ import {
   type Resource,
 } from '../../test-helpers/queueItfFixtures';
 import { buildQueueItf } from './buildQueueItf';
+import * as blobStore from '../../utils/localMediaBlobStore';
+import { queuedTaskId } from '../../utils/remoteQueueHold';
 
 let memory: Memory;
 const setup = async (...a: Parameters<typeof setupMemory>) => {
@@ -183,6 +185,38 @@ describe('buildQueueItf: local-only takes', () => {
         mediafile: { data: { type: 'mediafiles', id: 'take-key' } },
       },
     });
+  });
+
+  it('lists as queued at build only the tasks it checked (TT-7904)', async () => {
+    await setup([localTake('take-key', 'take.webm')]);
+    await putTake('take-key', 'uploadPending');
+    const checked = task({
+      op: 'replaceAttribute',
+      record: id('passage', 'ps1'),
+      attribute: 'reference',
+      value: '1:2',
+    });
+    const late = task({
+      op: 'replaceAttribute',
+      record: id('passage', 'ps1'),
+      attribute: 'reference',
+      value: '1:3',
+    });
+    const remote = queue(checked);
+    // A save lands while the builder reads the take's audio.
+    const read = jest.spyOn(blobStore, 'getLocalMediaBlob');
+    read.mockImplementationOnce(async (key) => {
+      remote.requestQueue.entries.push(late);
+      read.mockRestore();
+      return blobStore.getLocalMediaBlob(key);
+    });
+    const itf = await buildQueueItf({
+      memory,
+      remote: remote as never,
+      sourceDate: SOURCE_DATE,
+    });
+    if (!itf) throw new Error('expected an ITF');
+    expect(itf.queuedIds).toEqual([queuedTaskId(checked)]);
   });
 
   it('leaves out a take whose audio is not on this device', async () => {

@@ -1,5 +1,6 @@
 import type JSONAPISource from '@orbit/jsonapi';
 import type { Task } from '@orbit/core';
+import type { RecordTransform } from '@orbit/records';
 import logError, { Severity } from './logErrorService';
 import bugsnagClient from '../auth/bugsnagClient';
 
@@ -247,21 +248,20 @@ export const clearQueuedEditsSentByItf = async (
   return deferred;
 };
 
-/** Deferred tasks go back at the end, unsent (the caller replays), and the
- *  rewrite record is dropped. Never throws. */
-export const requeueDeferredTasks = async (
-  remote: JSONAPISource | undefined,
-  deferred: readonly Task[]
+/** Adds `tasks` not already queued at the end, unsent, stores the queue, then
+ *  removes the record at `doneKey`. Never throws. */
+const appendMissing = async (
+  queue: RequestQueue,
+  tasks: readonly Task[],
+  doneKey: (storage: { key: string; name: string }) => string
 ) => {
-  const queue = remote?.requestQueue;
-  if (!queue || deferred.length === 0) return;
   const autoProcess = queue.autoProcess;
   try {
     await queue.reified;
     // A rewrite that failed before removing them left them in place.
     const present = new Set(queue.entries.map(taskSignature));
     queue.autoProcess = false;
-    for (const task of deferred) {
+    for (const task of tasks) {
       // Settles when sent; remote-update-fail handles a send failure.
       if (!present.has(taskSignature(task)))
         queue.push(task).catch(() => undefined);
@@ -270,12 +270,116 @@ export const requeueDeferredTasks = async (
     const storage = storageOf(queue);
     if (storage) {
       await storage.bucket.setItem(storage.name, queue.entries as never);
-      await storage.bucket.removeItem(storage.key);
+      await storage.bucket.removeItem(doneKey(storage));
     }
   } catch (error) {
     reportError(error);
   } finally {
     queue.autoProcess = autoProcess;
+  }
+};
+
+/** Deferred tasks go back at the end, unsent (the caller replays), and the
+ *  rewrite record is dropped. Never throws. */
+export const requeueDeferredTasks = async (
+  remote: JSONAPISource | undefined,
+  deferred: readonly Task[]
+) => {
+  const queue = remote?.requestQueue;
+  if (!queue || deferred.length === 0) return;
+  await appendMissing(queue, deferred, (s) => s.key);
+};
+
+// TT-7904: the hold is released for the pull (runOnce), so edits saved from
+// the ITF's import until the pull ends wait here, stored, and go in after
+// the deferred ones: in the order they were made.
+interface PullBarrier {
+  remote: JSONAPISource;
+  deferred: Task[];
+  diverted: Task[];
+  /** Stores of `diverted`, chained so they land in order. */
+  writes: Promise<void>;
+}
+
+let barrier: PullBarrier | undefined;
+
+const barrierKey = (queueName: string) => `${queueName}-pull-barrier`;
+
+/** From the import until lowerPullBarrier, edits wait instead of sending.
+ *  Synchronous, so no edit gets in ahead of it. */
+export const raisePullBarrier = (remote: JSONAPISource | undefined) => {
+  if (!remote?.requestQueue || barrier) return;
+  barrier = { remote, deferred: [], diverted: [], writes: Promise.resolve() };
+};
+
+export const isPullBarrierUp = () => barrier !== undefined;
+
+/** The tasks clearQueuedEditsSentByItf took out; they go back first. */
+export const adoptDeferred = (deferred: readonly Task[]) => {
+  barrier?.deferred.push(...deferred);
+};
+
+/** Edits waiting at the barrier, oldest first (none when it is down). */
+export const pullBarrierTasks = (): readonly Task[] =>
+  barrier ? [...barrier.deferred, ...barrier.diverted] : [];
+
+/** The remote-update strategy's send while the barrier is up. Never rejects. */
+export const divertToPullBarrier = (transform: RecordTransform) => {
+  const b = barrier;
+  if (!b) return Promise.resolve();
+  // The task remote.update() would push.
+  b.diverted.push({ type: 'update', data: transform });
+  const storage = storageOf(b.remote.requestQueue);
+  if (!storage) return Promise.resolve();
+  const tasks = [...b.diverted];
+  b.writes = b.writes
+    .then(() =>
+      storage.bucket.setItem(barrierKey(storage.name), tasks as never)
+    )
+    .catch(reportError);
+  return b.writes;
+};
+
+/** After the pull: deferred, then diverted tasks go back in order, unsent
+ *  (the caller replays); later edits go to the queue as usual. Never throws. */
+export const lowerPullBarrier = async () => {
+  const b = barrier;
+  if (!b) return;
+  const queue = b.remote.requestQueue;
+  // Edits diverted during an append go in on the next round.
+  while (b.deferred.length + b.diverted.length > 0) {
+    const ahead = b.deferred.length;
+    const diverted = b.diverted.length;
+    await appendMissing(queue, [...b.deferred, ...b.diverted], (s) =>
+      ahead > 0 ? s.key : barrierKey(s.name)
+    );
+    b.deferred.splice(0, ahead);
+    b.diverted.splice(0, diverted);
+  }
+  // Same tick as the check above: nothing can be diverted after it.
+  barrier = undefined;
+  const storage = storageOf(queue);
+  if (storage)
+    await b.writes
+      .then(() => storage.bucket.removeItem(barrierKey(storage.name)))
+      .catch(reportError);
+};
+
+/** Startup: edits a closed app left at the barrier go back at the end.
+ *  Run after recoverItfQueueRewrite. Never throws. */
+export const recoverPullBarrier = async (remote: JSONAPISource | undefined) => {
+  const queue = remote?.requestQueue;
+  const storage = queue && storageOf(queue);
+  if (!queue || !storage) return;
+  try {
+    const saved: unknown = await storage.bucket.getItem(
+      barrierKey(storage.name)
+    );
+    if (saved === undefined) return;
+    const tasks = Array.isArray(saved) ? (saved as Task[]) : [];
+    await appendMissing(queue, tasks, (s) => barrierKey(s.name));
+  } catch (error) {
+    reportError(error);
   }
 };
 

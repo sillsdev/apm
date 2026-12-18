@@ -69,3 +69,92 @@ export function remoteSyncOperations(
     return true;
   });
 }
+
+/** The attributes and relationships waiting writes set, by record. */
+type Fields = { attributes: Set<string>; relationships: Set<string> };
+
+const pendingFieldsOf = (pending: readonly QueueTask[]) => {
+  const byRecord = new Map<string, Fields>();
+  const fieldsFor = (op: RecordOperation) => {
+    const key = recordKey(op);
+    let f = byRecord.get(key);
+    if (!f) {
+      f = { attributes: new Set(), relationships: new Set() };
+      byRecord.set(key, f);
+    }
+    return f;
+  };
+  for (const task of pending) {
+    if (task.type !== 'update') continue;
+    const data = task.data as { operations?: unknown } | undefined;
+    for (const op of opsOf(data?.operations)) {
+      const o = op as RecordOperation & {
+        attribute?: string;
+        relationship?: string;
+      };
+      if (o.op === 'updateRecord' || o.op === 'addRecord') {
+        const f = fieldsFor(op);
+        Object.keys(o.record?.attributes ?? {}).forEach((a) =>
+          f.attributes.add(a)
+        );
+        Object.keys(o.record?.relationships ?? {}).forEach((r) =>
+          f.relationships.add(r)
+        );
+      } else if (o.attribute) fieldsFor(op).attributes.add(o.attribute);
+      else if (o.relationship) fieldsFor(op).relationships.add(o.relationship);
+    }
+  }
+  return byRecord;
+};
+
+const without = <T>(
+  values: Record<string, T> | undefined,
+  skip: Set<string>
+) => {
+  if (!values) return undefined;
+  const kept = Object.entries(values).filter(([k]) => !skip.has(k));
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+};
+
+/**
+ * TT-7904: pulled data-changes operations, less the fields that writes still
+ * waiting to send (the remote queue, then the pull barrier) will set, so the
+ * pull does not undo them in memory. Data-changes leaves out this client's
+ * own changes, so nothing would bring them back. Other fields still sync.
+ */
+export function withoutPendingFields(
+  operations: unknown,
+  pending: readonly QueueTask[]
+): RecordOperation[] {
+  const ops = opsOf(operations);
+  const byRecord = pendingFieldsOf(pending);
+  if (byRecord.size === 0) return ops;
+  return ops.flatMap((op) => {
+    const f = byRecord.get(recordKey(op));
+    return f ? keepUnlessPending(op, f) : [op];
+  });
+}
+
+/** One pulled op, less what `f` will set: [] when nothing of it is left. */
+const keepUnlessPending = (op: RecordOperation, f: Fields) => {
+  const o = op as RecordOperation & {
+    attribute?: string;
+    relationship?: string;
+  };
+  if (o.op === 'updateRecord') {
+    const { attributes, relationships, ...rest } = o.record;
+    const attrs = without(attributes, f.attributes);
+    const rels = without(relationships, f.relationships);
+    const record = {
+      ...rest,
+      ...(attrs && { attributes: attrs }),
+      ...(rels && { relationships: rels }),
+    };
+    return [{ ...o, record } as RecordOperation];
+  }
+  if (o.attribute !== undefined)
+    return f.attributes.has(o.attribute) ? [] : [op];
+  if (o.relationship !== undefined)
+    return f.relationships.has(o.relationship) ? [] : [op];
+  return [op];
+};
