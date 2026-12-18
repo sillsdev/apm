@@ -34,11 +34,13 @@ import { spreadSx, rowSx, flexibleSx, rigidSx } from '../../control';
 import HelpMenu from '../HelpMenu';
 import PolicyDialog from '../PolicyDialog';
 import ProjectDownloadAlert from '../ProjectDownloadAlert';
+import ReferenceTextDownload from '../ReferenceTextDownload';
 import UserMenu from '../UserMenu';
 import DetailTitle from './DetailTitle';
 import { HeadStatus } from './HeadStatus';
 import { OrgHead } from './OrgHead';
 import { useUpdateCheck } from './useUpdateCheck';
+import { useGoOfflineStages } from './useGoOfflineStages';
 
 type ResetRequests = () => Promise<void>;
 export type DownloadAlertReason = 'cloud';
@@ -149,6 +151,10 @@ export function AppHead({
       else relaunchApp();
     } else setView('Logout');
   };
+
+  // Reference Text passages are saved last, once going offline is certain
+  const { savingTexts, handleMediaDownloaded, handleTextsSaved } =
+    useGoOfflineStages({ downDone, isDone: () => doingDone.current });
 
   const handleUserMenuAction = (
     what: string,
@@ -389,7 +395,10 @@ export function AppHead({
           {!isPreAuthPath(pathname) && <UserMenu action={handleUserMenu} />}
         </Box>
       </Box>
-      {downloadAlert && <ProjectDownloadAlert cb={downDone} />}
+      {downloadAlert && !savingTexts && (
+        <ProjectDownloadAlert cb={handleMediaDownloaded} />
+      )}
+      {savingTexts && <ReferenceTextDownload onDone={handleTextsSaved} />}
       <PolicyDialog
         isOpen={Boolean(showTerms)}
         content={showTerms}

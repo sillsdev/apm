@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { JSONParse } from './jsonParse';
+import { jsonParam } from './jsonParam';
 
 interface JsonParamResults {
   getParam: (label: string, params: string | undefined) => unknown;
@@ -16,23 +17,7 @@ interface JsonParamResults {
 }
 
 export const useJsonParams = (): JsonParamResults => {
-  const getParam = useCallback(
-    (label: string, params: string | undefined): unknown => {
-      const jsonParse = JSONParse(params);
-      const json = jsonParse as Record<string, unknown>;
-      if (json[label] !== undefined) {
-        if (typeof json[label] === 'string' && json[label] !== '') {
-          const tmp = JSONParse(json[label]);
-          //because of a bug in setParam that went out with the beta...handle this
-          if (typeof tmp === 'string' && json[label] !== '') {
-            return JSONParse(tmp);
-          } else return tmp;
-        } else return json[label];
-      }
-      return undefined;
-    },
-    []
-  );
+  const getParam = jsonParam;
 
   const setParam = useCallback(
     (
