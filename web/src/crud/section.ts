@@ -72,6 +72,15 @@ export function sectionNameOrNumber(
   return name || sectionNumber(section, sectionMap).trim();
 }
 
+// TODO cleanup: should sectionNameOrNumber and sectionLabel be unified? This is a UX question
+/** Section label: its name, else "<organizedBy> <sequencenum>" (e.g. "Section 3"). */
+export function sectionLabel(section: Section, organizedBy: string): string {
+  return (
+    section?.attributes?.name ||
+    `${organizedBy} ${section?.attributes?.sequencenum}`
+  );
+}
+
 /* build the section name = sequence + name */
 export function sectionDescription(
   section: Section,

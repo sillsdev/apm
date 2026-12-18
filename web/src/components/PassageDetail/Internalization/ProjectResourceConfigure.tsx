@@ -17,6 +17,7 @@ import {
   SectionResource,
   BookName,
   IState,
+  Passage,
 } from '../../../model';
 import {
   Box,
@@ -39,7 +40,10 @@ import { NamedRegions, updateSegments } from '../../../utils/namedSegments';
 import { findRecord } from '../../../crud/tryFindRecord';
 import { related } from '../../../crud/related';
 import { useOrganizedBy } from '../../../crud/useOrganizedBy';
-import { sectionLabel, passageLabel } from './internalizeLabels';
+import { sectionLabel } from '../../../crud/section';
+import { passageRefText } from '../../../crud/passage';
+import { findFlatSectionRefPassage } from '../../../crud/flatSectionReference';
+import { isChunkRow } from './isChunkRow';
 import {
   resourceSelector,
   sharedSelector,
@@ -183,6 +187,9 @@ interface ICell {
    * string used to build the saved resource topic.
    */
   info?: IInfo;
+  /** Flat-plan section row: the passage holding the section's reference. */
+  // Not worried about staleness: the user can't change passages while this dialog is open.
+  refPassage?: Passage;
   readOnly?: boolean;
   width?: number;
   className?: string;
@@ -332,6 +339,12 @@ export const ProjectResourceConfigure = (props: IProps) => {
         // screen, recomputed per render so it tracks language changes.
         const cells = rowCells(['', fullReference(v), title]);
         cells[ColName.Ref].info = v;
+        if (!v.passage) {
+          cells[ColName.Ref].refPassage = findFlatSectionRefPassage(
+            memory,
+            v.section
+          );
+        }
         newData.push(cells);
       });
       infoRef.current = newInfo;
@@ -448,9 +461,8 @@ export const ProjectResourceConfigure = (props: IProps) => {
 
   const loadPastedSegments = (newData: ICell[][]) => {
     const duration = media?.attributes.duration || 0;
-    const psgIndexes = items.map((r) => r?.type === 'passage');
     const segBoundaries = newData
-      .filter((r, i) => i > 0 && psgIndexes[i - 1])
+      .filter((r, i) => i > 0 && isChunkRow(infoRef.current, i - 1))
       .map((s) => s[ColName.Limits].value); //should be like "0.0-34.9"
     let regs = segBoundaries
       .map((b: string) => {
@@ -567,12 +579,12 @@ export const ProjectResourceConfigure = (props: IProps) => {
     const secI = new Map<number, number>();
     regions.forEach((r) => {
       const v = prettySegment(r);
-      while (ix < ilen && infoRef.current[ix].passage === undefined) {
+      while (ix < ilen && !isChunkRow(infoRef.current, ix)) {
         secI.set(infoRef.current[ix].secNum, ix + 1);
         ix += 1;
         newData.push(dataRef.current[ix]);
       }
-      if (ix < ilen) {
+      if (ix < ilen && infoRef.current[ix].passage !== undefined) {
         const [vStart, vEnd] = v.split('-').map((n) => Number.parseFloat(n));
         const secNum = infoRef.current[ix].secNum;
         if (regs.has(secNum)) {
@@ -643,12 +655,13 @@ export const ProjectResourceConfigure = (props: IProps) => {
 
   // Reference cells carry their row's `info`; derive the localized label here so
   // it recomputes on each render and follows a runtime language change. Fall
-  // back to the stored reference text if the label can't be resolved, so a row
-  // with missing info never shows a blank/"undefined" cell.
+  // back to the stored description (`cell.value`, also used for copy/paste and
+  // the saved topic) so a row with missing info never shows a blank cell.
   const handleValueRenderer = (cell: ICell) => {
     if (!cell.info) return cell.value;
-    const label = cell.info.passage
-      ? passageLabel(cell.info.passage, labelBookData)
+    const refPassage = cell.info.passage ?? cell.refPassage;
+    const label = refPassage
+      ? passageRefText(refPassage, labelBookData)
       : sectionLabel(cell.info.section, organizedBy);
     return label || cell.value;
   };
