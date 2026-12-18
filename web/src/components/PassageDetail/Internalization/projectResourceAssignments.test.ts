@@ -7,7 +7,7 @@ import {
   removeProjectResource,
   removeUnselectedProjectResourceAssignments,
 } from './projectResourceAssignments';
-import type { IInfo } from './useFullReference';
+import type { IInfo } from './chunkRowInfo';
 
 const relationship = (type: string, id: string) => ({
   data: { type, id },
