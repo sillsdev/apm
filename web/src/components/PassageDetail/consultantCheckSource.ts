@@ -14,6 +14,10 @@ type CheckStep = Pick<OrgWorkflowStepD, 'id'> & {
   attributes: Pick<OrgWorkflowStepD['attributes'], 'tool'>;
 };
 
+type OrderedCheckStep = CheckStep & {
+  attributes: Pick<OrgWorkflowStepD['attributes'], 'sequencenum'>;
+};
+
 /** A step whose tool can't be parsed has nothing to review. */
 export function stepToolSlug(jsonTool: string | undefined): string {
   try {
@@ -72,16 +76,53 @@ export function isPriorVersionReview(
   return reviewSourceMedia(rowData, item) !== rowData[0]?.mediafile;
 }
 
+const toolOf = (step: CheckStep) => stepToolSlug(step.attributes?.tool);
+
+/** The first item a Consultant Check can only review on an earlier vernacular. */
+export function priorVersionCheckItem(
+  steps: CheckStep[],
+  rowData: IRow[]
+): ArtifactTypeSlug | undefined {
+  return consultantCheckItems(steps.map(toolOf)).find((item) =>
+    isPriorVersionReview(rowData, item)
+  );
+}
+
 /** A Consultant Check can't be completed on a back translation of an earlier version. */
 export function isConsultantCheckBlocked(
   stepId: string,
   steps: CheckStep[],
   rowData: IRow[]
 ): boolean {
-  const toolOf = (step: CheckStep) => stepToolSlug(step.attributes?.tool);
   const step = steps.find((s) => s.id === stepId);
   if (!step || toolOf(step) !== ToolSlug.ConsultantCheck) return false;
-  return consultantCheckItems(steps.map(toolOf)).some((item) =>
-    isPriorVersionReview(rowData, item)
+  return priorVersionCheckItem(steps, rowData) !== undefined;
+}
+
+/** The blocked Consultant Check that "complete through `stepId`" passes over. */
+export function completeThroughBlockedStep<T extends OrderedCheckStep>(
+  stepId: string,
+  steps: T[],
+  rowData: IRow[]
+): T | undefined {
+  const sorted = [...steps].sort(
+    (a, b) => a.attributes.sequencenum - b.attributes.sequencenum
   );
+  const end = sorted.findIndex((s) => s.id === stepId);
+  return sorted
+    .slice(0, end + 1)
+    .find((s) => isConsultantCheckBlocked(s.id, steps, rowData));
+}
+
+/** Fills the consultantCheck.priorVersion warning for `item`. */
+export function priorVersionMessage(
+  template: string,
+  rowData: IRow[],
+  item: ArtifactTypeSlug
+): string {
+  const version = (media: MediaFileD | undefined) =>
+    String(media?.attributes.versionNumber);
+  return template
+    .replace('{0}', version(reviewSourceMedia(rowData, item)))
+    .replace('{1}', version(rowData[0]?.mediafile as MediaFileD | undefined));
 }

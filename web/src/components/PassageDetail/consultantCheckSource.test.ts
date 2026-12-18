@@ -1,9 +1,12 @@
 import type { IRow } from '../../context/PassageDetailContext';
 import { ArtifactTypeSlug } from '../../crud/artifactTypeSlug';
 import {
+  completeThroughBlockedStep,
   consultantCheckItems,
   isConsultantCheckBlocked,
   isPriorVersionReview,
+  priorVersionCheckItem,
+  priorVersionMessage,
   reviewSourceMedia,
   stepToolSlug,
 } from './consultantCheckSource';
@@ -123,6 +126,74 @@ describe('isConsultantCheckBlocked', () => {
     const withoutWbt = steps.filter((s) => s.id !== 'wbt');
     expect(isConsultantCheckBlocked('check', withoutWbt, priorRows)).toBe(
       false
+    );
+  });
+});
+
+describe('priorVersionCheckItem', () => {
+  const step = (id: string, tool: string) => ({
+    id,
+    attributes: { tool: JSON.stringify({ tool }) },
+  });
+  const steps = [
+    step('rec', 'record'),
+    step('wbt', 'wholeBackTranslate'),
+    step('check', 'consultantCheck'),
+  ];
+
+  it('is the reviewed item whose back translation is from an earlier version', () => {
+    const rows = [vernacular(2), vernacular(1), artifact(WBT, 1)];
+    expect(priorVersionCheckItem(steps, rows)).toBe(WBT);
+  });
+
+  it('is undefined when every item is on the current version', () => {
+    const rows = [vernacular(2), artifact(WBT, 2)];
+    expect(priorVersionCheckItem(steps, rows)).toBeUndefined();
+    expect(priorVersionCheckItem([], [])).toBeUndefined();
+  });
+});
+
+describe('completeThroughBlockedStep', () => {
+  const step = (id: string, tool: string, sequencenum: number) => ({
+    id,
+    attributes: { tool: JSON.stringify({ tool }), sequencenum },
+  });
+  // Out of order on purpose: workflow order is sequencenum.
+  const steps = [
+    step('review', 'phraseBackTranslate', 4),
+    step('rec', 'record', 1),
+    step('check', 'consultantCheck', 3),
+    step('wbt', 'wholeBackTranslate', 2),
+  ];
+  const priorRows = [vernacular(2), vernacular(1), artifact(WBT, 1)];
+
+  it('is the blocked Consultant Check at or before the step', () => {
+    expect(completeThroughBlockedStep('review', steps, priorRows)?.id).toBe(
+      'check'
+    );
+    expect(completeThroughBlockedStep('check', steps, priorRows)?.id).toBe(
+      'check'
+    );
+  });
+
+  it('is undefined before the Consultant Check step', () => {
+    expect(completeThroughBlockedStep('wbt', steps, priorRows)).toBeUndefined();
+    expect(completeThroughBlockedStep('rec', steps, priorRows)).toBeUndefined();
+  });
+
+  it('is undefined when the check is not blocked, or the step is unknown', () => {
+    const rows = [...priorRows, artifact(WBT, 2)];
+    expect(completeThroughBlockedStep('review', steps, rows)).toBeUndefined();
+    expect(completeThroughBlockedStep('zzz', steps, priorRows)).toBeUndefined();
+    expect(completeThroughBlockedStep('review', [], priorRows)).toBeUndefined();
+  });
+});
+
+describe('priorVersionMessage', () => {
+  it('names the reviewed and current versions', () => {
+    const rows = [...versions, artifact(WBT, 2)];
+    expect(priorVersionMessage('from {0}, now {1}', rows, WBT)).toBe(
+      'from 2, now 3'
     );
   });
 });

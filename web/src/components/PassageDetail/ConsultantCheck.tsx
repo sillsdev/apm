@@ -26,6 +26,7 @@ import {
   isPriorVersionReview,
   stepToolSlug,
 } from './consultantCheckSource';
+import { currentApprovals } from './consultantCheckApprovals';
 import ConsultantCheckReview from './ConsultantCheckReview';
 import { Button, ActionRow, GrowingDiv } from '../../control';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -102,6 +103,7 @@ export function ConsultantCheck() {
     setValue(newValue);
   };
 
+  const latestVersion = rowData[0]?.mediafile?.attributes?.versionNumber;
   const isPriorVersion = (item: ArtifactTypeSlug) =>
     isPriorVersionReview(rowData, item);
   // Compare view marks every compared item at once, so any of them blocks it.
@@ -164,6 +166,7 @@ export function ConsultantCheck() {
       const newStepComplete = JSON.stringify({
         ...stepComplete,
         approved: newApproved,
+        approvedVersion: latestVersion,
       });
       if (pasRec && newStepComplete !== pasRec?.attributes?.stepComplete) {
         await updateRecord({
@@ -196,12 +199,11 @@ export function ConsultantCheck() {
       try {
         const pasRec = findRecord(memory, 'passage', passage?.id) as
           Passage | undefined;
-        const result =
-          pasRec?.attributes?.stepComplete &&
-          JSON.parse(pasRec?.attributes?.stepComplete).approved;
-        if (result && Array.isArray(result)) {
-          newApproved = result;
-        }
+        const stepComplete = pasRec?.attributes?.stepComplete;
+        newApproved = currentApprovals(
+          stepComplete && JSON.parse(stepComplete),
+          latestVersion
+        );
       } catch {
         // ignore errors here
       }
@@ -217,8 +219,9 @@ export function ConsultantCheck() {
       });
       setCheckItems(consultantCheckItems(tools));
     }
+    // A new vernacular version resets the approvals made on the old one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workflow]);
+  }, [workflow, latestVersion]);
 
   return (
     <Box sx={{ width: '100%', minWidth: 0 }}>

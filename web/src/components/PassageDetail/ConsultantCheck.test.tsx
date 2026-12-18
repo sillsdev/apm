@@ -476,4 +476,69 @@ describe('ConsultantCheck', () => {
       expect(screen.getByTestId('pri-button')).toBeEnabled();
     });
   });
+
+  describe('approvals across vernacular versions', () => {
+    const vernacular = (id: string, versionNumber: number) =>
+      ({
+        artifactTypeSlug: 'vernacular',
+        isVernacular: true,
+        mediafile: { id, attributes: { versionNumber } },
+      }) as unknown as IRow;
+    const approvedOn = (approvedVersion?: number) =>
+      JSON.stringify({
+        completed: [],
+        approved: ['vernacular'],
+        approvedVersion,
+      });
+
+    beforeEach(() => {
+      mockWorkflow = [{ id: '1', label: 'Record' }];
+      mockCurrentStep = 'check';
+    });
+
+    it('saves the version the approval was made on', async () => {
+      mockRowData = [vernacular('v2', 2), vernacular('v1', 1)];
+      render(<ConsultantCheck />);
+      fireEvent.click(screen.getByTestId('pri-button'));
+      await waitFor(() => expect(mockUpdateRecord).toHaveBeenCalledTimes(1));
+      const saved = JSON.parse(
+        mockUpdateRecord.mock.calls[0][0].attributes.stepComplete
+      );
+      expect(saved).toMatchObject({
+        approved: ['vernacular'],
+        approvedVersion: 2,
+      });
+    });
+
+    it('keeps an approval made on the current version', () => {
+      mockRowData = [vernacular('v2', 2), vernacular('v1', 1)];
+      mockPassageStepComplete = approvedOn(2);
+      render(<ConsultantCheck />);
+      expect(screen.getByTestId('alt-button')).toBeInTheDocument();
+    });
+
+    it('resets an approval made on an earlier version', () => {
+      mockRowData = [vernacular('v2', 2), vernacular('v1', 1)];
+      mockPassageStepComplete = approvedOn(1);
+      render(<ConsultantCheck />);
+      expect(screen.getByTestId('pri-button')).toBeInTheDocument();
+    });
+
+    it('resets an approval saved without a version once there is a version 2', () => {
+      mockRowData = [vernacular('v2', 2), vernacular('v1', 1)];
+      mockPassageStepComplete = approvedOn();
+      render(<ConsultantCheck />);
+      expect(screen.getByTestId('pri-button')).toBeInTheDocument();
+    });
+
+    it('resets the approval when a new version arrives while open', () => {
+      mockRowData = [vernacular('v1', 1)];
+      mockPassageStepComplete = approvedOn(1);
+      const { rerender } = render(<ConsultantCheck />);
+      expect(screen.getByTestId('alt-button')).toBeInTheDocument();
+      mockRowData = [vernacular('v2', 2), vernacular('v1', 1)];
+      rerender(<ConsultantCheck />);
+      expect(screen.getByTestId('pri-button')).toBeInTheDocument();
+    });
+  });
 });
