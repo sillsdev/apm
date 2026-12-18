@@ -543,7 +543,8 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
         cursorWidth: 4,
         barWidth: 2,
         height,
-        normalize: false,
+        // Match the term-verify player: quiet takes still fill the height.
+        normalize: true,
         plugins,
         hideScrollbar: isSmallScreen,
       };
