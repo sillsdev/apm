@@ -656,11 +656,7 @@ export function useWaveSurfer(
     }
   };
 
-  const loadBlob = async (
-    blob?: Blob,
-    position?: number,
-    decodedBuffer?: AudioBuffer
-  ) => {
+  const loadBlob = async (blob?: Blob, position?: number) => {
     if (blob) loadGenerationRef.current += 1;
     const generation = loadGenerationRef.current;
     positionRef.current = position;
@@ -679,9 +675,10 @@ export function useWaveSurfer(
     try {
       loadingRef.current = true;
       isReadyRef.current = false;
-      const decoded =
-        decodedBuffer ??
-        (await decodeAudioData(audioContext(), await blob.arrayBuffer()));
+      const decoded = await decodeAudioData(
+        audioContext(),
+        await blob.arrayBuffer()
+      );
       if (generation !== loadGenerationRef.current) {
         loadingRef.current = false;
         return;
@@ -855,7 +852,9 @@ export function useWaveSurfer(
         positionToLoad.current = undefined;
       }
       try {
-        await loadBlob(blob, position, audioBuffer);
+        // Decode the WAV, not reuse audioBuffer: encoding can scale, clip or
+        // drop channels, and later edits must start from what plays.
+        await loadBlob(blob, position);
       } catch (error) {
         failPendingLoad(error);
       }
