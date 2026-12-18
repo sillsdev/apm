@@ -38,7 +38,10 @@ interface FindResourceMediaProps {
   info: IInfo;
   mediafiles: MediaFile[];
   sectionResources: SectionResource[];
-  /** Artifact type id of a derived resource copy (`resource` slug). */
+  /**
+   * Artifact type id of a derived resource copy (`resource` slug). Artifact
+   * types will have been loaded by this point.
+   */
   resourceTypeId?: string | null;
 }
 

@@ -40,7 +40,7 @@ interface IProps {
    * Artifact type id of a chunk (`resource` slug), the same one the caller
    * used to find the chunks it shows.
    */
-  resourceTypeId: string | null | undefined;
+  resourceTypeId: string | undefined;
 }
 
 export const useProjectResourceSave = () => {
@@ -181,7 +181,7 @@ export const useProjectResourceSave = () => {
           newMedia as MediaFileD,
           'artifactType',
           'artifacttype',
-          resourceTypeId ?? undefined,
+          resourceTypeId,
           user
         )
       );

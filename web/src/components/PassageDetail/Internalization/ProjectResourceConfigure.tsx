@@ -202,7 +202,7 @@ interface IProps {
   /** Passages/sections the selection dialog offered; scopes cleanup. */
   candidateItems?: RecordIdentity[];
   /** Artifact type id of a derived resource copy (`resource` slug). */
-  resourceTypeId?: string | null;
+  resourceTypeId?: string;
   onClose?: (() => void) | undefined;
   /**
    * When set, a "Back" button (the reverse of the selection dialog's Next) is
