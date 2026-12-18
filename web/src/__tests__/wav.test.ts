@@ -1,4 +1,4 @@
-import { encodeWAV, convertToWav, WaveOptions } from '../utils/wav';
+import { encodeWAV } from '../utils/wav';
 
 function readString(dv: DataView, offset: number, length: number): string {
   let s = '';
@@ -41,31 +41,34 @@ describe('wav helpers', () => {
     expect(third).toBeLessThan(20000);
   });
 
-  test('convertToWav generates mono WAV Blob with correct metadata', async () => {
-    const samples = Uint16Array.from([0, 1000, 2000]);
-    const options: WaveOptions = {
-      isFloat: false,
-      numChannels: 1,
-      sampleRate: 16000,
-    };
-    const blob = await convertToWav(samples, null, options);
-    expect(blob.type).toBe('audio/wav');
-    const arrayBuffer = await blob.arrayBuffer();
-    const dv = new DataView(arrayBuffer);
-
-    expect(readString(dv, 0, 4)).toBe('RIFF');
-    expect(readString(dv, 8, 4)).toBe('WAVE');
-    expect(dv.getUint16(22, true)).toBe(1); // mono
-    expect(dv.getUint32(24, true)).toBe(16000);
-    // ByteRate = sampleRate * numChannels * bytesPerSample
+  test('encodeWAV byte rate matches a mono 16-bit stream', () => {
+    const dv = encodeWAV(1, 16000, Float32Array.from([0, 0.5]), null);
     expect(dv.getUint32(28, true)).toBe(16000 * 1 * 2);
-    // BlockAlign
     expect(dv.getUint16(32, true)).toBe(2);
-    // Bits per sample
-    expect(dv.getUint16(34, true)).toBe(16);
-    // Data size (numFrames * blockAlign) = 3 * 2 = 6
-    expect(dv.getUint32(40, true)).toBe(6);
-    // Total file size = 44 + 6 = 50
-    expect(arrayBuffer.byteLength).toBe(50);
+  });
+
+  test('encodeWAV clamps samples outside full scale', () => {
+    const dv = encodeWAV(1, 16000, Float32Array.from([1, -1, 2, -2]), null);
+    expect([44, 46, 48, 50].map((at) => dv.getInt16(at, true))).toEqual([
+      0x7fff, -0x8000, 0x7fff, -0x8000,
+    ]);
+  });
+
+  // Every edit decodes (sample / 32768) and re-encodes the whole take.
+  test('encodeWAV round-trips decoded 16-bit samples without drift', () => {
+    const pcm = [1, 16383, 16384, 32767, -1, -16384, -32768];
+    const dv = encodeWAV(
+      1,
+      16000,
+      Float32Array.from(pcm, (n) => n / 32768),
+      null
+    );
+    expect(pcm.map((_, i) => dv.getInt16(44 + i * 2, true))).toEqual(pcm);
+  });
+
+  test('encodeWAV writes an empty data chunk for no samples', () => {
+    const dv = encodeWAV(1, 16000, new Float32Array(0), null);
+    expect(dv.byteLength).toBe(44);
+    expect(dv.getUint32(40, true)).toBe(0);
   });
 });

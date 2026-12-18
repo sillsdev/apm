@@ -347,13 +347,12 @@ describe('MediaRecord save gating', () => {
     expect(latestWsProps?.isSaveDisabled).toBe(false);
   });
 
-  const float32Wav = (size: number, channels = 1) =>
-    wavBlob({ size, channels });
+  const sizedWav = (size: number, channels = 1) => wavBlob({ size, channels });
 
   it('blocks a take the 64 kbps estimate puts over the limit', async () => {
     const setCanSave = jest.fn();
     // 156 s at 64 kbps with 15% headroom is 1.44 MB.
-    const blob = float32Wav(1000);
+    const blob = sizedWav(1000);
     render(<MediaRecord {...defaultProps} setCanSave={setCanSave} />);
 
     await waitFor(() => expect(latestWsProps).toBeDefined());
@@ -574,7 +573,7 @@ describe('MediaRecord save gating', () => {
   it('keeps save enabled when a mono take is under the compressed limit', async () => {
     const setCanSave = jest.fn();
     // 100 s at 64 kbps with 15% headroom is 0.92 MB, under a 1 MB limit.
-    const blob = float32Wav(1000);
+    const blob = sizedWav(1000);
     render(<MediaRecord {...defaultProps} setCanSave={setCanSave} />);
 
     await waitFor(() => expect(latestWsProps).toBeDefined());
@@ -766,7 +765,7 @@ describe('MediaRecord save gating', () => {
     const setCanSave = jest.fn();
     // The editor re-exports an edited stereo mp3 as a stereo WAV. 142 s at
     // 96 kbps with 15% headroom is 1.96 MB, over a 1 MB limit.
-    const blob = float32Wav(1000, 2);
+    const blob = sizedWav(1000, 2);
     render(<MediaRecord {...defaultProps} setCanSave={setCanSave} />);
 
     await waitFor(() => expect(latestWsProps).toBeDefined());
@@ -828,7 +827,7 @@ describe('MediaRecord save gating', () => {
   };
 
   // TT-7583: parents that auto-save do so on every rising edge of canSave, and
-  // a failed upload leaves the take dirty, so canSave goes false→true again.
+  // a failed upload leaves the take dirty, so canSave goes falseâ†’true again.
   // MediaRecord reports the rejection instead of latching canSave off, which
   // would strand the take on screens whose Save button reads canSave.
   it('reports a rejected save to the parent', async () => {
@@ -839,7 +838,7 @@ describe('MediaRecord save gating', () => {
   });
 
   // The upload never starts on this path, so it does not go through
-  // myAfterUploadCb/handleSaveFailed — it needs its own notification or an
+  // myAfterUploadCb/handleSaveFailed â€” it needs its own notification or an
   // auto-save parent would keep re-requesting (TT-7583).
   it('reports a save requested with no audio to the parent', async () => {
     const onSaveRejected = jest.fn();
@@ -946,8 +945,8 @@ describe('MediaRecord save gating', () => {
     await waitFor(() =>
       expect(mockShowMessage).toHaveBeenLastCalledWith('Queued for upload')
     );
-    // Must not pass the queue text as saveError — that becomes global
-    // saveResult ("…;") and re-snacks on Record remount (TT-7720).
+    // Must not pass the queue text as saveError â€” that becomes global
+    // saveResult ("â€¦;") and re-snacks on Record remount (TT-7720).
     expect(mockSaveCompleted).toHaveBeenCalledWith('record-tool', undefined);
     expect(mockSaveCompleted).not.toHaveBeenCalledWith(
       'record-tool',

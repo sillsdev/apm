@@ -1,26 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import {
-  SizeLimitInput,
-  estimateSize,
-  sizeMessage,
-  useSizeLimit,
-} from './useSizeLimit';
+import { SizeLimitInput, estimateSize, useSizeLimit } from './useSizeLimit';
 import {
   estimatedLiveWavBytes,
   estimatedOpusBytes,
 } from '../utils/mediaRecordSize';
-import { convertToWav } from '../utils/wav';
-import { wavBlob } from '../utils/__tests__/wavBlob';
+import { editorWav, wavBlob } from '../utils/__tests__/wavBlob';
 
-const float32Wav = (size: number) => wavBlob({ size });
-
-/** The WAV the recorder and editor hand over: float32, as audioBufferToWavBlob writes it. */
-const editorWav = (channels: 1 | 2, sampleRate: number) =>
-  convertToWav(
-    new Float32Array(8),
-    channels === 2 ? new Float32Array(8) : null,
-    { isFloat: true, numChannels: channels, sampleRate }
-  );
+const sizedWav = (size: number) => wavBlob({ size });
 
 const base = (over: Partial<SizeLimitInput> = {}): SizeLimitInput => ({
   audioBlob: undefined,
@@ -82,9 +68,9 @@ describe('estimateSize', () => {
     expect(
       pkg({ recording: true, rejected: true, headerPending: true }).status
     ).toBe('ok');
-    // About 11 seconds of live WAV is over 2 MB.
+    // About 21 seconds of live WAV is over 2 MB.
     expect(
-      pkg({ recording: true, saveAsWav: true, seconds: 11, rejected: true })
+      pkg({ recording: true, saveAsWav: true, seconds: 21, rejected: true })
         .status
     ).toBe('over');
   });
@@ -114,7 +100,7 @@ describe('useSizeLimit Opus estimate', () => {
     expect(live).toBe(estimatedOpusBytes(seconds, 1));
     expect(result.current.sizeStatus).toBe('ok');
 
-    // Recording stops; the recorder hands over its mono 48 kHz float32 WAV.
+    // Recording stops; the recorder hands over its mono 48 kHz WAV.
     const take = await editorWav(1, 48_000);
     rerender({ ...props, recording: false, audioBlob: take });
     expect(result.current.sizeStatus).toBe('pending');
@@ -160,7 +146,7 @@ describe('useSizeLimit Opus estimate', () => {
 describe('useSizeLimit', () => {
   it('blocks a file over the limit and warns inside the last megabyte', async () => {
     const over = renderHook((props: SizeLimitInput) => useSizeLimit(props), {
-      initialProps: base({ audioBlob: float32Wav(2_000_000), sizeLimit: 1 }),
+      initialProps: base({ audioBlob: sizedWav(2_000_000), sizeLimit: 1 }),
     });
     await waitFor(() => expect(over.result.current.sizeStatus).toBe('over'));
     expect(over.result.current.sizeBlocksSave).toBe(true);
@@ -168,7 +154,7 @@ describe('useSizeLimit', () => {
 
     const near = renderHook((props: SizeLimitInput) => useSizeLimit(props), {
       initialProps: base({
-        audioBlob: float32Wav(1_500_000),
+        audioBlob: sizedWav(1_500_000),
         sizeLimit: 2,
       }),
     });
@@ -178,7 +164,7 @@ describe('useSizeLimit', () => {
   });
 
   it('drops a rejection when a different file arrives', async () => {
-    const blob = float32Wav(1000);
+    const blob = sizedWav(1000);
     const props = base({ audioBlob: blob });
     const { result, rerender } = renderHook(
       (next: SizeLimitInput) => useSizeLimit(next),
@@ -201,14 +187,14 @@ describe('useSizeLimit', () => {
     rerender({ ...props, audioBlob: undefined });
     expect(result.current.sizeStatus).toBe('rejected');
 
-    rerender({ ...props, audioBlob: float32Wav(1000) });
+    rerender({ ...props, audioBlob: sizedWav(1000) });
     rerender({ ...props, audioBlob: undefined });
     expect(result.current.sizeStatus).not.toBe('rejected');
     expect(result.current.sizeWarning).toBe('');
   });
 
   it('formats a stored rejection in the current language', async () => {
-    const blob = float32Wav(1000);
+    const blob = sizedWav(1000);
     const props = base({
       audioBlob: blob,
       afterCompressionTemplate: 'Too big after compression {0}MB/{1}MB',
@@ -258,7 +244,7 @@ describe('useSizeLimit', () => {
 
   it('reports a header read failure and still prices the file', async () => {
     const onHeaderError = jest.fn();
-    const blob = float32Wav(1000);
+    const blob = sizedWav(1000);
     const headerError = new Error('header failed');
     Object.defineProperty(blob, 'slice', {
       value: () => ({
