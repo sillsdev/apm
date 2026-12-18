@@ -1177,6 +1177,19 @@ function WSAudioPlayer(props: IProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [height, waitingForAI, keepItSmall, hideToolbar]);
 
+  // Keep this effect before the initialposition effect: a locate sends new
+  // segments and the position of one of them together, and the seek selects
+  // the region at that position only if the new regions are already loaded.
+  useEffect(() => {
+    if (segments !== segmentsRef.current) {
+      segmentsRef.current = segments;
+      if (ready && segmentsRef.current !== wsGetRegions()) {
+        loadRegions(false);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [segments, ready]);
+
   useEffect(() => {
     if (initialposition !== undefined) {
       if (ready) void wsGoto(initialposition);
@@ -1193,16 +1206,6 @@ function WSAudioPlayer(props: IProps) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markers, duration, ready]);
-
-  useEffect(() => {
-    if (segments !== segmentsRef.current) {
-      segmentsRef.current = segments;
-      if (ready && segmentsRef.current !== wsGetRegions()) {
-        loadRegions(false);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [segments, ready]);
 
   const loadRegions = (setPosition: boolean = true) => {
     wsLoadRegions(segmentsRef.current, loopingRef.current);

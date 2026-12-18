@@ -1,11 +1,18 @@
 import { render } from '@testing-library/react';
-import { AudioResourceCard } from './AudioResourceCard';
+import { ResourceCard } from './ResourceCard';
 import { IRow } from '../../../../context/PassageDetailContext';
 import MinimalAudioPlayer from '../../../MinimalAudioPlayer';
 
 jest.mock('../../../MinimalAudioPlayer', () => ({
   __esModule: true,
   default: jest.fn(() => null),
+}));
+jest.mock('react-redux', () => ({
+  shallowEqual: (a: unknown, b: unknown) => a === b,
+  useSelector: () => ({ view: 'View' }),
+}));
+jest.mock('../../../../selector', () => ({
+  mediaActionsSelector: jest.fn(),
 }));
 jest.mock('./ResourceCardEditActions', () => ({
   ResourceCardEditActions: () => null,
@@ -24,7 +31,7 @@ const row = (id: string, segments?: string) =>
     artifactName: id,
     done: false,
     resource: null,
-    mediafile: { id, attributes: { segments } },
+    mediafile: { id, attributes: { segments, contentType: 'audio/mpeg' } },
   }) as unknown as IRow;
 const clipOf = (start: number, end: number) =>
   JSON.stringify([
@@ -32,12 +39,12 @@ const clipOf = (start: number, end: number) =>
   ]);
 
 const renderCard = (r: IRow) =>
-  render(<AudioResourceCard row={r} setExpandedId={jest.fn()} />);
+  render(<ResourceCard row={r} setExpandedId={jest.fn()} />);
 
-describe('AudioResourceCard', () => {
+describe('ResourceCard', () => {
   beforeEach(() => PlayerMock.mockClear());
 
-  it("plays its own row's clip, not one shared by the list", () => {
+  it("each card plays its own row's clip", () => {
     renderCard(row('clip', clipOf(4, 9)));
     renderCard(row('whole'));
 

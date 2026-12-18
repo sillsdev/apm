@@ -441,11 +441,11 @@ export function PassageDetailRecord() {
         height={80}
         label="record"
         enableDragSelection
-        allowRecord
+        allowRecord={canRecord}
         captureEchoCancellation={echoCancellation}
         captureNoiseSuppression={noiseSuppression}
-        showCut={!isBoldWorkflow}
-        showTrash
+        showCut={!isBoldWorkflow && canRecord}
+        showTrash={canRecord}
         onReady={() => setBigBusy(false)}
         onSizeChange={setEstimatedSize}
         onAudioChange={handleAudioChange}
@@ -459,7 +459,7 @@ export function PassageDetailRecord() {
         }}
       >
         <Box>
-          {!isBoldWorkflow && vernacularVersionCount > 1 && (
+          {!isBoldWorkflow && canRecord && vernacularVersionCount > 1 && (
             <Button
               id="pdRecordVersions"
               title={ts.versionHistory}

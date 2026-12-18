@@ -22,6 +22,9 @@ const REMOTE_IDS: Record<string, string> = { plan1: '101', p1: '201' };
 let capturedPlayerProps: {
   onAudioChange?: (audio: Blob | null) => void;
   onSizeChange?: (size: SizePackage) => void;
+  allowRecord?: boolean;
+  showCut?: boolean;
+  showTrash?: boolean;
 } | null = null;
 
 let capturedSaveProps: {
@@ -150,8 +153,9 @@ jest.mock('../SpeakerName', () => {
     default: MockSpeakerName,
   };
 });
+const mockVersionCount = jest.fn(() => 1);
 jest.mock('../AudioTab/usePassageVersionAudioRows', () => ({
-  usePassageVernacularVersionCount: () => 1,
+  usePassageVernacularVersionCount: () => mockVersionCount(),
 }));
 jest.mock('../../control', () => ({
   Button: (props: {
@@ -370,6 +374,7 @@ const resetState = () => {
   capturedSaveProps = null;
   capturedUploaderProps = null;
   mockStepComplete.mockReturnValue(false);
+  mockVersionCount.mockReturnValue(1);
   passageDetailCtx.isBoldWorkflow = true;
   passageDetailCtx.mediafileId = 'mf1';
   passageDetailCtx.currentstep = 'step-record';
@@ -514,6 +519,9 @@ describe('PassageDetailRecord linked note play-only (TT-5873)', () => {
   });
 
   it('disables Load File and recording on a linked note while keeping playback', async () => {
+    // Versions only shows outside BOLD when there are several versions.
+    passageDetailCtx.isBoldWorkflow = false;
+    mockVersionCount.mockReturnValue(2);
     passageDetailCtx.sharedResource = linkedSharedResource;
     renderRecord();
 
@@ -522,6 +530,12 @@ describe('PassageDetailRecord linked note play-only (TT-5873)', () => {
     });
     expect(document.getElementById('pdRecordLoadFile')).toBeNull();
     expect(recordButton()).toBeNull();
+    expect(document.getElementById('pdRecordVersions')).toBeNull();
+    expect(capturedPlayerProps).toMatchObject({
+      allowRecord: false,
+      showCut: false,
+      showTrash: false,
+    });
     expect(
       document.querySelector('[data-testid="audio-player"]')
     ).not.toBeNull();
