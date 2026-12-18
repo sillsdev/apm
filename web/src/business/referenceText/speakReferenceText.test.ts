@@ -194,6 +194,31 @@ describe('speakReferenceText', () => {
     await expect(speaking.done).resolves.toBe('noVoiceOffline');
   });
 
+  it('carries on with a local voice when a ranked online voice fails', async () => {
+    voices = [google, david];
+    setOnline(true);
+    const speaking = speakReferenceText(bsb, text, undefined, {
+      en: [
+        {
+          name: google.name,
+          voiceURI: google.voiceURI,
+          lang: 'en-US',
+          localService: false,
+        },
+      ],
+    });
+    await settle();
+    expect(spoken[0].voice).toBe(google);
+    spoken[0].onerror?.({ error: 'synthesis-failed' });
+    expect(spoken).toHaveLength(2);
+    expect(spoken[1].voice).toBe(david);
+    expect(spoken[1].text).toBe(spoken[0].text);
+    spoken[1].onend?.();
+    expect(spoken[2].voice).toBe(david);
+    spoken[2].onend?.();
+    await expect(speaking.done).resolves.toBe('ended');
+  });
+
   it('stops the passage already speaking when another starts', async () => {
     const first = speakReferenceText(bsb, text);
     await settle();
