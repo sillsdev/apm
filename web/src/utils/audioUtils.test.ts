@@ -349,6 +349,21 @@ describe('normalizeAudio', () => {
 });
 
 describe('normalizeBuffer', () => {
+  // TT-7805: beyond stereo only the loudest channel is saved.
+  it('sets the gain from the saved channel of a 4-channel take', () => {
+    const voice = sine(QUIET, 3);
+    const hiss = sine(QUIET / 2, 3);
+    const buffer = new FakeAudioBuffer(4, voice.length, LOUD_RATE);
+    [hiss, hiss, voice, hiss].forEach((ch, i) =>
+      buffer.getChannelData(i).set(ch)
+    );
+    expect(normalizeBuffer(buffer as unknown as AudioBuffer)).toBe(true);
+    expect(peakDb(Array.from(buffer.getChannelData(2)))).toBeCloseTo(
+      SINE_PEAK_DB,
+      1
+    );
+  });
+
   it('keeps samples above full scale distinct while lowering them', () => {
     const tone = sine(1.2, 1);
     const buffer = new FakeAudioBuffer(1, tone.length, LOUD_RATE);

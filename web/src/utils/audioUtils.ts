@@ -1,4 +1,4 @@
-import { audioBufferToWavBlob } from './audioBufferToWavBlob';
+import { audioBufferToWavBlob, savedChannels } from './audioBufferToWavBlob';
 
 /**
  * Remove a time range from an audio Blob, returning a new WAV Blob with the
@@ -453,11 +453,13 @@ export function normalizeBuffer(
   const channels = Array.from({ length: buffer.numberOfChannels }, (_, ch) =>
     buffer.getChannelData(ch).subarray(start, end)
   );
-  const loudness = integratedLoudness(channels, sampleRate);
+  // Only the saved channels set the gain; any others are dropped on save.
+  const measured = savedChannels(buffer).map((ch) => ch.subarray(start, end));
+  const loudness = integratedLoudness(measured, sampleRate);
   if (loudness === undefined) return false;
 
   let peak = 0;
-  for (const ch of channels) {
+  for (const ch of measured) {
     for (const sample of ch) peak = Math.max(peak, Math.abs(sample));
   }
   const gainDb = Math.min(

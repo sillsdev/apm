@@ -47,11 +47,28 @@ describe('wav helpers', () => {
     expect(dv.getUint16(32, true)).toBe(2);
   });
 
-  test('encodeWAV clamps samples outside full scale', () => {
-    const dv = encodeWAV(1, 16000, Float32Array.from([1, -1, 2, -2]), null);
-    expect([44, 46, 48, 50].map((at) => dv.getInt16(at, true))).toEqual([
-      0x7fff, -0x8000, 0x7fff, -0x8000,
+  test('encodeWAV clamps full scale to the 16-bit range', () => {
+    const dv = encodeWAV(1, 16000, Float32Array.from([1, -1]), null);
+    expect([44, 46].map((at) => dv.getInt16(at, true))).toEqual([
+      0x7fff, -0x8000,
     ]);
+  });
+
+  test('encodeWAV scales samples above full scale down instead of clipping', () => {
+    const dv = encodeWAV(
+      2,
+      16000,
+      Float32Array.from([2, 1]),
+      Float32Array.from([-1, 0.5])
+    );
+    expect([44, 46, 48, 50].map((at) => dv.getInt16(at, true))).toEqual([
+      0x7fff, -0x4000, 0x4000, 0x2000,
+    ]);
+  });
+
+  test('encodeWAV ignores a NaN sample when scaling', () => {
+    const dv = encodeWAV(1, 16000, Float32Array.from([NaN, 0.5]), null);
+    expect([44, 46].map((at) => dv.getInt16(at, true))).toEqual([0, 0x4000]);
   });
 
   // Every edit decodes (sample / 32768) and re-encodes the whole take.
