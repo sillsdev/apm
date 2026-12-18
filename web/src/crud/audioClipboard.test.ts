@@ -48,6 +48,14 @@ describe('sliceAudioBuffer', () => {
     expect(Array.from(sliced!.getChannelData(0))).toEqual([3, 4]);
   });
 
+  it('keeps every frame with an unbounded end', () => {
+    // 48005 / 48000 * 48000 floors to 48004, so `duration` would drop a frame.
+    const take = fakeBuffer([new Array(48_005).fill(0)], 48_000);
+    expect(sliceAudioBuffer(take, 0, Infinity, createBuffer)?.length).toBe(
+      48_005
+    );
+  });
+
   it('returns undefined when the range does not overlap', () => {
     expect(sliceAudioBuffer(source, 2, 3, createBuffer)).toBeUndefined();
     expect(sliceAudioBuffer(source, 0.2, 0.2, createBuffer)).toBeUndefined();

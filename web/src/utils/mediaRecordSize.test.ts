@@ -1,11 +1,10 @@
-import { convertToWav } from './wav';
 import {
   CHUNK_HEADER_BYTES,
   CHUNK_SIZE_OFFSET,
   FMT_ID,
   OPUS_ESTIMATE_HEADROOM,
   OPUS_MONO_BYTES_PER_SECOND,
-  RECORD_FLOAT32_BYTES_PER_SECOND,
+  RECORD_PCM16_BYTES_PER_SECOND,
   RIFF_HEADER_BYTES,
   RIFF_ID,
   WAVE_ID,
@@ -13,15 +12,9 @@ import {
   estimatedOpusBytes,
   wavChannelCount,
 } from './mediaRecordSize';
-import { wavBlob } from './__tests__/wavBlob';
+import { editorWav, wavBlob } from './__tests__/wavBlob';
 
-/** The WAV the recorder and editor hand over: float32, as audioBufferToWavBlob writes it. */
-const editorWav = (channels: 1 | 2, sampleRate: number) =>
-  convertToWav(
-    new Float32Array(8),
-    channels === 2 ? new Float32Array(8) : null,
-    { isFloat: true, numChannels: channels, sampleRate }
-  );
+const WAV_HEADER_BYTES = 44;
 
 describe('estimatedOpusBytes', () => {
   it('prices mono at 64 kbps plus headroom', () => {
@@ -59,14 +52,22 @@ describe('estimatedOpusBytes', () => {
 });
 
 describe('estimatedLiveWavBytes', () => {
-  it('prices a live take at the float32 file the recorder will write', () => {
+  it('prices a live take at the 16-bit file the recorder will write', () => {
     expect(estimatedLiveWavBytes(10, 1)).toBe(
-      10 * RECORD_FLOAT32_BYTES_PER_SECOND
+      10 * RECORD_PCM16_BYTES_PER_SECOND
     );
     expect(estimatedLiveWavBytes(10, 2)).toBe(
-      2 * 10 * RECORD_FLOAT32_BYTES_PER_SECOND
+      2 * 10 * RECORD_PCM16_BYTES_PER_SECOND
     );
     expect(estimatedLiveWavBytes(0, 1)).toBe(0);
+  });
+
+  it('matches the size of a recorder take', async () => {
+    const take = await editorWav(1, 48_000);
+    const seconds = 8 / 48_000;
+    expect(take.size - WAV_HEADER_BYTES).toBe(
+      estimatedLiveWavBytes(seconds, 1)
+    );
   });
 });
 

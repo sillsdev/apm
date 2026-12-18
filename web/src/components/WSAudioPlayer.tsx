@@ -117,7 +117,8 @@ import { IVoicePerm } from '../business/voice/PersonalizeVoicePermission';
 import BigDialogBp from '../hoc/BigDialogBp';
 import { AudioDownloadView } from './AudioDownload';
 import { useAudioDownload } from './useAudioDownload';
-import { normalizeAudio } from '../utils/audioUtils';
+import { normalizeBuffer } from '../utils/audioUtils';
+import { audioBufferToWavBlob } from '../utils/audioBufferToWavBlob';
 
 const VertDivider = (prop: DividerProps) => (
   <Divider orientation="vertical" flexItem sx={{ ml: '5px' }} {...prop} />
@@ -832,6 +833,7 @@ function WSAudioPlayer(props: IProps) {
     wsPlayRegion,
     wsBlob,
     wsRegionBlob,
+    wsRegionBuffer,
     wsRegionDuration,
     wsPause,
     wsDuration,
@@ -2120,11 +2122,17 @@ function WSAudioPlayer(props: IProps) {
 
     try {
       doingProcess(true, t.normalizeInProgress);
-      const blob = await wsRegionBlob();
-      if (blob) {
-        const normalized = await normalizeAudio(blob);
-        if (!normalized) throw new Exception(t.tooQuiet);
-        const newblob = await wsRegionReplace(normalized);
+      const region = wsRegionBuffer();
+      if (region) {
+        const saved = normalizeBuffer(region);
+        if (!saved) throw new Exception(t.tooQuiet);
+        const normalized = await audioBufferToWavBlob(region, {
+          channels: saved,
+        });
+        // Keep the level outside the selection, even where it exceeds full scale.
+        const newblob = await wsRegionReplace(normalized, {
+          scaleToFit: false,
+        });
         if (newblob) reload(newblob);
         publishChanged();
       }

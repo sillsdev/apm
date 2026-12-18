@@ -16,7 +16,10 @@ import {
   useWaveSurferRegions,
 } from './useWavesurferRegions';
 import { decodeAudioData } from '../utils/decodeAudioData';
-import { audioBufferToWavBlob } from '../utils/audioBufferToWavBlob';
+import {
+  audioBufferToWavBlob,
+  type WavBlobOptions,
+} from '../utils/audioBufferToWavBlob';
 import { isAudioLoadAbort } from '../utils/isAudioLoadAbort';
 import { waveformPeaks } from './waveformPeaks';
 import { shouldIgnorePeaksReady } from './wavesurferReady';
@@ -653,11 +656,7 @@ export function useWaveSurfer(
     }
   };
 
-  const loadBlob = async (
-    blob?: Blob,
-    position?: number,
-    decodedBuffer?: AudioBuffer
-  ) => {
+  const loadBlob = async (blob?: Blob, position?: number) => {
     if (blob) loadGenerationRef.current += 1;
     const generation = loadGenerationRef.current;
     positionRef.current = position;
@@ -676,9 +675,10 @@ export function useWaveSurfer(
     try {
       loadingRef.current = true;
       isReadyRef.current = false;
-      const decoded =
-        decodedBuffer ??
-        (await decodeAudioData(audioContext(), await blob.arrayBuffer()));
+      const decoded = await decodeAudioData(
+        audioContext(),
+        await blob.arrayBuffer()
+      );
       if (generation !== loadGenerationRef.current) {
         loadingRef.current = false;
         return;
@@ -803,21 +803,21 @@ export function useWaveSurfer(
     return slice ? slice.end - slice.start : wsDuration();
   };
 
+  /** A float copy of the selected region, or of all the audio when none is selected. */
+  const wsRegionBuffer = () => {
+    const original = blobAudioRef.current;
+    if (!original) return undefined;
+    // Infinity, not duration: seconds back to frames can round one short.
+    const { start, end } = regionSlice() ?? { start: 0, end: Infinity };
+    return sliceAudioBuffer(original, start, end, (channels, length, rate) =>
+      audioContext().createBuffer(channels, length, rate)
+    );
+  };
+
   const wsRegionBlob = async () => {
     if (!wavesurfer) return;
-    const slice = regionSlice();
-    if (!slice) return wsBlob();
-    const { start, end } = slice;
-
-    const originalBuffer = blobAudioRef.current;
-    if (!originalBuffer) return wsBlob();
-    const regionBuffer = sliceAudioBuffer(
-      originalBuffer,
-      start,
-      end,
-      (channels, length, sampleRate) =>
-        audioContext().createBuffer(channels, length, sampleRate)
-    );
+    if (!regionSlice()) return wsBlob();
+    const regionBuffer = wsRegionBuffer();
     if (!regionBuffer) return wsBlob();
     return await audioBufferToWavBlob(regionBuffer);
   };
@@ -836,8 +836,12 @@ export function useWaveSurfer(
     return ((val * dec) >> 0) / dec;
   };
 
-  async function loadDecoded(audioBuffer: AudioBuffer, position?: number) {
-    const blob = await audioBufferToWavBlob(audioBuffer);
+  async function loadDecoded(
+    audioBuffer: AudioBuffer,
+    position?: number,
+    scaleToFit?: boolean
+  ) {
+    const blob = await audioBufferToWavBlob(audioBuffer, { scaleToFit });
     // Final stop/undo inserts must not resolve behind preview loads in the queue
     // (that left Save/Play with a short preview take — TT-7384 / TT-7276).
     if (!recordingRef.current) {
@@ -848,7 +852,9 @@ export function useWaveSurfer(
         positionToLoad.current = undefined;
       }
       try {
-        await loadBlob(blob, position, audioBuffer);
+        // Decode the WAV, not reuse audioBuffer: encoding can scale, clip or
+        // drop channels, and later edits must start from what plays.
+        await loadBlob(blob, position);
       } catch (error) {
         failPendingLoad(error);
       }
@@ -1215,7 +1221,10 @@ export function useWaveSurfer(
     return true;
   };
 
-  const wsRegionReplace = async (blob: Blob) => {
+  const wsRegionReplace = async (
+    blob: Blob,
+    { scaleToFit }: Pick<WavBlobOptions, 'scaleToFit'> = {}
+  ) => {
     if (!wavesurferRef.current) return;
     setUndoBuffer(copyOriginal());
     onCanUndo(true);
@@ -1273,7 +1282,7 @@ export function useWaveSurfer(
         start * sampleRate + newBuffer.length
       );
     }
-    await loadDecoded(combinedBuffer, start);
+    await loadDecoded(combinedBuffer, start, scaleToFit);
     return await wsBlob();
   };
 
@@ -1281,6 +1290,7 @@ export function useWaveSurfer(
     wsLoad,
     wsBlob,
     wsRegionBlob,
+    wsRegionBuffer,
     wsRegionDuration,
     wsClear,
     wsIsPlaying,

@@ -11,6 +11,7 @@ const DEVICE_RATE = 44100;
 const RENDER_QUANTUM = 128;
 const SIGNAL = 0.5;
 const WAV_HEADER_BYTES = 44;
+const PCM16_SCALE = 0x8000;
 const WAV_SAMPLE_RATE_OFFSET = 24;
 
 class FakeAudioBuffer {
@@ -184,8 +185,9 @@ async function recordTake(stream: MediaStream, quanta = 100) {
   const blob = await recorder.stop();
   recorder.cleanup();
   const view = new DataView(await blob.arrayBuffer());
-  const samples = new Float32Array(
-    view.buffer.slice(WAV_HEADER_BYTES) as ArrayBuffer
+  const samples = Array.from(
+    new Int16Array(view.buffer.slice(WAV_HEADER_BYTES) as ArrayBuffer),
+    (s) => s / PCM16_SCALE
   );
   return {
     sampleRate: view.getUint32(WAV_SAMPLE_RATE_OFFSET, true),
