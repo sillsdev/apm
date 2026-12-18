@@ -2124,9 +2124,15 @@ function WSAudioPlayer(props: IProps) {
       doingProcess(true, t.normalizeInProgress);
       const region = wsRegionBuffer();
       if (region) {
-        if (!normalizeBuffer(region)) throw new Exception(t.tooQuiet);
-        const normalized = await audioBufferToWavBlob(region);
-        const newblob = await wsRegionReplace(normalized);
+        const saved = normalizeBuffer(region);
+        if (!saved) throw new Exception(t.tooQuiet);
+        const normalized = await audioBufferToWavBlob(region, {
+          channels: saved,
+        });
+        // Keep the level outside the selection, even where it exceeds full scale.
+        const newblob = await wsRegionReplace(normalized, {
+          scaleToFit: false,
+        });
         if (newblob) reload(newblob);
         publishChanged();
       }

@@ -432,31 +432,32 @@ export async function normalizeAudio(
   const audioCtx = new AudioContext();
   const decoded = await audioCtx.decodeAudioData(await blob.arrayBuffer());
   await audioCtx.close();
-  if (!normalizeBuffer(decoded, startSec, endSec)) return undefined;
-  return audioBufferToWavBlob(decoded);
+  const saved = normalizeBuffer(decoded, startSec, endSec);
+  return (
+    saved &&
+    audioBufferToWavBlob(decoded, { channels: saved, scaleToFit: false })
+  );
 }
 
 /**
- * normalizeAudio's gain, applied in place to the float samples of `buffer`.
- * Returns false when the range is too quiet to measure. Normalize before
- * encoding: 16-bit WAV clips samples above full scale.
+ * normalizeAudio's gain, applied in place to the channels of `buffer` that are
+ * saved. Returns those channels, for audioBufferToWavBlob, or undefined when
+ * the range is too quiet. Normalize before encoding: 16-bit WAV clips.
  */
 export function normalizeBuffer(
   buffer: AudioBuffer,
   startSec = 0,
   endSec = Infinity
-): boolean {
+): Float32Array[] | undefined {
   const { length, sampleRate } = buffer;
   const start = Math.min(length, Math.round(startSec * sampleRate));
   const end = Math.min(length, Math.round(endSec * sampleRate));
+  // Chosen once: gain on part of the take can change which channel is loudest.
+  const saved = savedChannels(buffer);
   // Views into `buffer`, so scaling them below changes the buffer.
-  const channels = Array.from({ length: buffer.numberOfChannels }, (_, ch) =>
-    buffer.getChannelData(ch).subarray(start, end)
-  );
-  // Only the saved channels set the gain; any others are dropped on save.
-  const measured = savedChannels(buffer).map((ch) => ch.subarray(start, end));
+  const measured = saved.map((ch) => ch.subarray(start, end));
   const loudness = integratedLoudness(measured, sampleRate);
-  if (loudness === undefined) return false;
+  if (loudness === undefined) return undefined;
 
   let peak = 0;
   for (const ch of measured) {
@@ -467,10 +468,10 @@ export function normalizeBuffer(
     PEAK_CEILING_DB - 20 * Math.log10(peak)
   );
   const gain = 10 ** (gainDb / 20);
-  for (const ch of channels) {
+  for (const ch of measured) {
     for (let i = 0; i < ch.length; i++) ch[i] *= gain;
   }
-  return true;
+  return saved;
 }
 
 /** b0, b1, b2, a1, a2 of a biquad filter (a0 normalized to 1). */

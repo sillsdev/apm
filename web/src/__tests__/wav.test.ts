@@ -66,6 +66,13 @@ describe('wav helpers', () => {
     ]);
   });
 
+  test('encodeWAV without scaleToFit clips and leaves other samples alone', () => {
+    const dv = encodeWAV(1, 16000, Float32Array.from([2, 0.5]), null, false);
+    expect([44, 46].map((at) => dv.getInt16(at, true))).toEqual([
+      0x7fff, 0x4000,
+    ]);
+  });
+
   test('encodeWAV ignores a NaN sample when scaling', () => {
     const dv = encodeWAV(1, 16000, Float32Array.from([NaN, 0.5]), null);
     expect([44, 46].map((at) => dv.getInt16(at, true))).toEqual([0, 0x4000]);

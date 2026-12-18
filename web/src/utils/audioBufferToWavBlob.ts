@@ -26,12 +26,28 @@ export function savedChannels(buffer: AudioBuffer): Float32Array[] {
   );
 }
 
+export interface WavBlobOptions {
+  /** The channels to save; savedChannels(buffer) by default. */
+  channels?: Float32Array[];
+  /** See encodeWAV. Range edits turn it off so audio outside the range keeps its level. */
+  scaleToFit?: boolean;
+}
+
 /** Encodes an AudioBuffer to a 16-bit PCM WAV Blob. */
-export async function audioBufferToWavBlob(buffer: AudioBuffer): Promise<Blob> {
+export async function audioBufferToWavBlob(
+  buffer: AudioBuffer,
+  { channels = savedChannels(buffer), scaleToFit = true }: WavBlobOptions = {}
+): Promise<Blob> {
   if (buffer.length === 0) {
     return new Blob([], { type: 'audio/wav' });
   }
-  const [left, right = null] = savedChannels(buffer);
-  const view = encodeWAV(right ? 2 : 1, buffer.sampleRate, left!, right);
+  const [left, right = null] = channels;
+  const view = encodeWAV(
+    right ? 2 : 1,
+    buffer.sampleRate,
+    left!,
+    right,
+    scaleToFit
+  );
   return new Blob([view.buffer as ArrayBuffer], { type: 'audio/wav' });
 }

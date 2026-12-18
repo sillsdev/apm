@@ -16,7 +16,10 @@ import {
   useWaveSurferRegions,
 } from './useWavesurferRegions';
 import { decodeAudioData } from '../utils/decodeAudioData';
-import { audioBufferToWavBlob } from '../utils/audioBufferToWavBlob';
+import {
+  audioBufferToWavBlob,
+  type WavBlobOptions,
+} from '../utils/audioBufferToWavBlob';
 import { isAudioLoadAbort } from '../utils/isAudioLoadAbort';
 import { waveformPeaks } from './waveformPeaks';
 import { shouldIgnorePeaksReady } from './wavesurferReady';
@@ -807,10 +810,8 @@ export function useWaveSurfer(
   const wsRegionBuffer = () => {
     const original = blobAudioRef.current;
     if (!original) return undefined;
-    const { start, end } = regionSlice() ?? {
-      start: 0,
-      end: original.duration,
-    };
+    // Infinity, not duration: seconds back to frames can round one short.
+    const { start, end } = regionSlice() ?? { start: 0, end: Infinity };
     return sliceAudioBuffer(original, start, end, (channels, length, rate) =>
       audioContext().createBuffer(channels, length, rate)
     );
@@ -838,8 +839,12 @@ export function useWaveSurfer(
     return ((val * dec) >> 0) / dec;
   };
 
-  async function loadDecoded(audioBuffer: AudioBuffer, position?: number) {
-    const blob = await audioBufferToWavBlob(audioBuffer);
+  async function loadDecoded(
+    audioBuffer: AudioBuffer,
+    position?: number,
+    scaleToFit?: boolean
+  ) {
+    const blob = await audioBufferToWavBlob(audioBuffer, { scaleToFit });
     // Final stop/undo inserts must not resolve behind preview loads in the queue
     // (that left Save/Play with a short preview take — TT-7384 / TT-7276).
     if (!recordingRef.current) {
@@ -1217,7 +1222,10 @@ export function useWaveSurfer(
     return true;
   };
 
-  const wsRegionReplace = async (blob: Blob) => {
+  const wsRegionReplace = async (
+    blob: Blob,
+    { scaleToFit }: Pick<WavBlobOptions, 'scaleToFit'> = {}
+  ) => {
     if (!wavesurferRef.current) return;
     setUndoBuffer(copyOriginal());
     onCanUndo(true);
@@ -1275,7 +1283,7 @@ export function useWaveSurfer(
         start * sampleRate + newBuffer.length
       );
     }
-    await loadDecoded(combinedBuffer, start);
+    await loadDecoded(combinedBuffer, start, scaleToFit);
     return await wsBlob();
   };
 

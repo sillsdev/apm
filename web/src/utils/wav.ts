@@ -11,12 +11,17 @@ function floatToPcm16(sample: number): number {
   );
 }
 
-/** Encodes one or two channels of Web Audio samples as a 16-bit PCM WAV. */
+/**
+ * Encodes one or two channels of Web Audio samples as a 16-bit PCM WAV.
+ * `scaleToFit` lowers the whole take when a sample exceeds full scale;
+ * without it such samples clip.
+ */
 export function encodeWAV(
   numChannels: number,
   sampleRate: number,
   data_left: Float32Array,
-  data_right: Float32Array | null | undefined
+  data_right: Float32Array | null | undefined,
+  scaleToFit = true
 ): DataView {
   function writeString(view: DataView, offset: number, str: string): void {
     for (let i = 0; i < str.length; i++) {
@@ -44,8 +49,9 @@ export function encodeWAV(
   // Older float takes can exceed full scale: scale down to keep their shape
   // rather than clip. A comparison, so a NaN sample can't silence the take.
   let peak = 1;
-  for (const sample of samples)
-    if (Math.abs(sample) > peak) peak = Math.abs(sample);
+  if (scaleToFit)
+    for (const sample of samples)
+      if (Math.abs(sample) > peak) peak = Math.abs(sample);
   samples.forEach((sample, i) =>
     view.setInt16(
       WAV_HEADER_BYTES + i * BYTES_PER_SAMPLE,

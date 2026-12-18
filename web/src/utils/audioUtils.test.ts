@@ -16,6 +16,8 @@ const RATE = 10; // 1 sample = 0.1 s
 const WAV_HEADER_BYTES = 44;
 const WAV_CHANNELS_OFFSET = 22;
 const WAV_SAMPLE_RATE_OFFSET = 24;
+const WAV_FORMAT_OFFSET = 20;
+const FLOAT_FORMAT = 3;
 
 const PCM16_SCALE = 0x8000;
 
@@ -46,7 +48,10 @@ class FakeAudioBuffer {
 function decodeWav(bytes: ArrayBuffer): FakeAudioBuffer {
   const view = new DataView(bytes);
   const numChannels = view.getUint16(WAV_CHANNELS_OFFSET, true);
-  const interleaved = new Int16Array(bytes.slice(WAV_HEADER_BYTES));
+  const isFloat = view.getUint16(WAV_FORMAT_OFFSET, true) === FLOAT_FORMAT;
+  const data = bytes.slice(WAV_HEADER_BYTES);
+  const interleaved = isFloat ? new Float32Array(data) : new Int16Array(data);
+  const scale = isFloat ? 1 : PCM16_SCALE;
   const audio = new FakeAudioBuffer(
     numChannels,
     interleaved.length / numChannels,
@@ -54,9 +59,21 @@ function decodeWav(bytes: ArrayBuffer): FakeAudioBuffer {
   );
   interleaved.forEach((sample, i) => {
     audio.getChannelData(i % numChannels)[Math.floor(i / numChannels)] =
-      sample / PCM16_SCALE;
+      sample / scale;
   });
   return audio;
+}
+
+/** A mono float WAV, as takes were saved before 16-bit: samples may exceed 1. */
+function floatWav(samples: number[], sampleRate: number): Blob {
+  const view = new DataView(
+    new ArrayBuffer(WAV_HEADER_BYTES + samples.length * 4)
+  );
+  view.setUint16(WAV_FORMAT_OFFSET, FLOAT_FORMAT, true);
+  view.setUint16(WAV_CHANNELS_OFFSET, 1, true);
+  view.setUint32(WAV_SAMPLE_RATE_OFFSET, sampleRate, true);
+  samples.forEach((s, i) => view.setFloat32(WAV_HEADER_BYTES + i * 4, s, true));
+  return new Blob([view.buffer]);
 }
 
 class FakeAudioContext {
@@ -334,6 +351,20 @@ describe('normalizeAudio', () => {
     expect(peakDb(ch.slice(LOUD_RATE))).toBeCloseTo(SINE_PEAK_DB, 1);
   });
 
+  it('leaves audio outside the range alone in a float take that exceeds full scale', async () => {
+    const outside = new Array(LOUD_RATE).fill(0);
+    outside[10] = 2;
+    outside[20] = 0.4;
+    const out = await normalizeAudio(
+      floatWav([...outside, ...sine(QUIET, 1)], LOUD_RATE),
+      1,
+      2
+    );
+    const [ch] = (await read(out!)).channels;
+    expect(ch[20]).toBe(pcm16(0.4));
+    expect(peakDb(ch.slice(LOUD_RATE))).toBeCloseTo(SINE_PEAK_DB, 1);
+  });
+
   it('lowers the gain to keep peaks at -2 dB', async () => {
     // One click in a second of silence measures far below -23 LUFS, so
     // reaching -23 would push the click past 0 dB.
@@ -357,18 +388,38 @@ describe('normalizeBuffer', () => {
     [hiss, hiss, voice, hiss].forEach((ch, i) =>
       buffer.getChannelData(i).set(ch)
     );
-    expect(normalizeBuffer(buffer as unknown as AudioBuffer)).toBe(true);
+    expect(normalizeBuffer(buffer as unknown as AudioBuffer)).toBeDefined();
     expect(peakDb(Array.from(buffer.getChannelData(2)))).toBeCloseTo(
       SINE_PEAK_DB,
       1
     );
   });
 
+  it('saves the channel it measured when gain on a range changes the loudest', async () => {
+    // Channel 0 is loudest overall; 10x gain on second 2 would make channel 1 win.
+    const measuredChannel = [...sine(0.12, 1), ...sine(QUIET, 1)];
+    const rival = [...new Array(LOUD_RATE).fill(0), ...sine(0.035, 1)];
+    const silent = new Array(2 * LOUD_RATE).fill(0);
+    const channels = [measuredChannel, rival, silent, silent];
+    const buffer = new FakeAudioBuffer(4, 2 * LOUD_RATE, LOUD_RATE);
+    channels.forEach((ch, i) => buffer.getChannelData(i).set(ch));
+    const audio = buffer as unknown as AudioBuffer;
+    const [ch] = (
+      await read(
+        await audioBufferToWavBlob(audio, {
+          channels: normalizeBuffer(audio, 1, 2),
+        })
+      )
+    ).channels;
+    expect(ch.slice(0, LOUD_RATE)).toEqual(sine(0.12, 1).map(pcm16));
+    expect(peakDb(ch.slice(LOUD_RATE))).toBeCloseTo(SINE_PEAK_DB, 1);
+  });
+
   it('keeps samples above full scale distinct while lowering them', () => {
     const tone = sine(1.2, 1);
     const buffer = new FakeAudioBuffer(1, tone.length, LOUD_RATE);
     buffer.getChannelData(0).set(tone);
-    expect(normalizeBuffer(buffer as unknown as AudioBuffer)).toBe(true);
+    expect(normalizeBuffer(buffer as unknown as AudioBuffer)).toBeDefined();
     const out = buffer.getChannelData(0);
     const loudest = tone.indexOf(Math.max(...tone));
     const gain = out[loudest] / tone[loudest];
