@@ -2161,6 +2161,7 @@ export interface IWsAudioPlayerStrings extends Localize.LocalizedStringsMethods 
     "pasteFailed": string;
     "pasteRegion": string;
     "pauseTip": string;
+    "playingInProgress": string;
     "playTip": string;
     "prevRegion": string;
     "recognizeProgress": string;
