@@ -692,6 +692,12 @@ export interface IImportStrings extends Localize.LocalizedStringsMethods {
     "incrementalImport": string;
     "invalidITF": string;
     "invalidProject": string;
+    "itfReconnectCancelled": string;
+    "itfReconnectFailed": string;
+    "itfReconnectLeaveWait": string;
+    "itfReconnectRetry": string;
+    "itfReconnectSent": string;
+    "itfReconnectStopAndLeave": string;
     "locale": string;
     "newTeamChainFailed": string;
     "noFile": string;
@@ -973,14 +979,26 @@ export interface IMediaTabStrings extends Localize.LocalizedStringsMethods {
     "noPassageAttached": string;
     "pendingUploadBatchRetry": string;
     "pendingUploadDeleteFailed": string;
+    "pendingUploadDiscardFailed": string;
     "pendingUploadDismiss": string;
+    "pendingUploadDismissWarn": string;
     "pendingUploadEmpty": string;
     "pendingUploadExistsWarn": string;
+    "pendingUploadLeaveAfterSwitchPrompt": string;
+    "pendingUploadLeaveContinue": string;
+    "pendingUploadLeaveLogoutPrompt": string;
+    "pendingUploadLeaveLossWarn": string;
+    "pendingUploadLeavePrompt": string;
+    "pendingUploadLeaveUpload": string;
+    "pendingUploadLeaveUploadFailed": string;
     "pendingUploadMenu": string;
+    "pendingUploadOnDeviceOnly": string;
     "pendingUploadPathLabel": string;
     "pendingUploadQueuedHint": string;
+    "pendingUploadRefused": string;
     "pendingUploadRetryLater": string;
     "pendingUploadRetryOne": string;
+    "pendingUploadRiskHint": string;
     "pendingUploadTitle": string;
     "planName": string;
     "proposed": string;
@@ -1320,7 +1338,6 @@ export interface IPlanTabsStrings extends Localize.LocalizedStringsMethods {
 
 export interface IPromptStrings extends Localize.LocalizedStringsMethods {
     "adminInstructions": string;
-    "offlineCannotAdd": string;
     "noAudio": string;
 };
 
@@ -1396,6 +1413,7 @@ export interface IProjectDownloadStrings extends Localize.LocalizedStringsMethod
     "missing": string;
     "missingFiles": string;
     "missingFileList": string;
+    "notEnoughSpace": string;
     "projects": string;
     "project": string;
     "projectDetails": string;

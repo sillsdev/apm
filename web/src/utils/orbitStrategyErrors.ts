@@ -10,6 +10,10 @@ import { OrbitNetworkErrorRetries } from '../../api-variable';
 import { orbitErr, orbitRetry } from './infoMsg';
 import { handleUnauthorized } from './handleUnauthorized';
 import { isUnauthorized, isFetchNetworkError } from './httpError';
+import {
+  getRemoteQueueHoldGeneration,
+  isRemoteQueueHeld,
+} from './remoteQueueHold';
 
 export interface PullStratErrProps {
   tokenCtx: ITokenContext;
@@ -45,7 +49,14 @@ const MAX_TRACKED_TRANSFORMS = 100;
 interface TransformAttempts {
   count: number;
   gaveUp: boolean;
+  /** The "waiting to send" message was shown for this offline hold. */
+  heldNotified: boolean;
 }
+
+// True under DevTools "Offline" too. A captive portal or dead Wi-Fi can still
+// report online; those fall through to the bounded retry below.
+const isBrowserOffline = () =>
+  typeof navigator !== 'undefined' && navigator.onLine === false;
 
 export interface QueryStratErrProps {
   tokenCtx: ITokenContext;
@@ -78,6 +89,9 @@ export const queryError =
       //signal to datachanges that we've had a network error
       setOrbitRetries(OrbitNetworkErrorRetries - 1);
     }
+    // TT-7911: retry() resends the head of the shared queue, which may be an
+    // offline edit a reconnect ITF will send; whoever holds it replays it.
+    if (isRemoteQueueHeld()) return;
     return remote.requestQueue.retry();
   };
 
@@ -131,11 +145,25 @@ export const updateError = ({
       const oldest = attempts.keys().next();
       if (!oldest.done) attempts.delete(oldest.value);
     }
-    const fresh = { count: 0, gaveUp: false };
+    const fresh = { count: 0, gaveUp: false, heldNotified: false };
     attempts.set(id, fresh);
     return fresh;
   };
   const strings = () => getStrings?.() ?? fallbackStrings;
+
+  // Offline or held (TT-7911): the task waits at the queue head, uncounted,
+  // until the reconnect edge or the ITF's release replays in order. No timer:
+  // a second retry() would reset an in-flight request and could send it twice.
+  const waitForReconnect = (attempt: TransformAttempts): boolean => {
+    if (!isBrowserOffline() && !isRemoteQueueHeld()) return false;
+    attempt.count = 0;
+    setOrbitRetries(OrbitNetworkErrorRetries - 1);
+    if (!attempt.heldNotified) {
+      attempt.heldNotified = true;
+      orbitError(orbitRetry(null, strings().networkRetrySoon));
+    }
+    return true;
+  };
 
   return (transform: RecordTransform, ex: unknown) => {
     const remote = coordinator?.getSource('remote') as JSONAPISource;
@@ -150,7 +178,7 @@ export const updateError = ({
     } else if (isFetchNetworkError(ex)) {
       const attempt = trackAttempts(transform.id);
       // Already skipped: the task is gone from the queue, nothing to retry.
-      if (attempt.gaveUp) return;
+      if (attempt.gaveUp || waitForReconnect(attempt)) return;
       attempt.count += 1;
       if (attempt.count <= OrbitNetworkErrorRetries) {
         //signal to datachanges that we've had a network error
@@ -158,7 +186,19 @@ export const updateError = ({
         // Every attempt is the same problem -- say so once, not every 3s.
         if (attempt.count === 1)
           orbitError(orbitRetry(null, strings().networkRetrySoon));
+        const generation = getRemoteQueueHoldGeneration();
         setTimeout(() => {
+          // A hold begun meanwhile owns the queue and its release replays it
+          // (TT-7911); a lost network leaves it to the reconnect edge
+          // (TT-7904). Either way this attempt does not count.
+          if (
+            isRemoteQueueHeld() ||
+            generation !== getRemoteQueueHoldGeneration() ||
+            isBrowserOffline()
+          ) {
+            attempt.count = 0;
+            return;
+          }
           remote.requestQueue.retry();
         }, retryDelayMs(attempt.count));
         return;

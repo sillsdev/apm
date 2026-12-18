@@ -3,7 +3,11 @@ import { UploadType } from '../../components/UploadType';
 import { remoteIdNum } from '../../crud/remoteId';
 import { MediaFileAttributes } from '../../model';
 import { evictMediaCache } from '../../utils/evictMediaCache';
+import { isServerMediafileId, queueKeptRowDelete } from './keptCloudRows';
 
+// Desktop pending-upload queue: localStorage rows for staged media files. Web
+// keeps Upload Pending on the Local Media Blob (uploadPendingBlobs.ts,
+// ADR 0016); the types and identity keys here are shared by both.
 const STORAGE_KEY = 'pendingMediaUploadsV1';
 
 /** Serializable snapshot for POST /api/mediafiles (same shape as nextUpload `record`). */
@@ -82,6 +86,14 @@ export interface PendingUploadRecord {
   record: PendingUploadMediaRecord;
   /** Optional secondary-link restore metadata (TT-7363). */
   restore?: PendingUploadRestore;
+  /** Mediafile offline-id, so a retried POST whose response was lost gets back
+   *  the row it made (TT-7909). Older rows get one on their next attempt. */
+  offlineId?: string;
+  /** Server mediafile id whose audio PUT finished for this take (TT-7909). */
+  audioSentTo?: string;
+  /** Server mediafile a failed PUT left without audio (TT-7907): the retry
+   *  PUTs to it; Dismiss deletes it. */
+  keptMediafileId?: string;
 }
 
 /** Identity for matching pending rows across different staged disk paths (TT-7347). */
@@ -90,7 +102,7 @@ export type PendingUploadIdentity = Pick<
   'planId' | 'passageId' | 'artifactTypeId' | 'originalFile'
 >;
 
-const randomId = (): string =>
+export const randomId = (): string =>
   typeof crypto !== 'undefined' && crypto.randomUUID
     ? crypto.randomUUID()
     : `pu-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
@@ -133,7 +145,9 @@ export function subscribePendingMediaUploads(onChange: () => void): () => void {
   };
 }
 
-function pendingUploadIdentityKey(record: PendingUploadIdentity): string {
+export function pendingUploadIdentityKey(
+  record: PendingUploadIdentity
+): string {
   return [
     record.planId || '',
     record.passageId || '',
@@ -143,7 +157,7 @@ function pendingUploadIdentityKey(record: PendingUploadIdentity): string {
 }
 
 /** Passage-level match (any originalFile) for TT-7366 re-record/upload warn. */
-function pendingUploadPassageKey(
+export function pendingUploadPassageKey(
   record: Pick<
     PendingUploadMediaRecord,
     'planId' | 'passageId' | 'artifactTypeId'
@@ -225,6 +239,11 @@ export function appendPendingMediaUpload(
     uploadType: entry.uploadType,
     record: entry.record,
     ...(entry.restore ? { restore: entry.restore } : {}),
+    offlineId: entry.offlineId ?? randomId(),
+    ...(entry.audioSentTo ? { audioSentTo: entry.audioSentTo } : {}),
+    ...(entry.keptMediafileId
+      ? { keptMediafileId: entry.keptMediafileId }
+      : {}),
   };
   const next = loadPendingMediaUploads().filter((p) => {
     const samePath =
@@ -245,7 +264,14 @@ export function updatePendingMediaUpload(
   patch: Partial<
     Pick<
       PendingUploadRecord,
-      'localAbsolutePath' | 'fileSize' | 'record' | 'uploadType' | 'restore'
+      | 'localAbsolutePath'
+      | 'fileSize'
+      | 'record'
+      | 'uploadType'
+      | 'restore'
+      | 'offlineId'
+      | 'audioSentTo'
+      | 'keptMediafileId'
     >
   >
 ): PendingUploadRecord | undefined {
@@ -263,12 +289,68 @@ export function updatePendingMediaUpload(
   return updated;
 }
 
-/** Drop the passage's pending vernacular uploads, with optional extra filter. */
+/** TT-7909: a Retry resends the same take, so it keeps the offline id and PUT
+ *  note. A Save reusing a row (TT-7365) may be a new recording: it keeps the
+ *  id only if the size is unchanged, and drops the note so audio is sent. */
+export function pendingUploadOfflineFields(
+  rowId: string | undefined,
+  fileSize: number,
+  isRetry: boolean
+): Pick<PendingUploadRecord, 'offlineId' | 'audioSentTo'> {
+  const row = rowId
+    ? loadPendingMediaUploads().find((p) => p.id === rowId)
+    : undefined;
+  if (isRetry) {
+    return {
+      offlineId: row?.offlineId ?? randomId(),
+      audioSentTo: row?.audioSentTo,
+    };
+  }
+  const sameTake = row?.offlineId && row.fileSize === fileSize;
+  return {
+    offlineId: sameTake ? row.offlineId : randomId(),
+    audioSentTo: undefined,
+  };
+}
+
+/** Audio reached S3, so a retry getting the same row back skips the PUT
+ *  (TT-7909), and the row is no longer a kept empty row a Dismiss would
+ *  delete (TT-7907). */
+export function markPendingUploadAudioSent(
+  id: string,
+  mediafileId: string
+): void {
+  const items = loadPendingMediaUploads();
+  if (!items.some((p) => p.id === id)) return;
+  savePendingMediaUploads(
+    items.map((p) =>
+      p.id === id
+        ? { ...p, audioSentTo: mediafileId, keptMediafileId: undefined }
+        : p
+    )
+  );
+}
+
+/** Also queues the delete of the row a failed PUT kept (TT-7907); the caller
+ *  flushes. Reads the row as stored now, so a stale Dismiss of a row a retry
+ *  already finished does nothing. */
+export function dismissPendingMediaUpload(id: string): void {
+  const row = loadPendingMediaUploads().find((p) => p.id === id);
+  if (!row) return;
+  removePendingMediaUpload(id);
+  if (isServerMediafileId(row.keptMediafileId))
+    queueKeptRowDelete(row.keptMediafileId);
+}
+
+/** Drops the passage's pending uploads and queues kept-row deletes as Dismiss
+ *  does (TT-7907). `keep`: ids of takes just stored; a row whose audio went to
+ *  one is the new take, and its own upload removes it. */
 export function clearPendingUploads(
   keyMap: RecordKeyMap,
   planId: string,
   passageId: string,
-  filter?: (record: PendingUploadMediaRecord) => boolean
+  filter?: (record: PendingUploadMediaRecord) => boolean,
+  { keep = [] }: { keep?: readonly string[] } = {}
 ): void {
   const key = pendingUploadPassageKey({
     ...pendingUploadIds(keyMap, planId, passageId),
@@ -278,10 +360,13 @@ export function clearPendingUploads(
     .filter(
       (p) =>
         pendingUploadPassageKey(p.record) === key &&
+        !(p.audioSentTo && keep.includes(p.audioSentTo)) &&
         (!filter || filter(p.record))
     )
     .forEach((p) => {
       removePendingMediaUpload(p.id);
+      if (isServerMediafileId(p.keptMediafileId))
+        queueKeptRowDelete(p.keptMediafileId);
       void evictMediaCache(p.localAbsolutePath);
     });
 }

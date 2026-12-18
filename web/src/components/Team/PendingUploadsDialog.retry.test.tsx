@@ -95,8 +95,16 @@ const strings = {
   pendingUploadDismiss: 'Dismiss',
   pendingUploadBatchRetry: 'Retry All',
   pendingUploadRetryLater: 'Retry later',
+  pendingUploadPathLabel: 'File saved at: {0}',
+  pendingUploadOnDeviceOnly: 'Saved on this device only',
+  pendingUploadRiskHint: 'Clearing site data can erase these.',
+  pendingUploadQueuedHint: 'Retry from Team → {0}.',
+  pendingUploadMenu: 'Pending media uploads',
+  pendingUploadLeaveLossWarn: 'This will permanently remove recordings.',
   close: 'Close',
   mustBeOnline: 'Must be online',
+  cancel: 'Cancel',
+  yes: 'Yes',
 };
 
 jest.mock('react-redux', () => ({
@@ -282,6 +290,185 @@ describe('PendingUploadsDialog Retry (TT-7363 / TT-7720)', () => {
     // clicked again and the same recording uploaded a second time.
     expect(screen.queryByText('comment.mp3')).toBeNull();
     expect(screen.getByText('No pending uploads')).toBeTruthy();
+
+    cleanup();
+  });
+
+  // A passage added while disconnected has only its local id when the
+  // recording is made; the server refuses that id (422).
+  describe('a recording on a passage added offline (TT-7904)', () => {
+    const passageRecords = [
+      { type: 'passage', id: 'p-sent' },
+      { type: 'passage', id: 'p-unsent' },
+    ];
+    const memory = {
+      cache: {
+        getRecordSync: ({ type, id }: { type: string; id: string }) =>
+          passageRecords.find((r) => r.type === type && r.id === id),
+      },
+      keyMap: {
+        idToKey: (_type: string, _key: string, id: string) =>
+          id === 'p-sent' ? '321' : undefined,
+      },
+    };
+
+    beforeEach(() => {
+      globals.coordinator = {
+        getSource: (name: string) => (name === 'memory' ? memory : {}),
+      };
+      writtenPaths.add('C:/mock/media/unsent.mp3');
+      writtenPaths.add('C:/mock/media/sent.mp3');
+    });
+
+    afterEach(() => {
+      (
+        require('@testing-library/react/pure') as typeof import('@testing-library/react/pure')
+      ).cleanup();
+      globals.coordinator = undefined;
+    });
+
+    const addPending = (
+      originalFile: string,
+      passageId: string,
+      localAbsolutePath = `C:/mock/media/${originalFile}`
+    ) => {
+      const pending =
+        require('../../store/upload/pendingMediaUploads') as typeof import('../../store/upload/pendingMediaUploads');
+      pending.appendPendingMediaUpload({
+        localAbsolutePath,
+        fileSize: 3,
+        uploadType: UploadType.Media,
+        record: {
+          planId: '7',
+          versionNumber: 1,
+          originalFile,
+          contentType: 'audio/mpeg',
+          passageId,
+          userId: '5',
+          recordedbyUserId: '5',
+        } as never,
+      });
+      return pending;
+    };
+
+    const clickAndSettle = async (label: string, nth = 0) => {
+      const axiosForActions = require('axios').default ?? require('axios');
+      const post = axiosForActions.post as jest.Mock;
+      post.mockResolvedValue(vndResponse as never);
+      const React = require('react') as typeof import('react');
+      const { render, screen, act } =
+        require('@testing-library/react/pure') as typeof import('@testing-library/react/pure');
+      const { PendingUploadsDialog } =
+        require('./PendingUploadsDialog') as typeof import('./PendingUploadsDialog');
+      render(
+        React.createElement(PendingUploadsDialog, {
+          open: true,
+          onClose: jest.fn(),
+        })
+      );
+      await act(async () => {
+        screen.getAllByText(label)[nth].closest('button')?.click();
+        for (let i = 0; i < 60; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      });
+      return {
+        screen,
+        sentPassages: post.mock.calls.map(
+          (c) => c[1]?.data?.relationships?.passage?.data?.id
+        ),
+      };
+    };
+
+    it('is sent with the passage id the server gave it', async () => {
+      const pending = addPending('sent.mp3', 'p-sent');
+
+      const { sentPassages } = await clickAndSettle('Retry');
+
+      expect(sentPassages).toEqual(['321']);
+      expect(pending.loadPendingMediaUploads()).toHaveLength(0);
+    });
+
+    // Saved before and after the passage reached the server: the same file
+    // name, but each row names the passage by a different id.
+    it('Retry leaves another take of the passage in the list', async () => {
+      writtenPaths.add('C:/mock/media/later/sent.mp3');
+      addPending('sent.mp3', 'p-sent');
+      const pending = addPending(
+        'sent.mp3',
+        '321',
+        'C:/mock/media/later/sent.mp3'
+      );
+
+      const { sentPassages } = await clickAndSettle('Retry', 0);
+
+      expect(sentPassages).toEqual(['321']);
+      expect(
+        pending.loadPendingMediaUploads().map((p) => p.localAbsolutePath)
+      ).toEqual(['C:/mock/media/later/sent.mp3']);
+    });
+
+    it('waits in the list while the passage is not on the server, and the next one goes', async () => {
+      addPending('unsent.mp3', 'p-unsent');
+      const pending = addPending('sent.mp3', 'p-sent');
+
+      const { screen, sentPassages } = await clickAndSettle('Retry All');
+
+      expect(sentPassages).toEqual(['321']);
+      expect(
+        pending.loadPendingMediaUploads().map((p) => p.record.originalFile)
+      ).toEqual(['unsent.mp3']);
+      expect(mockShowMessage).toHaveBeenCalledWith('Retry later', 'warning');
+      // Not left busy: the user can try again.
+      expect(
+        (screen.getByText('Retry').closest('button') as HTMLButtonElement)
+          .disabled
+      ).toBe(false);
+    });
+  });
+
+  it('Dismiss deletes the cloud row a failed PUT kept (TT-7907)', async () => {
+    const pending =
+      require('../../store/upload/pendingMediaUploads') as typeof import('../../store/upload/pendingMediaUploads');
+    pending.appendPendingMediaUpload({
+      localAbsolutePath: 'C:/mock/media/comment.mp3',
+      fileSize: 3,
+      uploadType: UploadType.Media,
+      record: {
+        planId: 'plan-1',
+        originalFile: 'comment.mp3',
+        contentType: 'audio/mpeg',
+        passageId: 'passage-1',
+        userId: 'user-1',
+      } as never,
+      keptMediafileId: '48464',
+    });
+    const axiosForActions = require('axios').default ?? require('axios');
+    (axiosForActions.delete as jest.Mock).mockResolvedValue({});
+
+    const React = require('react') as typeof import('react');
+    const { render, screen, cleanup, act } =
+      require('@testing-library/react/pure') as typeof import('@testing-library/react/pure');
+    const { PendingUploadsDialog } =
+      require('./PendingUploadsDialog') as typeof import('./PendingUploadsDialog');
+    render(
+      React.createElement(PendingUploadsDialog, {
+        open: true,
+        onClose: jest.fn(),
+      })
+    );
+
+    await act(async () => {
+      screen.getByText('Dismiss').closest('button')?.click();
+      for (let i = 0; i < 10; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    });
+
+    expect(pending.loadPendingMediaUploads()).toHaveLength(0);
+    expect(
+      (axiosForActions.delete as jest.Mock).mock.calls.map((c) => c[0])
+    ).toEqual(['https://api.test/api/mediafiles/48464']);
 
     cleanup();
   });

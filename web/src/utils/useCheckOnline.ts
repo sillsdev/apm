@@ -2,11 +2,18 @@ import { useGetGlobal, useGlobal } from '../context/useGlobal';
 import * as actions from '../store';
 import Axios from 'axios';
 import JSONAPISource from '@orbit/jsonapi';
-import { API_CONFIG, OrbitNetworkErrorRetries } from '../../api-variable';
+import {
+  API_CONFIG,
+  isElectron,
+  OrbitNetworkErrorRetries,
+} from '../../api-variable';
 import { useDispatch } from 'react-redux';
 import { LocalKey } from '../utils';
 import Bugsnag from '@bugsnag/js';
 import { orbitReset } from '../crud/orbitReset';
+import { markNeedItfSyncOnDisconnect } from './needItfSync';
+import { startItfOnReconnect } from './itfReconnectRun';
+import { isRemoteQueueHeldUntilReconnect } from './remoteQueueHold';
 
 export function Online(doCheck: boolean, cb: (result: boolean) => void): void {
   const opts = {
@@ -16,7 +23,10 @@ export function Online(doCheck: boolean, cb: (result: boolean) => void): void {
   //if we're electron, don't be using the internet even if it's available
   //until the user logs in or the override is true
   if (!doCheck) {
+    // TT-7904: answer once. Going on to ask the server called back a second
+    // time, so an offline-mode sheet save ran twice (local, then online).
     cb(false);
+    return;
   }
 
   Axios.get(API_CONFIG.host + '/api/AmIOnline/', opts)
@@ -43,6 +53,16 @@ export const useCheckOnline = (label: string) => {
     // queue.retry() can re-dispatch ORBIT_RETRY via Sources updateError; clear
     // again so a later Record remount does not re-snack (TT-7720).
     dispatch(resetOrbitError());
+  };
+
+  /** Offline→online edge: send an ITF of the offline edits when one is due
+   *  (TT-7911), otherwise replay the queued edits as before. */
+  const reconnect = async () => {
+    if (startItfOnReconnect({ offline: Boolean(getGlobal('offline')) })) {
+      dispatch(resetOrbitError());
+      return;
+    }
+    await errorReset();
   };
 
   const checkOnline = (
@@ -74,8 +94,14 @@ export const useCheckOnline = (label: string) => {
       // the queue while already online re-fires non-network failures (e.g. 403
       // on passagestatechanges) and can surface a spurious API Error 500 page.
       if (result) {
-        if (getGlobal('connected') !== result) {
-          errorReset().finally(() => {
+        // TT-7904: a hold taken by an offline answer that came in while the
+        // reconnect was still replaying is ended here, or the queue would
+        // stay held with the app connected.
+        if (
+          getGlobal('connected') !== result ||
+          isRemoteQueueHeldUntilReconnect()
+        ) {
+          reconnect().finally(() => {
             statusChange(result);
           });
         } else {
@@ -86,8 +112,16 @@ export const useCheckOnline = (label: string) => {
           dispatch(resetOrbitError());
           setOrbitRetries(OrbitNetworkErrorRetries);
         }
-      } else if (getGlobal('connected') !== result) {
-        statusChange(result);
+      } else {
+        // TT-7905: edits queued after this drop go in an ITF next start.
+        // TT-7904: on every offline answer: a sheet Save checks the
+        // connection before its edit is queued, so the queue may be empty.
+        markNeedItfSyncOnDisconnect({
+          isElectron,
+          offline: Boolean(getGlobal('offline')),
+          remote,
+        });
+        if (getGlobal('connected') !== result) statusChange(result);
       }
       cb(result);
     });

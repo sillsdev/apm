@@ -25,8 +25,8 @@ A project that lives entirely on the local device and is never synced to the clo
 _Avoid_: Personal Team project; Personal Project; Offline Available project
 
 **Offline Available**:
-A cloud team project marked for download so transcribers and editors can work on it without a connection. Still syncs to the cloud when online — unlike a Work Alone project.
-_Avoid_: Work Alone; calling it simply "offline"
+A cloud team project marked for download so transcribers and editors can work on it without a connection. Still syncs to the cloud when online — unlike a Work Alone project. Offline prep downloads the **Local Media Blobs** needed for that disconnected work; without Offline Available, open-project media is fetched lazily as the user works a passage.
+_Avoid_: Work Alone; calling it simply "offline"; treating lazy per-passage download as Offline Available
 
 **Offline** (connectivity):
 The app has lost network access. A cloud-connected user working on an Offline Available project is offline but not Work Alone.
@@ -362,6 +362,18 @@ _Avoid_: Assignment; Publish permission
 Keeping APM project data consistent with the cloud API (and local storage on desktop). Background coordination of teams, projects, passages, media metadata, and related records. Distinct from Paratext Sync and from Akuo publishing.
 _Avoid_: Sync (unqualified); Paratext Sync; Data Sync (prefer Cloud Sync)
 
+**ITF**:
+One file holding a device's offline changes — new, changed and deleted records of any kind the user can edit, and new **Audio Files** with their audio — sent to the cloud in a single upload. The cloud applies it as if each change were saved online, the device's change winning, and answers with a report of the newer online changes it overwrote. After a lost connection it holds exactly the edits made since; after desktop offline mode, every record changed since the last snapshot of each **Offline Available** project.
+_Avoid_: Export (unqualified); backup; Project Download; zip
+
+**Catch-up path**:
+Sending a backlog of offline work as one **ITF**, on web or desktop, once queued edits plus **Upload Pending** takes reach a set threshold (20), when the connection returns or when the app starts online. Below it, the per-item path sends each edit and take on its own as soon as the connection returns. Once the cloud confirms the ITF, the queued edits it carried are done and nothing is replayed.
+_Avoid_: ITF sync (when meaning the choice of path, not the file); offline sync (unqualified); Cloud Sync (the broader background sync)
+
+**Offline-id**:
+The device's id for a record created offline, stored on the matching cloud record. The one way a local record is matched to its cloud record, for any record type: other records in an **ITF** may point at it by that id, and when the cloud record arrives, the local copy with that id is replaced. Sending a record whose offline-id the cloud already has does not create a second one.
+_Avoid_: Linking local-only media; temp id or blob key (the device id itself, not the match); id mapping (unqualified)
+
 **Paratext Sync**:
 Transferring approved **transcriptions** (text content) to Paratext when the Paratext Sync workflow step is run. Supports cloud Paratext sync (web and desktop) and offline Paratext sync (desktop only — copies into the local Paratext folder on the same machine). Distinct from Cloud Sync and from Akuo publishing of oral content.
 _Avoid_: Cloud Sync; Enable publishing; Publish a section to Akuo; Sync (unqualified)
@@ -398,7 +410,19 @@ _Avoid_: PBT; Vernacular
 
 **Audio File**:
 One stored audio recording and its metadata for a passage (including transcription text, artifact type, and storage location). There is exactly one audio file entity per physical recording.
-_Avoid_: Artifact (type/category vs the file itself); Media (too vague)
+_Avoid_: Artifact (type/category vs the file itself); Media (too vague); Local Media Blob (the on-device bytes, not the Audio File record)
+
+**Local Media Blob**:
+Durable bytes of an **Audio File** kept on the device for local-first playback and offline work. May exist while **Upload Pending** or after the file is **Cloud-backed**. Distinct from the Audio File record/metadata.
+_Avoid_: Cache (unqualified); synced file; Audio File (when meaning only the record); IndexedDB / filesystem path (implementation)
+
+**Upload Pending**:
+A **Local Media Blob** whose Audio File is not yet confirmed in the cloud. Sent on its own or inside an **ITF** on the **catch-up path**; it stays Upload Pending until the cloud confirms it (for an ITF, until the import succeeds). At risk of loss if the device copy is cleared or discarded on project switch.
+_Avoid_: Pending (unqualified); Cloud-backed; unsynced; “pending data that has been synced” (that means Cloud-backed)
+
+**Cloud-backed**:
+The cloud has confirmed the **Audio File**; a **Local Media Blob** may still exist on the device as a local copy and may be freed without losing the cloud original.
+_Avoid_: Synced (unqualified); Upload Pending; calling Cloud-backed local copies “pending”
 
 **Transcription**:
 Text representing the spoken content of an audio file. Metadata on that audio file, not a separate audio product. The Transcribe step determines which artifact type's audio is shown for editing. When that artifact is **PBT** and multiple **Phrase Back Translation** languages exist, the Transcribe step’s **primary** language selects which language’s PBTs are in scope — it must match a Phrase BT step language on the process. **Sister language** (when present) is for ASR only and never selects the media set.

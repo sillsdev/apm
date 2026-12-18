@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useSelector } from 'react-redux';
 import { useGlobal } from '../../context/useGlobal';
@@ -24,7 +24,9 @@ interface IProps {
   enabled: boolean;
   performedBy: string;
   mimeType?: string;
-  onStored: (blob: Blob) => void;
+  /** `mediaId` is a server id, or offline on web the Upload Pending key its
+   *  local-only mediafile uses. */
+  onStored: (blob: Blob, mediaId: string) => void;
 }
 
 /**
@@ -52,8 +54,13 @@ export const usePassageAudioSave = ({
   const { getSharedResource } = useSharedResRead();
   // The running autosave or save, resolving to the audio it stored.
   const [saving, setSaving] = useState<Promise<typeof currentBlob>>();
+  // The audio whose upload failed or is still running, and its name.
+  const failedAttempt = useRef<{ blob: Blob; fileBase: string }>(undefined);
 
-  const fileBase = useMemo(() => {
+  // Read for each new take, not once per step: the name carries the next version
+  // number, and web Upload Pending takes a file of the same name and size for
+  // a retry of the same recording (TT-7904).
+  const nextFileBase = () => {
     const sr = getSharedResource(passage);
     return passageDefaultFilename(
       passage,
@@ -66,8 +73,7 @@ export const usePassageAudioSave = ({
       allBookData,
       sr?.attributes.title
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [getSharedResource, passage, plan, offline, toolSettings, allBookData]);
+  };
 
   const autosaveProps = { memory, passageId, planId: plan, offline, reporter };
 
@@ -78,16 +84,23 @@ export const usePassageAudioSave = ({
     skipImportExportWait: true,
     afterUploadCb: async (mediaId) => {
       if (!mediaId || !currentBlob) return;
-      onStored(currentBlob);
+      onStored(currentBlob, mediaId);
       await removeOldAutosaves(autosaveProps);
     },
   });
 
   const saveAs = async (blob: Blob, suffix = '') => {
     const ext = extensionFromAudioContentType(blob.type);
+    // Another try at the same audio keeps its name, so it fills the version a
+    // failed upload left on the server. A sync may have brought that version
+    // here, and the next number would then make a duplicate (TT-7904).
+    const failed = failedAttempt.current;
+    const fileBase = failed?.blob === blob ? failed.fileBase : nextFileBase();
     const name = `${fileBase}${suffix}.${ext}`;
     const silent = suffix === AutosaveSuffix;
+    failedAttempt.current = { blob, fileBase };
     await upload([new File([blob], name, { type: blob.type })], silent);
+    failedAttempt.current = undefined;
     return blob;
   };
 

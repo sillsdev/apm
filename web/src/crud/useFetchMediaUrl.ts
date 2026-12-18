@@ -7,6 +7,9 @@ import { mediaLocalUrl } from './mediaLocalUrl';
 import { ISharedStrings, MediaFileD } from '../model';
 import { infoMsg, logError, Severity } from '../utils';
 import { useFetchUrlNow } from './useFetchUrlNow';
+import { findLocalMediaBlob } from './findLocalMediaBlob';
+import { localMediaBlobIds } from './localMediaBlobIds';
+import { isLocalMediaPath } from '../utils/localMediaPath';
 import { RecordKeyMap } from '@orbit/records';
 import { shallowEqual, useSelector } from 'react-redux';
 import { sharedSelector } from '../selector';
@@ -126,6 +129,18 @@ export const useFetchMediaUrl = (reporter?: any) => {
       return false;
     };
 
+    /** Plays this device's Local Media Blob; true once there is nothing left to do. */
+    const playLocalBlob = async (): Promise<boolean> => {
+      const blob = await findLocalMediaBlob(
+        localMediaBlobIds(memory, state.id),
+        reporter
+      );
+      if (cancelled()) return true;
+      if (!blob) return false;
+      dispatch({ payload: URL.createObjectURL(blob), type: MediaSt.FETCHED });
+      return true;
+    };
+
     const fetchData = async () => {
       if (isElectron) {
         try {
@@ -168,31 +183,34 @@ export const useFetchMediaUrl = (reporter?: any) => {
           logError(Severity.error, reporter, infoMsg(e, ''));
           dispatch({ payload: e.message, type: MediaSt.ERROR });
         }
+      } else {
+        // Web local-first read (ADR 0016/0017): play the Local Media Blob when
+        // this device has one; else fetchUrl downloads cloud→IDB (lazy) and we
+        // play that blob, or fall through to the cloud url.
+        if (await playLocalBlob()) return;
       }
       if (cancelled()) return;
       try {
-        fetchUrl({ id: state.remoteId, cancelled }).then((url) => {
-          if (url === ts.expiredToken) {
-            dispatch({
-              payload: ts.expiredToken,
-              type: MediaSt.ERROR,
-            });
-            return;
-          }
-          if (url)
-            safeURL(url).then((path) => {
-              dispatch({
-                payload: path,
-                type: MediaSt.FETCHED,
-              });
-            });
-          else if (cancelled()) return;
-          else
-            dispatch({
-              payload: 'no url',
-              type: MediaSt.ERROR,
-            });
-        });
+        const url = await fetchUrl({ id: state.remoteId, cancelled });
+        if (url === ts.expiredToken) {
+          dispatch({
+            payload: ts.expiredToken,
+            type: MediaSt.ERROR,
+          });
+          return;
+        }
+        if (cancelled()) return;
+        if (url && isLocalMediaPath(url) && !isElectron) {
+          if (await playLocalBlob()) return;
+        }
+        // A local path whose blob vanished (evicted meanwhile) is not a url.
+        if (!url || isLocalMediaPath(url)) {
+          dispatch({ payload: 'no url', type: MediaSt.ERROR });
+          return;
+        }
+        const path = await safeURL(url);
+        if (cancelled()) return;
+        dispatch({ payload: path, type: MediaSt.FETCHED });
       } catch (e: any) {
         if (cancelled()) return;
         logError(Severity.error, reporter, infoMsg(e, 'media fetch failure'));
@@ -207,6 +225,15 @@ export const useFetchMediaUrl = (reporter?: any) => {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.id]);
+
+  // This hook made the blob: url, so it revokes it on change or unmount. Some
+  // consumers revoke too (a second revoke is a no-op); others (MediaDisplay,
+  // usePassagePlayback) don't, so this one must.
+  useEffect(() => {
+    const url = state.url;
+    if (!url.startsWith('blob:')) return;
+    return () => URL.revokeObjectURL(url);
+  }, [state.url]);
 
   const fetchMediaUrl = (props: IFetchMediaProps) => {
     let { id } = props;

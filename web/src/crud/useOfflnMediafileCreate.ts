@@ -8,21 +8,42 @@ import { MediaFile, MediaFileD, MediaFileAttributes } from '../model';
 import { AddRecord, ReplaceRelatedRecord } from '../model/baseModel';
 import path from 'path-browserify';
 import { getContentType } from '../utils/contentType';
+import { isLocalMediaPath } from '../utils/localMediaPath';
+
+export interface CreateMediaArgs {
+  /** From the upload. */
+  data: MediaFileAttributes & { planId: string };
+  version: number;
+  size: number;
+  passageId: string;
+  artifactTypeId: string | null;
+  sourceMediaId: string;
+  recordedbyUserId: string;
+  /** Web offline take: use the Upload Pending blob key (localOnlyMedia). */
+  id?: string;
+}
 
 export const useOfflnMediafileCreate = () => {
   const [memory] = useGlobal('memory');
   const [plan] = useGlobal('plan'); //will be constant here
   const [user] = useGlobal('user');
-  const createMedia = async (
-    data: MediaFileAttributes & { planId: string }, //from upload
-    version: number,
-    size: number,
-    passageId: string,
-    artifactTypeId: string | null,
-    sourceMediaId: string,
-    recordedbyUserId: string
-  ) => {
+  const createMedia = async ({
+    data,
+    version,
+    size,
+    passageId,
+    artifactTypeId,
+    sourceMediaId,
+    recordedbyUserId,
+    id,
+  }: CreateMediaArgs) => {
+    if (id) {
+      // A re-saved take reuses its blob key; the record already exists.
+      const existing = memory.cache.getRecordSync({ type: 'mediafile', id });
+      if (existing) return existing as MediaFileD;
+    }
     const newMediaRec: MediaFile = {
+      ...(id ? { id } : {}),
       type: 'mediafile',
       attributes: {
         versionNumber: version,
@@ -52,8 +73,11 @@ export const useOfflnMediafileCreate = () => {
         offlineId: '',
       },
     } as MediaFile;
-    //check new comment version
+    // Desktop may have saved the file under a versioned name. TT-7904: a web
+    // `local-media:` path is a blob key, not a file name, so the take keeps
+    // its upload name (a catch-up ITF names its audio by it).
     if (
+      !isLocalMediaPath(data.audioUrl) &&
       path.basename(data.audioUrl || '') !== data.originalFile &&
       /^audio/.test(
         getContentType(data.contentType, path.basename(data.audioUrl || ''))
