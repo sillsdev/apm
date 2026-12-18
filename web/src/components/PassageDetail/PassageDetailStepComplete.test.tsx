@@ -1,8 +1,9 @@
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 const mockStepComplete = jest.fn(() => false);
+const mockShowMessage = jest.fn();
 let mockTool: string;
 
 const stepCompleteCtx = {
@@ -60,10 +61,15 @@ jest.mock('../../context/useGlobal', () => ({
 
 jest.mock('../../selector', () => ({
   passageDetailStepCompleteSelector: jest.fn(),
+  consultantSelector: jest.fn(),
 }));
 
 jest.mock('react-redux', () => ({
-  useSelector: () => ({ title: 'Complete', setNext: 'Set next' }),
+  useSelector: () => ({
+    title: 'Complete',
+    setNext: 'Set next',
+    priorVersion: 'BT is of version {0}, current is {1}',
+  }),
   shallowEqual: jest.fn(),
 }));
 
@@ -85,7 +91,7 @@ jest.mock('../../context/UnsavedContext', () => {
 });
 
 jest.mock('../../hoc/SnackBar', () => ({
-  useSnackBar: () => ({ showMessage: jest.fn() }),
+  useSnackBar: () => ({ showMessage: mockShowMessage }),
 }));
 
 import PassageDetailStepComplete from './PassageDetailStepComplete';
@@ -143,9 +149,9 @@ describe('PassageDetailStepComplete BOLD Careful Speech', () => {
 });
 
 describe('PassageDetailStepComplete Consultant Check', () => {
-  const step = (id: string, tool: string) => ({
+  const step = (id: string, tool: string, sequencenum: number) => ({
     id,
-    attributes: { tool: JSON.stringify({ tool }) },
+    attributes: { tool: JSON.stringify({ tool }), sequencenum },
   });
   const vernacular = (id: string, versionNumber: number) => ({
     artifactTypeSlug: 'vernacular',
@@ -176,8 +182,9 @@ describe('PassageDetailStepComplete Consultant Check', () => {
     stepCompleteCtx.sharedResource = undefined;
     stepCompleteCtx.currentstep = 'check';
     stepCompleteCtx.orgWorkflowSteps = [
-      step('wbt', ToolSlug.WholeBackTranslate),
-      step('check', ToolSlug.ConsultantCheck),
+      step('wbt', ToolSlug.WholeBackTranslate, 1),
+      step('check', ToolSlug.ConsultantCheck, 2),
+      step('review', ToolSlug.KeyTerm, 3),
     ];
     stepCompleteCtx.rowData = priorRows;
   });
@@ -199,5 +206,31 @@ describe('PassageDetailStepComplete Consultant Check', () => {
     mockStepComplete.mockReturnValue(true);
     render(<PassageDetailStepComplete />);
     expect(screen.getByRole('checkbox', { name: 'Complete' })).toBeEnabled();
+  });
+
+  describe('Set complete through a later step', () => {
+    beforeEach(() => {
+      mockTool = ToolSlug.KeyTerm;
+      stepCompleteCtx.currentstep = 'review';
+      stepCompleteCtx.setStepCompleteTo = jest.fn(() => Promise.resolve());
+      mockShowMessage.mockClear();
+    });
+
+    it('completes the other steps and warns that the check stays open', () => {
+      render(<PassageDetailStepComplete />);
+      fireEvent.click(screen.getByRole('button', { name: 'Set next' }));
+      expect(stepCompleteCtx.setStepCompleteTo).toHaveBeenCalledWith('review');
+      expect(mockShowMessage).toHaveBeenCalledWith(
+        'BT is of version 1, current is 2'
+      );
+    });
+
+    it('does not warn once the check can be completed', () => {
+      stepCompleteCtx.rowData = [...priorRows, wholeBackTranslation('v2')];
+      render(<PassageDetailStepComplete />);
+      fireEvent.click(screen.getByRole('button', { name: 'Set next' }));
+      expect(stepCompleteCtx.setStepCompleteTo).toHaveBeenCalledWith('review');
+      expect(mockShowMessage).not.toHaveBeenCalled();
+    });
   });
 });

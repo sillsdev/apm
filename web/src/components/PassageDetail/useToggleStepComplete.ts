@@ -30,9 +30,11 @@ export function useToggleStepComplete() {
   const { isChanged, startSave, waitForSave } =
     useContext(UnsavedContext).state;
   const { showMessage } = useSnackBar();
-  const blocked =
-    tool === ToolSlug.ConsultantCheck &&
-    isConsultantCheckBlocked(currentstep, orgWorkflowSteps, rowData);
+  const blocked = isConsultantCheckBlocked(
+    currentstep,
+    orgWorkflowSteps,
+    rowData
+  );
   const toggling = useRef(false);
 
   const complete = useMemo(

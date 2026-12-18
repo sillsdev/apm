@@ -80,4 +80,44 @@ describe('stepsCompleteThrough', () => {
       { stepid: 'b', complete: true, name: 'Record' },
     ]);
   });
+
+  describe('with a blocked step', () => {
+    const isBlocked = (id: string) => id === 'a';
+
+    it('leaves a blocked step out when it was not complete', () => {
+      expect(
+        stepsCompleteThrough(steps, 'c', (id) => id, { isBlocked, base: [] })
+      ).toEqual([
+        { stepid: 'b', complete: true, name: 'Record' },
+        { stepid: 'c', complete: true, name: 'Review' },
+      ]);
+    });
+
+    it('keeps the saved state of a blocked step', () => {
+      const done = { stepid: 'a', complete: true, name: 'Transcribe' };
+      expect(
+        stepsCompleteThrough(steps, 'c', (id) => id, {
+          isBlocked,
+          base: [done],
+        })
+      ).toEqual([
+        { stepid: 'b', complete: true, name: 'Record' },
+        done,
+        { stepid: 'c', complete: true, name: 'Review' },
+      ]);
+      const undone = { ...done, complete: false };
+      expect(
+        stepsCompleteThrough(steps, 'c', (id) => id, {
+          isBlocked,
+          base: [undone],
+        })?.[1]
+      ).toBe(undone);
+    });
+
+    it('does not complete the target when it is blocked', () => {
+      expect(
+        stepsCompleteThrough(steps, 'a', (id) => id, { isBlocked, base: [] })
+      ).toEqual([{ stepid: 'b', complete: true, name: 'Record' }]);
+    });
+  });
 });

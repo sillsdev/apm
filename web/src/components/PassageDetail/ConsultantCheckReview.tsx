@@ -32,7 +32,10 @@ import ArtifactStatus from '../ArtifactStatus';
 import { getSegments, NamedRegions } from '../../utils/namedSegments';
 import { parseStepLanguageField } from '../../crud/transcribeStepAsrSettings';
 import { phraseBtBoundaryRegionName } from './carefulSpeech/matchesGuidedOutputRow';
-import { reviewSourceMedia } from './consultantCheckSource';
+import {
+  priorVersionMessage,
+  reviewSourceMedia,
+} from './consultantCheckSource';
 import { hasPhraseRegions } from './carefulSpeech/carefulSpeechBoundary';
 
 const StyledCell = styled(TableCell)<TableCellProps>(() => ({
@@ -206,9 +209,7 @@ export default function ConsultantCheckReview({
         )}
       {isPriorVersion && (
         <Alert severity="warning" data-testid="prior-version">
-          {t.priorVersion
-            .replace('{0}', String(source?.attributes.versionNumber))
-            .replace('{1}', String(latest?.attributes.versionNumber))}
+          {priorVersionMessage(t.priorVersion, rowData, item)}
         </Alert>
       )}
       {allMedia.length === 0 && (

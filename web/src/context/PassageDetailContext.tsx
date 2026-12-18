@@ -291,6 +291,8 @@ const PassageDetailProvider = (props: IProps) => {
           ? { ...state, psgCompleted: completed }
           : state
       ),
+    isStepBlocked: (stepId) =>
+      isConsultantCheckBlocked(stepId, state.orgWorkflowSteps, state.rowData),
   });
   const [blobState, fetchBlob] = useFetchMediaBlob();
   const fetching = useRef('');

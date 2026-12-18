@@ -39,6 +39,8 @@ export interface StepCompleteWriterOptions {
    * navigation may finish while the save is awaited.
    */
   onSaved: (passageId: string, completed: StepComplete[]) => void;
+  /** Steps "complete through" must not mark complete. */
+  isStepBlocked?: (stepId: string) => boolean;
 }
 
 /** What a stepComplete write saves, or undefined to skip it. */
@@ -57,6 +59,7 @@ export function useStepCompleteWriter({
   pasId,
   orgWorkflowSteps,
   onSaved,
+  isStepBlocked,
 }: StepCompleteWriterOptions) {
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
@@ -159,8 +162,13 @@ export function useStepCompleteWriter({
 
   const setStepCompleteTo = (stepid: string) => {
     const steps = orgWorkflowSteps;
-    return write(() => {
-      const completed = stepsCompleteThrough(steps, stepid, remoteStepId);
+    return write((base) => {
+      const completed = stepsCompleteThrough(
+        steps,
+        stepid,
+        remoteStepId,
+        isStepBlocked && { isBlocked: isStepBlocked, base }
+      );
       if (!completed) return undefined;
       const last = completed[completed.length - 1];
       return {
