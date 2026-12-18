@@ -5,6 +5,7 @@ import { MediaSt, useFetchMediaUrl } from '../../crud';
 import { useSnackBar } from '../../hoc/SnackBar';
 import { ISharedStrings } from '../../model';
 import { sharedSelector } from '../../selector';
+import { mediaErrorMessage } from '../../utils/mediaErrorMessage';
 
 // Only one passage plays at a time: starting one stops whichever was playing.
 let stopActive: (() => void) | undefined;
@@ -44,11 +45,7 @@ export function usePassagePlayback(mediaId: string) {
 
   useEffect(() => {
     if (!mediaState.error) return;
-    showMessage(
-      mediaState.error.startsWith('no offline file')
-        ? ts.fileNotFound
-        : mediaState.error
-    );
+    showMessage(mediaErrorMessage(mediaState.error, ts));
     setPlaying(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaState.error]);
@@ -57,8 +54,8 @@ export function usePassagePlayback(mediaId: string) {
     if (stopActive !== stop) stopActive?.();
     stopActive = stop;
     setPlaying(true);
-    // Fetch the url the first time this media is played
-    if (fetchedId !== mediaId) {
+    // Fetch the url the first time this media is played, or after a failure
+    if (fetchedId !== mediaId || mediaState.status === MediaSt.ERROR) {
       setFetchedId(mediaId);
       fetchMediaUrl({ id: mediaId });
     }
