@@ -81,3 +81,48 @@ describe('useGuidedPhraseSegments - reset scope', () => {
     expect(regionsOf(result.current.phraseSegs.segments)).toEqual([]);
   });
 });
+
+describe('useGuidedPhraseSegments - auto-segment finds nothing (TT-7733)', () => {
+  it('drops the old segments the player just cleared', async () => {
+    const playerRef = {
+      current: {
+        isReady: () => true,
+        runAutoSegment: jest.fn().mockResolvedValue(0),
+        getRegionsJson: () => '{"params":{},"regions":[]}',
+      },
+    } as unknown as React.RefObject<WSAudioPlayerControls | null>;
+    const { result } = renderHook(() =>
+      useGuidedPhraseSegments(mediafile, playerRef, {
+        namedRegion: phraseBtBoundaryRegionName('he'),
+      })
+    );
+    act(() => result.current.resetForScope(mediafile.id));
+    expect(regionsOf(result.current.phraseSegs.segments)).toEqual(HEBREW);
+
+    let outcome: string | false = '';
+    await act(async () => {
+      outcome = await result.current.resegmentWithParams({} as never);
+    });
+
+    expect(outcome).toBe(false);
+    expect(regionsOf(result.current.phraseSegs.segments) ?? []).toEqual([]);
+  });
+
+  it('keeps the segments when the player could not auto-segment', async () => {
+    const playerRef = {
+      current: { isReady: () => true, getRegionsJson: () => '{}' },
+    } as unknown as React.RefObject<WSAudioPlayerControls | null>;
+    const { result } = renderHook(() =>
+      useGuidedPhraseSegments(mediafile, playerRef, {
+        namedRegion: phraseBtBoundaryRegionName('he'),
+      })
+    );
+    act(() => result.current.resetForScope(mediafile.id));
+
+    await act(async () => {
+      await result.current.resegmentWithParams({} as never);
+    });
+
+    expect(regionsOf(result.current.phraseSegs.segments)).toEqual(HEBREW);
+  });
+});
