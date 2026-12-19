@@ -9,6 +9,17 @@ For reviewers: a finding against a Correctness rule is a blocker. A finding agai
 
 The catch-up rows describe the design decided on 2026-12-18: the app is blocked during a catch-up run, and the ITF carries the whole queue or nothing.
 
+## Conflict policy
+
+Every rule below assumes this policy (Greg, 2026-12-19; [ADR 0018](adr/0018-itf-catch-up-hybrid-sync.md)).
+
+- **The team keeps users apart.** It gives each section and passage to one user. While a user edits a section or passage offline, nobody online changes it.
+- **The last edit to reach the server wins.** If two edits to the same field still meet, the server keeps the one it receives last. An offline edit becomes the last edit when it syncs, even if it was made before the online one.
+- **The app sends; it does not settle conflicts.** It sends every edit in the order it was made, and never compares dates, merges or drops an edit to settle a conflict.
+- **The server copy is never newer.** Because of the first point, the server has no change newer than the device's for a record the user edited offline. So the app doesn't guard offline edits against the server's copy of those records, whether it comes in a reply to the app's own request or in a pull.
+
+A finding that depends on someone online editing what an offline user is editing breaks the policy, not a rule below. Don't report it.
+
 ## Correctness
 
 | #   | Rule                                                                         | Mechanism                                                                                                                                                                                                                                                                                                                                                                           | If broken                                                              |
@@ -50,7 +61,7 @@ From the table in [offline-sync.md](offline-sync.md), plus the gaps accepted wit
 | C2   | An edit queued between the builder reading the queue and the block appearing, or by code that writes without user input, stays in the queue and replays before the pull. If it names a record the ITF created, it fails. It is logged, not handled | Accepted              |
 | C2   | A backlog with one task the ITF can't carry goes per item, however large                                                                                                                                                                           | Accepted (costs time) |
 | C2   | A failed or cancelled queue ITF leaves `needItfSync` set on desktop; once the replay empties the queue, a snapshot ITF is sent (code review B2)                                                                                                    | Open                  |
-| C3   | At a desktop start whose queue replays per item before a deferred snapshot ITF, a replay that stops leaves the snapshot due; the pull that follows can overwrite an offline-mode edit in memory with the server copy before the next start sends it | Open                  |
+| C3   | At a desktop start whose queue no ITF can carry (one with a profile save, for example), the snapshot ITF waits for the per-item replay. Each reply copies the server's copy of the records it wrote into memory, and a replay that stops is followed by the pull. Either can replace an offline-mode edit in memory before the snapshot sends it, so the snapshot sends the earlier value. Accepted under the conflict policy (Greg, 2026-12-19) | Accepted              |
 | C5   | A second attempt that joins an in-flight take PUTs its own bytes to the same row, while the device keeps the first attempt's blob                                                                                                                  | Known                 |
 | C6   | The leave gate's discard leaves a kept server row; a dropped take's local-only mediafile stays in Orbit                                                                                                                                            | Known                 |
 | C8   | Where Web Locks is missing (Safari before 15.4) nothing keeps a second tab out                                                                                                                                                                     | Known                 |
