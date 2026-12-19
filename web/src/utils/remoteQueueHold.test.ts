@@ -12,16 +12,8 @@ jest.mock('./logErrorService', () => ({
 jest.mock('../auth/bugsnagClient', () => ({ __esModule: true, default: {} }));
 
 import { TaskQueue } from '@orbit/core';
-import type { RecordTransform } from '@orbit/records';
 import {
-  adoptDeferred,
   clearQueuedEditsSentByItf,
-  divertToPullBarrier,
-  isPullBarrierUp,
-  lowerPullBarrier,
-  pullBarrierTasks,
-  raisePullBarrier,
-  recoverPullBarrier,
   gateRemoteQueue,
   hasInterruptedQueueRewrite,
   ignoreRemovedFromQueue,
@@ -32,7 +24,6 @@ import {
   recoverItfQueueRewrite,
   releaseRemoteQueueOnReconnect,
   RemovedFromQueue,
-  requeueDeferredTasks,
   waitForQueueIdle,
 } from './remoteQueueHold';
 
@@ -156,14 +147,33 @@ describe('clearQueuedEditsSentByItf (TT-7913)', () => {
     queue.shift.mockRejectedValueOnce(new Error('settling'));
     await expect(
       clearQueuedEditsSentByItf(remoteWith(queue), ['t-passage'])
-    ).resolves.toEqual([]);
+    ).resolves.toBeUndefined();
     expect(mockLogError).toHaveBeenCalled();
   });
 
   it('does nothing without a remote', async () => {
     await expect(
       clearQueuedEditsSentByItf(undefined, ['t-passage'])
-    ).resolves.toEqual([]);
+    ).resolves.toBeUndefined();
+  });
+
+  // Decision 2026-12-18: an edit queued since the build replays before the
+  // pull (accepted gap); it is logged so we learn how often.
+  it('keeps a query in place and logs an edit queued since the build', async () => {
+    const query: Task = { type: 'query', data: { id: 'q1' } };
+    const queue = new FakeQueue([editPassage, query, renameTeam]);
+    await clearQueuedEditsSentByItf(remoteWith(queue), ['t-passage']);
+    expect(queue.entries).toEqual([query, renameTeam]);
+    expect(mockLogError).toHaveBeenCalledTimes(1);
+    expect(String(mockLogError.mock.calls[0][2])).toContain('1 edit task');
+  });
+
+  it('logs nothing when only queries are left', async () => {
+    const query: Task = { type: 'query', data: { id: 'q1' } };
+    const queue = new FakeQueue([editPassage, query]);
+    await clearQueuedEditsSentByItf(remoteWith(queue), ['t-passage']);
+    expect(queue.entries).toEqual([query]);
+    expect(mockLogError).not.toHaveBeenCalled();
   });
 });
 
@@ -298,7 +308,9 @@ describe('removing sent tasks from a real TaskQueue (TT-7913)', () => {
     await settle();
     expect(queue.entries.map(queuedTaskId)).toEqual(['t2']);
     expect(unhandled).toEqual([]);
-    expect(mockLogError).not.toHaveBeenCalled();
+    // t2 is logged at info (an edit left in the queue); nothing as an error.
+    const errors = mockLogError.mock.calls.filter(([sev]) => sev === 'error');
+    expect(errors).toEqual([]);
   });
 
   it('lets the remote-update strategy ignore a removed task, but not a real error', async () => {
@@ -361,7 +373,6 @@ describe('rewriting the queue after a confirmed ITF keeps unsent edits', () => {
     const queue = bucketQueue(new Map(snapshot));
     await queue.reified;
     await recoverItfQueueRewrite(remoteOf(queue));
-    await recoverPullBarrier(remoteOf(queue));
     return idsOf(queue);
   };
 
@@ -415,153 +426,6 @@ describe('rewriting the queue after a confirmed ITF keeps unsent edits', () => {
     // Before t-new reached storage, a restart has nothing of it to keep.
     for (const snapshot of snapshots.slice(2))
       expect(await restartFrom(snapshot)).toEqual(['t2', 't3', 't-new']);
-  });
-
-  // B1: a task queued after the build may name a record the ITF creates.
-  it('takes out the tasks queued since the build and puts them back after', async () => {
-    const stored = storageWith(['t1', 't2', 't-late']);
-    const queue = bucketQueue(stored);
-    await queue.reified;
-
-    const deferred = await clearQueuedEditsSentByItf(
-      remoteOf(queue),
-      ['t1'],
-      ['t1', 't2']
-    );
-    await settle();
-
-    expect(deferred.map(queuedTaskId)).toEqual(['t-late']);
-    expect(idsOf(queue)).toEqual(['t2']);
-    // Kept for a restart until they are back in the queue.
-    expect(stored.has('remote-requests-itf-rewrite')).toBe(true);
-
-    await requeueDeferredTasks(remoteOf(queue), deferred);
-    await settle();
-
-    expect(idsOf(queue)).toEqual(['t2', 't-late']);
-    expect(stored.has('remote-requests-itf-rewrite')).toBe(false);
-    expect((stored.get('remote-requests') as Task[]).map(queuedTaskId)).toEqual(
-      ['t2', 't-late']
-    );
-  });
-
-  it('a restart before the requeue puts the deferred tasks back behind the kept ones', async () => {
-    const stored = storageWith(['t1', 't2', 't-late']);
-    const queue = bucketQueue(stored);
-    await queue.reified;
-
-    await clearQueuedEditsSentByItf(remoteOf(queue), ['t1'], ['t1', 't2']);
-    await settle();
-
-    expect(await restartFrom(stored)).toEqual(['t2', 't-late']);
-  });
-
-  it('does not put a task back twice', async () => {
-    const queue = bucketQueue(storageWith(['t2', 't-late']));
-    await queue.reified;
-
-    await requeueDeferredTasks(remoteOf(queue), [update('t-late', [])]);
-    await settle();
-
-    expect(idsOf(queue)).toEqual(['t2', 't-late']);
-  });
-
-  describe('the pull barrier (TT-7904)', () => {
-    const save = (id: string) =>
-      divertToPullBarrier({ id, operations: [] } as unknown as RecordTransform);
-    const barrierIds = (stored: Storage) =>
-      (stored.get('remote-requests-pull-barrier') as Task[] | undefined)?.map(
-        queuedTaskId
-      );
-    afterEach(lowerPullBarrier);
-
-    it('keeps an edit saved during the pull out of the queue, stored', async () => {
-      const stored = storageWith(['t2']);
-      const queue = bucketQueue(stored);
-      await queue.reified;
-
-      raisePullBarrier(remoteOf(queue));
-      await save('t-new');
-
-      expect(isPullBarrierUp()).toBe(true);
-      expect(idsOf(queue)).toEqual(['t2']);
-      expect(barrierIds(stored)).toEqual(['t-new']);
-      expect(pullBarrierTasks().map(queuedTaskId)).toEqual(['t-new']);
-    });
-
-    it('puts the deferred edits back before ones saved during the pull', async () => {
-      const stored = storageWith(['t1', 't2', 't-draft']);
-      const queue = bucketQueue(stored);
-      await queue.reified;
-
-      raisePullBarrier(remoteOf(queue));
-      adoptDeferred(
-        await clearQueuedEditsSentByItf(remoteOf(queue), ['t1'], ['t1', 't2'])
-      );
-      await save('t-final');
-      expect(idsOf(queue)).toEqual(['t2']);
-
-      await lowerPullBarrier();
-
-      expect(isPullBarrierUp()).toBe(false);
-      expect(idsOf(queue)).toEqual(['t2', 't-draft', 't-final']);
-      expect(
-        (stored.get('remote-requests') as Task[]).map(queuedTaskId)
-      ).toEqual(['t2', 't-draft', 't-final']);
-      expect(stored.has('remote-requests-itf-rewrite')).toBe(false);
-      expect(stored.has('remote-requests-pull-barrier')).toBe(false);
-    });
-
-    it('an edit saved while the barrier is lowered still goes in last', async () => {
-      let saved = false;
-      const stored = storageWith([]);
-      const queue = bucketQueue(stored, () => {
-        if (saved || !isPullBarrierUp()) return;
-        saved = true;
-        void save('t-during');
-      });
-      await queue.reified;
-
-      raisePullBarrier(remoteOf(queue));
-      adoptDeferred([update('t-draft', [])]);
-      await lowerPullBarrier();
-
-      expect(saved).toBe(true);
-      expect(idsOf(queue)).toEqual(['t-draft', 't-during']);
-      expect(stored.has('remote-requests-pull-barrier')).toBe(false);
-    });
-
-    it('sends edits to the queue again once lowered', async () => {
-      const queue = bucketQueue(storageWith([]));
-      await queue.reified;
-
-      raisePullBarrier(remoteOf(queue));
-      await lowerPullBarrier();
-
-      expect(isPullBarrierUp()).toBe(false);
-      expect(pullBarrierTasks()).toEqual([]);
-    });
-
-    it('a restart during the pull keeps every edit, in order', async () => {
-      const stored = storageWith(['t1', 't2', 't-draft']);
-      const queue = bucketQueue(stored);
-      await queue.reified;
-
-      raisePullBarrier(remoteOf(queue));
-      adoptDeferred(
-        await clearQueuedEditsSentByItf(remoteOf(queue), ['t1'], ['t1', 't2'])
-      );
-      await save('t-final');
-
-      expect(await restartFrom(stored)).toEqual(['t2', 't-draft', 't-final']);
-    });
-
-    it('a restart puts a stored edit back once', async () => {
-      const stored = storageWith(['t2', 't-new']);
-      stored.set('remote-requests-pull-barrier', [update('t-new', [])]);
-
-      expect(await restartFrom(stored)).toEqual(['t2', 't-new']);
-    });
   });
 
   it('leaves the queue alone at startup when no rewrite was cut short', async () => {

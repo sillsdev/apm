@@ -22,13 +22,13 @@ export interface QueueChange {
 export interface QueueChanges {
   /** In the order each record was first touched. */
   changes: QueueChange[];
-  /** Ids of the tasks carried in full. The rest (carried in part, or held
-   * back behind one) stay queued and replay per item after the ITF; see
-   * docs/offline-sync.md, Catch-up path, Build. */
+  /** Ids of the tasks read. When `complete`, the ITF carries all of them. */
   taskIds: string[];
-  /** Records added by a held-back task. They reach the server per item after
-   * the ITF, so nothing in the ITF may link to them. */
-  heldNew: RecordIdentity[];
+  /** False when an update task can't be carried in full: then no ITF is
+   * sent and the whole queue replays per item (all-or-nothing). */
+  complete: boolean;
+  /** The first operation that could not be carried, for the log. */
+  uncarried?: { op: string; type: string };
 }
 
 export interface QueueLookup {
@@ -117,76 +117,12 @@ const keyOf = (r: RecordIdentity) => `${r.type}:${r.id}`;
 const identityOf = (r: RecordIdentity | null) =>
   r && { type: r.type, id: r.id };
 
-/** `writes` includes to-many members (stored as their foreign key); `links`:
- * hasOne targets. `pins`: added/removed records and replaced to-many owners;
- * a link to one depends on when that change reaches the server. */
-interface Footprint {
-  writes: string[];
-  links: string[];
-  pins: string[];
-  added: RecordIdentity[];
-}
-
-const footprintOf = (ops: readonly QueuedOp[]): Footprint => {
-  const f: Footprint = { writes: [], links: [], pins: [], added: [] };
-  const members = (
-    owner: RecordIdentity,
-    list: unknown[],
-    replace: boolean
-  ) => {
-    for (const m of list) if (isIdentity(m)) f.writes.push(keyOf(m));
-    if (replace) f.pins.push(keyOf(owner));
-  };
-  for (const op of ops) {
-    const rec = op.record;
-    f.writes.push(keyOf(rec));
-    if (op.op === 'addRecord') f.added.push({ type: rec.type, id: rec.id });
-    if (op.op === 'addRecord' || op.op === 'removeRecord')
-      f.pins.push(keyOf(rec));
-    if (isObject(rec.relationships)) {
-      for (const value of Object.values(rec.relationships)) {
-        const data = isObject(value) ? value.data : undefined;
-        if (Array.isArray(data)) members(rec, data, true);
-        else if (isIdentity(data)) f.links.push(keyOf(data));
-      }
-    }
-    if (Array.isArray(op.relatedRecords)) members(rec, op.relatedRecords, true);
-    if (isIdentity(op.relatedRecord)) {
-      if (op.op === 'replaceRelatedRecord')
-        f.links.push(keyOf(op.relatedRecord));
-      else members(rec, [op.relatedRecord], false);
-    }
-  }
-  return f;
-};
-
+/** TT-7904: reads the queued update tasks into one change per record. All
+ * or nothing: see docs/offline-sync.md, Catch-up path, Build. */
 export function collectQueueChanges(
   tasks: readonly Task[] | readonly unknown[],
   lookup: QueueLookup
 ): QueueChanges {
-  // TT-7904: a replayed task names records by server id, which an ITF-made
-  // record gets only from a later pull. So a create a left-behind task names
-  // stays queued too; holding more can name more, so repeat until stable.
-  const forceHold = new Set<string>();
-  for (;;) {
-    const { result, named } = collectPass(tasks, lookup, forceHold);
-    const grown = [...named].filter(
-      (k) =>
-        !forceHold.has(k) &&
-        result.changes.some((c) => c.isNew && keyOf(c.record) === k)
-    );
-    if (grown.length === 0) return result;
-    grown.forEach((k) => forceHold.add(k));
-  }
-}
-
-/** One pass of collectQueueChanges. A task adding a `forceHold` record is
- * held back whole. `named`: records the left-behind tasks write or link. */
-function collectPass(
-  tasks: readonly Task[] | readonly unknown[],
-  lookup: QueueLookup,
-  forceHold: ReadonlySet<string>
-): { result: QueueChanges; named: Set<string> } {
   const byKey = new Map<string, QueueChange>();
   /** Added and removed in the queue: the server never sees them. */
   const dropped = new Set<string>();
@@ -347,72 +283,27 @@ function collectPass(
     return handlers.get(op.op)?.(op) ?? false;
   };
 
-  // TT-7904: a later task on a left-behind task's records is held back whole
-  // (out of `changes` too: a create sent twice makes two rows), or the older
-  // value would overwrite the newer. See docs/offline-sync.md, Build.
-  const heldWrites = new Set<string>();
-  const heldPins = new Set<string>();
-  const heldNew: RecordIdentity[] = [];
-  const hold = (f: Footprint) => {
-    f.writes.forEach((k) => heldWrites.add(k));
-    f.pins.forEach((k) => heldPins.add(k));
-  };
-
   const taskIds: string[] = [];
-  const named = new Set<string>();
-  const leftInQueue = (f: Footprint) => {
-    hold(f);
-    f.writes.forEach((k) => named.add(k));
-    f.links.forEach((k) => named.add(k));
-  };
+  let uncarried: QueueChanges['uncarried'];
   for (const task of tasks) {
+    // Not an update (a query shares the queue): neither carried nor a reason
+    // to fall back.
     const read = readTask(task);
     if (!read || read.ops.length === 0) continue;
-    const f = footprintOf(read.ops.filter(isQueuedOp));
-    const heldBack =
-      f.added.some((r) => forceHold.has(keyOf(r))) ||
-      f.writes.some((k) => heldWrites.has(k)) ||
-      f.links.some((k) => heldPins.has(k));
-    if (heldBack) {
-      leftInQueue(f);
-      heldNew.push(...f.added);
-      continue;
-    }
-    let complete = true;
+    taskIds.push(read.id);
     for (const op of read.ops) {
-      complete = isQueuedOp(op) && apply(op) && complete;
-    }
-    if (complete) taskIds.push(read.id);
-    else leftInQueue(f);
-  }
-  return { result: { changes: [...byKey.values()], taskIds, heldNew }, named };
-}
-
-/** TT-7904: `heldNew` plus the `takes` linked with them, transitively. They
- * reach the server per item after the ITF, so such a take waits for the
- * Upload Pending drain instead of going in the ITF. */
-export function heldBackKeys(
-  heldNew: readonly RecordIdentity[],
-  takes: readonly RecordIdentity[],
-  linksOf: (r: RecordIdentity) => (RecordIdentity | null)[]
-): Set<string> {
-  const held = new Map(heldNew.map((r) => [keyOf(r), r]));
-  const linkKeys = (r: RecordIdentity) =>
-    linksOf(r)
-      .filter((t): t is RecordIdentity => t !== null)
-      .map(keyOf);
-  let grew = held.size > 0;
-  while (grew) {
-    grew = false;
-    const linkedFromHeld = new Set([...held.values()].flatMap(linkKeys));
-    for (const take of takes) {
-      const k = keyOf(take);
-      if (held.has(k)) continue;
-      if (linkedFromHeld.has(k) || linkKeys(take).some((t) => held.has(t))) {
-        held.set(k, take);
-        grew = true;
-      }
+      if (isQueuedOp(op) && apply(op)) continue;
+      uncarried ??= {
+        op: isObject(op) && typeof op.op === 'string' ? op.op : 'unknown',
+        type: isQueuedOp(op) ? op.record.type : 'unknown',
+      };
     }
   }
-  return new Set(held.keys());
+  const complete = uncarried === undefined;
+  return {
+    changes: [...byKey.values()],
+    taskIds,
+    complete,
+    ...(complete ? {} : { uncarried }),
+  };
 }

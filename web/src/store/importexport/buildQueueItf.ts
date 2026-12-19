@@ -14,11 +14,9 @@ import {
 import { LocalKey, localUserKey } from '../../utils/localUserKey';
 import { logError, Severity } from '../../utils/logErrorService';
 import bugsnagClient from '../../auth/bugsnagClient';
-import { queuedTaskId } from '../../utils/remoteQueueHold';
 import { desktopApi } from './exportBackend';
 import {
   collectQueueChanges,
-  heldBackKeys,
   PROFILE_TYPE,
   SYNC_WRITABLE_TYPES,
   type QueueChange,
@@ -36,11 +34,9 @@ export interface QueueItf {
   /** Local Media Blob keys of the Upload Pending takes inside. Mark them
    * Cloud-backed only after the server confirms the import. */
   uploadPendingKeys: string[];
-  /** Transform ids of the queued tasks the ITF fully carries (queueChanges
-   * `taskIds`). Every other task replays per item after the import. */
+  /** Transform ids of the queued tasks the ITF carries: every update task
+   * in the queue at the build (all-or-nothing, queueChanges). */
   taskIds: string[];
-  /** Every task in the queue at the build; later ones wait for the pull. */
-  queuedIds: string[];
 }
 
 /** The part of the JSON:API remote this reads. */
@@ -134,26 +130,20 @@ const serverIdIn = (memory: Memory) => (r: RecordIdentity) => {
 };
 
 /** Web: local-only takes become new mediafile rows under their local id. One
- * with no blob here, or linked to a record a held-back task adds, is left for
- * the Upload Pending drain. */
+ * with no blob here is left for the Upload Pending drain. */
 async function addLocalTakes(
   memory: Memory,
-  changes: Map<string, QueueChange>,
-  heldNew: readonly RecordIdentity[]
+  changes: Map<string, QueueChange>
 ): Promise<TakeAudio[]> {
   const takes: TakeAudio[] = [];
   const names = new Set<string>();
   const localOnly = memory.cache
     .getRecordsSync('mediafile')
     .filter((mf) => isLocalOnlyMediafile(memory, mf.id));
-  const held = heldBackKeys(heldNew, localOnly, (r) => {
-    const found = memory.cache.getRecordSync(r);
-    return found ? Object.values(hasOneLinks(memory, found)) : [];
-  });
   for (const mf of localOnly) {
     const attributes = { ...(mf.attributes ?? {}) };
     const audioUrl = attributes.audioUrl;
-    if (held.has(keyOf(mf)) || typeof audioUrl !== 'string') continue;
+    if (typeof audioUrl !== 'string') continue;
     const blobKey = localMediaIdFromPath(audioUrl);
     const blob = blobKey ? await getLocalMediaBlob(blobKey) : undefined;
     if (!blob) continue;
@@ -365,16 +355,27 @@ export async function buildQueueItf({
 }: BuildQueueItfArgs): Promise<QueueItf | undefined> {
   const queue = remote?.requestQueue;
   if (queue) await queue.reified;
-  // Read once: a task pushed while takes are read was not checked here, so
-  // it must not count as queued at build (it is deferred to after the pull).
+  // Read once: a task pushed while takes are read is not in this ITF and
+  // replays per item (an accepted gap, docs/offline-sync-rules.md, C2).
   const entries = [...(queue?.entries ?? [])];
   const serverId = serverIdIn(memory);
   const collected = collectQueueChanges(entries, {
     schema: memory.schema,
     serverId,
   });
+  if (!collected.complete) {
+    // All-or-nothing: the whole backlog replays per item. Logged to learn
+    // how often that happens.
+    const { op, type } = collected.uncarried ?? { op: '?', type: '?' };
+    logError(
+      Severity.info,
+      bugsnagClient,
+      `queue ITF not built: ${op} on ${type} can't be carried`
+    );
+    return undefined;
+  }
   const changes = new Map(collected.changes.map((c) => [keyOf(c.record), c]));
-  const takes = await addLocalTakes(memory, changes, collected.heldNew);
+  const takes = await addLocalTakes(memory, changes);
   const takeIds = new Set(
     [...changes.values()]
       .filter((c) => c.record.type === 'mediafile' && c.isNew)
@@ -398,9 +399,6 @@ export async function buildQueueItf({
       .filter((t) => t.uploadPending)
       .map((t) => t.blobKey),
     taskIds: collected.taskIds,
-    queuedIds: entries
-      .map(queuedTaskId)
-      .filter((id): id is string => id !== undefined),
   };
   const fingerprint = archives
     ? await backlogFingerprint({

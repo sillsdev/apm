@@ -8,12 +8,8 @@ import {
   shouldStartItfReconnect,
 } from './needItfSync';
 import {
-  adoptDeferred,
   holdRemoteQueue,
   releaseRemoteQueueOnReconnect,
-  lowerPullBarrier,
-  pullBarrierTasks,
-  raisePullBarrier,
   waitForQueueIdle,
 } from './remoteQueueHold';
 
@@ -217,33 +213,24 @@ const runOnce = async (current: ItfReconnectRunner) => {
       }),
       controller.signal
     );
-    // TT-7904: from here until the pull ends, new edits wait at the barrier
-    // so none is sent ahead of an older deferred one.
-    raisePullBarrier(remote);
-    // TT-7913 (R3): confirmed, so the queued tasks it carried were sent; the
-    // ones it could not carry and edits queued since replay below.
-    adoptDeferred(await markItfImported(remote, file));
+    // Confirmed: no cancel from here, and the app stays blocked (the status
+    // panel is modal while running) until the pull below has ended.
+    setStatus('applying');
+    // TT-7913 (R3): the queued tasks it carried were sent.
+    await markItfImported(remote, file);
     // TT-7904: a snapshot ITF's offline-mode deletes were sent.
     forgetOfflineDeletes(file.offlineDeletes);
-    // TT-7904: release before the settle, whose pull would wait behind the
-    // hold for ever. Safe: edits that may name an ITF-created record wait at
-    // the barrier, and the run is still busy, so the Upload Pending drain waits.
+    // Before the pull, whose queries go through the held queue. The run is
+    // still busy, so the Upload Pending drain waits.
     release();
     const { settleImport } = current;
     if (settleImport)
       await settleAfter(current, () => settleImport(file, report || undefined));
-    setStatus('sent');
     await settleAfter(current, async () => {
       await current.replay(remote);
       await current.afterSent();
     });
-    // B1: edits queued since the build replay once the pull (settleImport on
-    // web, afterSent on desktop) has given the ITF's new records server ids.
-    if (pullBarrierTasks().length > 0)
-      await settleAfter(current, async () => {
-        await lowerPullBarrier();
-        await current.replay(remote);
-      });
+    setStatus('sent');
   } catch (err: unknown) {
     // needItfSync stays set for the next try, but replay now so later edits
     // are not stuck; an edit replayed here may also be in that next ITF
@@ -254,12 +241,8 @@ const runOnce = async (current: ItfReconnectRunner) => {
       current.reportError(err);
       setStatus('failed');
     }
-    // Edits waiting at the barrier go in first, so this replay sends them.
-    await lowerPullBarrier();
     await replayInstead();
   } finally {
-    // An edit left at the barrier must not be stranded.
-    await lowerPullBarrier();
     release();
     current.setBusy(false);
     abort = undefined;

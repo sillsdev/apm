@@ -29,9 +29,6 @@ export interface ItfSyncFile {
   /** TT-7913: queued tasks the ITF was built from; dequeued once the import is
    * confirmed. Not set by a snapshot, which carries whatever was queued. */
   taskIds?: string[];
-  /** TT-7904: every queued task when a queue ITF was built. Tasks queued later
-   * may name a record it creates, so they wait for the pull (B1). */
-  queuedIds?: string[];
   /** TT-7904: desktop snapshot only. Offline-mode deletes it carries as
    * archived rows; forgotten once the import is confirmed. */
   offlineDeletes?: OfflineDelete[];

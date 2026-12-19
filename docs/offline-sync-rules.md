@@ -7,7 +7,7 @@ A companion to [offline-sync.md](offline-sync.md). It sorts the rules that page 
 
 For reviewers: a finding against a Correctness rule is a blocker. A finding against an Optimization rule is not, unless it shows lost or duplicated data; then it belongs under a Correctness rule and this page is wrong.
 
-The catch-up rows describe the simplified design decided on 2026-12-18 (the app is blocked during a catch-up run, and the ITF carries the whole queue or nothing). Until that change is in, the code still has the held-back tasks and the pull barrier described in offline-sync.md.
+The catch-up rows describe the design decided on 2026-12-18: the app is blocked during a catch-up run, and the ITF carries the whole queue or nothing.
 
 ## Correctness
 

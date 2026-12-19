@@ -2,7 +2,7 @@
 // TT-7913: the panel shows a run's progress when known (desktop startup ITFs
 // share one bar), and an indeterminate bar otherwise.
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 jest.mock('../../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', snagId: '' },
@@ -57,5 +57,33 @@ describe('ItfReconnectStatus progress (TT-7913)', () => {
     expect(screen.getByRole('progressbar')).not.toHaveAttribute(
       'aria-valuenow'
     );
+  });
+});
+
+// Decision 2026-12-18: the app is blocked for the whole catch-up run.
+describe('ItfReconnectStatus blocks the app while running', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('is a modal dialog while running', () => {
+    render(<ItfReconnectStatus status="exporting" {...props} />);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('does not close on Escape', () => {
+    render(<ItfReconnectStatus status="uploading" {...props} />);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(props.onCancel).not.toHaveBeenCalled();
+    expect(props.onClose).not.toHaveBeenCalled();
+  });
+
+  it('disables Cancel once applying', () => {
+    render(<ItfReconnectStatus status="applying" {...props} />);
+    expect(screen.getByText('Cancel')).toBeDisabled();
+  });
+
+  it('is the small panel, not a dialog, once finished', () => {
+    render(<ItfReconnectStatus status="sent" {...props} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

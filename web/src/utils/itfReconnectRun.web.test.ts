@@ -27,12 +27,7 @@ import {
   type ItfReconnectRunner,
   type ItfReconnectStatus,
 } from './itfReconnectRun';
-import type { RecordTransform } from '@orbit/records';
-import {
-  divertToPullBarrier,
-  isPullBarrierUp,
-  isRemoteQueueHeld,
-} from './remoteQueueHold';
+import { isRemoteQueueHeld } from './remoteQueueHold';
 import { markNeedItfSync } from './needItfSync';
 import type { ItfSyncFile } from '../store/importexport/itfSyncExport';
 
@@ -194,39 +189,6 @@ describe('web catch-up on reconnect (TT-7913)', () => {
     upload.resolve('[]');
     await whenItfReconnectSettled();
     expect(ids()).toEqual(['t-2', 't-3']);
-  });
-
-  // Devin: an older deferred edit must not overwrite a newer one.
-  it('sends an edit saved during the pull after the ones saved during the upload (TT-7904)', async () => {
-    // What the remote-update strategy (Sources.tsx) does with a save.
-    const save = (id: string) => {
-      const task = update(id);
-      return isPullBarrierUp()
-        ? divertToPullBarrier(task.data as RecordTransform)
-        : queue.push(task);
-    };
-    const upload = deferred<string>();
-    let queuedDuringPull: string[] = [];
-    makeRunner([], {
-      exportItf: jest.fn(async () => ({
-        ...itfFile(),
-        taskIds: ['t-1', 't-2'],
-        queuedIds: ['t-1', 't-2'],
-      })),
-      uploadItf: jest.fn(() => upload.promise),
-      settleImport: jest.fn(async () => {
-        void save('t-final');
-        queuedDuringPull = ids();
-      }),
-    });
-    startItfOnReconnect({ offline: false });
-    await new Promise((r) => setTimeout(r, 0));
-    void save('t-draft');
-    upload.resolve('[]');
-    await whenItfReconnectSettled();
-    expect(queuedDuringPull).toEqual([]);
-    expect(ids()).toEqual(['t-draft', 't-final']);
-    expect(isPullBarrierUp()).toBe(false);
   });
 
   it('settles the import after the release, while the run still counts as running', async () => {

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. Revised 2026-12-01 for the server import that applies every writable table (lambda `ItfFullSync`). N set to 20 from the TT-7909 measurements of 2026-12-03.
+Accepted. Revised 2026-12-01 for the server import that applies every writable table (lambda `ItfFullSync`). N set to 20 from the TT-7909 measurements of 2026-12-03. Revised 2026-12-18: the ITF carries the whole queue or nothing, and the app is blocked during a catch-up run.
 
 ## Context
 
@@ -16,7 +16,7 @@ We keep both paths, each for what it does best. The **per-item path** (queue rep
 
 When an online session loses its connection, on web or desktop, the ITF is built from the **queued Orbit operations**, so it holds exactly what changed: an add becomes a new row under its offline id, an update or replace sends only the changed attributes and relationships, and a remove becomes `archived: true`. Local-only records the queue doesn't hold, such as Upload Pending takes and their audio, are added to it. Desktop offline mode has no queue and keeps the snapshot export of records changed since the last snapshot. On web the zip is built with jszip behind the same `ipc.zip*` interface `electronExport` uses, sent through `processImportFile`, and ends with the ImportTab change report.
 
-The server resolves offline ids itself, so the client does not split the queue by table or hold back operations that point at records made offline. While an ITF is being decided, built and sent, the remote queue is **held** so nothing in it is also sent per item. After the import is confirmed, the queued tasks the ITF carried in full leave the queue, and the Upload Pending takes in the ITF are marked **Cloud-backed**. A task it carried only in part, and edits queued since it was built, stay in order and replay per item. Until the import is confirmed, the queue and the takes stay as they are. How the hold, the queue rewrite and its crash recovery work is in [offline-sync.md](../offline-sync.md).
+The server resolves offline ids itself, so the client does not split the queue by table or hold back operations that point at records made offline. While an ITF is being decided, built and sent, the remote queue is **held** so nothing in it is also sent per item. The ITF carries the **whole queue or nothing**: if any queued update can't be carried in full, no ITF is built and the whole backlog replays per item. The app is **blocked** from the build until the pull after the import ends, so nothing is edited while the ITF runs. After the import is confirmed, the queued tasks the ITF carried leave the queue, and the Upload Pending takes in the ITF are marked **Cloud-backed**. Until the import is confirmed, the queue and the takes stay as they are. How the hold, the queue rewrite and its crash recovery work is in [offline-sync.md](../offline-sync.md).
 
 **Offline-id** is the one way a local record is matched to its server record. The client's local id goes into the server row's `offline-id`: ITF import does this for every table, and the drain's mediafile POST sends `offlineId` set to the blob key. Mediafile create returns the existing row when that offline-id is already there (TT-7906/TT-7907), the same check ITF import makes. When the data-changes pull brings the row down, `DeleteLocalCopy` removes the local record. This replaces `linkLocalOnlyMediafile` and its second-copy cleanup, and makes a retried POST, or a take sent by the drain and again inside an ITF, safe.
 
@@ -40,4 +40,5 @@ Any ITF of 5 MB or more goes up as a resumable multipart upload: 8 MB parts, wit
 - Both paths now apply the same create rules to a new take, so each gets the next version number on the server
 - The client sends its own passage state changes; the server no longer adds an "Imported" one
 - N is settled at 20: the TT-7909 measurements found the paths even around 15 items and the ITF ahead above that ([Recommended N](../compare-itf-indexedDbSync.md#recommended-n))
+- 2026-12-18 revision: the earlier design carried part of the queue and let the user keep editing, which needed held-back tasks, deferred tasks and a pull barrier. Each review round found another interleaving in them. A blocked app and an all-or-nothing ITF remove them; the cost is a wait during the run, and a backlog with one task the ITF can't carry goes per item however large
 - Still open: end-to-end testing of the queue-built ITF follows once the client changes are in. The offline-id change, the desktop fix, resumable multipart and ITF on reconnect do not wait

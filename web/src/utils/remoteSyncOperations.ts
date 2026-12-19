@@ -118,9 +118,9 @@ const without = <T>(
 
 /**
  * TT-7904: pulled data-changes operations, less the fields that writes still
- * waiting to send (the remote queue, then the pull barrier) will set, so the
- * pull does not undo them in memory. Data-changes leaves out this client's
- * own changes, so nothing would bring them back. Other fields still sync.
+ * waiting in the remote queue will set, so the pull does not undo them in
+ * memory. Data-changes leaves out this client's own changes, so nothing
+ * would bring them back. Other fields still sync.
  */
 export function withoutPendingFields(
   operations: unknown,

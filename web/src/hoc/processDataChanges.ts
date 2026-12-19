@@ -34,7 +34,6 @@ import {
   offlineProjectsFor,
 } from '../crud/offlineProjectDelete';
 import { axiosGet } from '../utils/axios';
-import { pullBarrierTasks } from '../utils/remoteQueueHold';
 import { withoutPendingFields } from '../utils/remoteSyncOperations';
 
 /** Returned when axios retries are exhausted — callers must stop the sync pass */
@@ -209,7 +208,7 @@ export const processDataChanges = async (pdc: {
 
       let myOps = tr.operations;
       if (!Array.isArray(myOps)) myOps = [myOps];
-      // TT-7904: not over edits still waiting to send (queue, pull barrier).
+      // TT-7904: not over edits still waiting in the remote queue.
       const live = coordinator?.sourceNames?.includes('remote')
         ? (coordinator.getSource('remote') as JSONAPISource)
         : undefined;
@@ -220,7 +219,7 @@ export const processDataChanges = async (pdc: {
             Boolean((o as UpdateRecordOperation).record.relationships) ||
             ((o as UpdateRecordOperation).record.type === 'user' && isUser) //user doesn't have any
         ),
-        [...(live?.requestQueue.entries ?? []), ...pullBarrierTasks()]
+        live?.requestQueue.entries ?? []
       );
       await backup.sync(() => ops);
       await memory.sync(() => ops);

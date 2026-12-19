@@ -6,10 +6,7 @@ import { hasChangeReport } from '../../components/shouldStartItfSyncUpload';
 import type { OfflineProject, Plan, VProject } from '../../model';
 import { isCatchUpBacklog } from '../../utils/catchUpThreshold';
 import { infoMsg } from '../../utils/infoMsg';
-import {
-  holdRemoteQueue,
-  requeueDeferredTasks,
-} from '../../utils/remoteQueueHold';
+import { holdRemoteQueue } from '../../utils/remoteQueueHold';
 import {
   trackItfRun,
   unlessCancelled,
@@ -141,12 +138,7 @@ export async function sendStartupItfs({
             }),
             signal
           );
-          // Nothing is edited before the startup ITFs end, so a task queued
-          // since the build is not expected; put any back at once.
-          await requeueDeferredTasks(
-            remote,
-            await markItfImported(remote, file)
-          );
+          await markItfImported(remote, file);
           // TT-7904: a snapshot ITF's offline-mode deletes were sent.
           forgetOfflineDeletes(file.offlineDeletes);
           sent = true;

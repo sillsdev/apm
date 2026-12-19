@@ -169,7 +169,7 @@ describe('remoteSyncOperations', () => {
 });
 
 // TT-7904: the data-changes pull must not undo edits still waiting to send
-// (in the queue or at the pull barrier); other fields still come in.
+// in the remote queue; other fields still come in.
 describe('withoutPendingFields', () => {
   const pulledPassage = {
     op: 'updateRecord',

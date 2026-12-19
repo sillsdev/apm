@@ -283,37 +283,30 @@ describe('ITF on reconnect (TT-7911)', () => {
     expect(queue.sent).toEqual([renameTeam]);
   });
 
-  // B1: the edit may name a record the ITF created, whose server id comes
-  // with the pull.
-  it('replays an edit queued since the build only after the pull', async () => {
+  // Decision 2026-12-18: the app stays blocked (modal) until the pull ends.
+  it('stays applying through the replay and the pull, then is sent', async () => {
     markNeedItfSync();
     const queue = new FakeQueue([editPassage]);
-    const upload = deferred<void>();
     const order: string[] = [];
     makeRunner(queue, {
       exportItf: jest.fn(async () => ({
         ...itfFile(),
         taskIds: ['t-passage'],
-        queuedIds: ['t-passage'],
       })),
-      uploadItf: jest.fn(() => upload.promise),
       replay: jest.fn(async (r: JSONAPISource) => {
-        order.push(`replay:${queue.tasks.map(queuedTaskId).join(',')}`);
+        order.push(`replay:${getItfReconnectStatus()}`);
         await orbitReset(r, jest.fn());
       }),
       afterSent: jest.fn(async () => {
-        order.push('pull');
+        order.push(`pull:${getItfReconnectStatus()}`);
       }),
     });
 
     startItfOnReconnect({ offline: false });
-    await flush();
-    void queue.push(renameTeam);
-    upload.resolve();
     await whenItfReconnectSettled();
 
-    expect(order).toEqual(['replay:', 'pull', 'replay:t-org']);
-    expect(queue.sent).toEqual([renameTeam]);
+    expect(order).toEqual(['replay:applying', 'pull:applying']);
+    expect(statuses.slice(-2)).toEqual(['applying', 'sent']);
   });
 
   it('exports before any replay can start and holds the queue until sent', async () => {

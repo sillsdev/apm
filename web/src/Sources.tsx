@@ -76,14 +76,10 @@ import { findRecords } from './crud/tryFindRecord';
 import { RecordOperation, RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
 import {
-  divertToPullBarrier,
   gateRemoteQueue,
   hasInterruptedQueueRewrite,
   ignoreRemovedFromQueue,
-  isPullBarrierUp,
-  pullBarrierTasks,
   recoverItfQueueRewrite,
-  recoverPullBarrier,
 } from './utils/remoteQueueHold';
 type StategyError = (...args: unknown[]) => unknown;
 
@@ -139,8 +135,6 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
             );
           }
           if (!toSend) return;
-          // TT-7904: during a catch-up pull, waits behind older deferred edits.
-          if (isPullBarrierUp()) return divertToPullBarrier(toSend);
           return (this.target as JSONAPISource).update(toSend, ...(rest as []));
         } as unknown as 'update',
         // TT-7913: a task removed when a confirmed ITF carried it is no error.
@@ -166,11 +160,10 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
           // JSON:API 'remote' source and the 'memory' target.
           const transform = args[0] as RecordTransform;
           const remote = this.source as JSONAPISource;
-          // Edits waiting at the pull barrier are queued writes too.
-          const operations = remoteSyncOperations(transform.operations, [
-            ...remote.requestQueue.entries,
-            ...pullBarrierTasks(),
-          ]);
+          const operations = remoteSyncOperations(
+            transform.operations,
+            remote.requestQueue.entries
+          );
           if (operations.length === 0) return undefined;
           return (this.target as Memory).sync({ ...transform, operations });
         },
@@ -334,8 +327,6 @@ const sourcesImpl = async (
         await recoverItfQueueRewrite(remote);
         remote.requestQueue.autoProcess = !startupItfMayRun();
       }
-      // TT-7904: edits the app closed on while a catch-up pull ran.
-      await recoverPullBarrier(remote);
       if (!coordinator.sourceNames.includes('remote')) {
         coordinator.addSource(remote);
       }
