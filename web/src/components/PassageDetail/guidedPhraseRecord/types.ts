@@ -16,7 +16,6 @@ export interface IGuidedPhraseRecordControlStrings {
   startRecording: string;
   undo: string;
   /** Warning when Start Recording is pressed with no unit to record. */
-  nothingToRecord: string;
   /** Shown when Phrase BT step has no language configured. */
   noStepLanguage?: string;
   /** Phrase BT Reset confirm when recordings exist. */

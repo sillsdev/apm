@@ -1150,10 +1150,9 @@ export function useWaveSurferRegions(
     if (lockSegmentSelectionRef.current) return undefined;
     const r = currentRegion();
     if (!r) return undefined;
-    if (numRegions() === 1) {
-      clearRegions();
-      return;
-    }
+    // The only segment covers the whole recording; there is no boundary to
+    // remove and segments never go below one (TT-7733).
+    if (numRegions() === 1) return undefined;
     // Removing a boundary merges two segments. Block it if either side is
     // recorded (TT-7666).
     const recorded = isSegmentRecordedRef.current;

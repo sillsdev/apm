@@ -24,6 +24,9 @@ export const harness = {
   recordingRow: undefined as RecordingRow | undefined,
   /** Props the component last passed to CarefulSpeechControls. */
   controlsProps: undefined as Record<string, unknown> | undefined,
+  /** onSegment the component last gave the player. */
+  onSegment: undefined as
+    ((seg: string, init: boolean) => Promise<void>) | undefined,
 };
 
 /** Step settings by step id: two PBT steps, different languages. */
@@ -164,6 +167,7 @@ jest.mock('./PassageDetailPlayer', () => ({
   default: (props: Record<string, unknown>) => {
     const ref = props.controlsRef as { current: unknown } | undefined;
     if (ref) ref.current = stubControls;
+    harness.onSegment = props.onSegment as typeof harness.onSegment;
     return <div data-testid="player" />;
   },
 }));
@@ -229,7 +233,6 @@ export const strings = {
   speaker: 'Speaker',
   startRecording: 'Start',
   undo: 'Undo',
-  nothingToRecord: 'There are no segments to record.',
   noStepLanguage: 'Configure a language',
 };
 
@@ -251,6 +254,7 @@ export const resetHarness = () => {
   harness.completed = new Set<number>();
   harness.recordingRow = undefined;
   harness.controlsProps = undefined;
+  harness.onSegment = undefined;
   ctx._seg = threeRegions[0];
   ctx.currentSegmentIndex = 0;
   ctx.currentstep = 'step-sena';

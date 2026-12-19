@@ -613,6 +613,26 @@ describe('useWaveSurferRegions — the +/- controls on a recorded segment (TT-76
     });
   });
 
+  it('Remove leaves the only segment alone instead of clearing the waveform (TT-7733)', () => {
+    const { result, plugin, segs } = renderRegions({
+      lockSegmentSelection: false,
+      progressAt: 5,
+    });
+    const clearRegions = jest.fn();
+    Object.assign(plugin, { clearRegions });
+    plugin.regionList = [segs[0]]; // one segment covering the recording
+    playheadEnters(plugin, segs[0]);
+
+    let ret: unknown;
+    act(() => {
+      ret = result.current.wsRemoveSplitRegion();
+    });
+
+    expect(ret).toBeUndefined();
+    expect(clearRegions).not.toHaveBeenCalled();
+    expect(plugin.regionList).toHaveLength(1);
+  });
+
   it('Remove does nothing when the current segment is recorded', () => {
     const { result, plugin, segs, goto } = renderRegions({
       lockSegmentSelection: false,

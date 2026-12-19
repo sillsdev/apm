@@ -68,6 +68,18 @@ import PassageDetailPhraseBackTranslate from '../../src/components/PassageDetail
 // ids / constants shared between the harness and the specs
 // ---------------------------------------------------------------------------
 
+/** Hotkey callbacks the step subscribed to (the real provider is stubbed). */
+const hotkeyCallbacks = new Map<string, () => boolean>();
+
+/** Fire a subscribed hotkey, e.g. pressHotkey('CTRL+ARROWDOWN'). */
+export function pressHotkey(key: string) {
+  cy.then(() => {
+    const cb = hotkeyCallbacks.get(key);
+    expect(cb, `hotkey ${key} subscribed`).to.not.equal(undefined);
+    cb?.();
+  });
+}
+
 export const PBT = {
   container: 'phrase-back-translate',
   /** Prefix for CarefulSpeechControls ids (config.containerId). */
@@ -951,8 +963,12 @@ export function mountPbt(options: MountPbtOptions = {}) {
             value={
               {
                 state: {
-                  subscribe: () => {},
-                  unsubscribe: () => {},
+                  subscribe: (key: string, cb: () => boolean) => {
+                    hotkeyCallbacks.set(key, cb);
+                  },
+                  unsubscribe: (key: string) => {
+                    hotkeyCallbacks.delete(key);
+                  },
                   localizeHotKey: (key: string) => key,
                 },
                 setState: () => {},
