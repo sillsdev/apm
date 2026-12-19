@@ -48,7 +48,7 @@ function mapPhraseBackGuidedStrings(
     speaker: strings.speaker,
     startRecording: strings.startRecording,
     undo: strings.undo,
-    noUnits: strings.noSegments,
+    nothingToRecord: strings.noSegments,
     noStepLanguage: strings.noStepLanguage,
     resetConfirmRecordings: strings.resetConfirmRecordings,
     resetConfirmBoundaries: strings.resetConfirmBoundaries,

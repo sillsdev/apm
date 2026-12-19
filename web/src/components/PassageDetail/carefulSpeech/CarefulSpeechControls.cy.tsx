@@ -14,7 +14,7 @@ const controlStrings = {
   speaker: 'Speaker',
   startRecording: 'Start Recording',
   undo: 'Undo',
-  noUnits: 'Nothing to record',
+  nothingToRecord: 'Nothing to record',
 };
 
 const baseProps: React.ComponentProps<typeof CarefulSpeechControls> = {

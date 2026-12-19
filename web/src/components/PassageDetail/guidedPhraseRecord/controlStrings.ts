@@ -18,7 +18,7 @@ export function mapCarefulSpeechStrings(
     speaker: strings.speaker,
     startRecording: strings.startRecording,
     undo: strings.undo,
-    noUnits: strings.noClauses,
+    nothingToRecord: strings.noClauses,
   };
 }
 

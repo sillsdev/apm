@@ -1696,7 +1696,7 @@ export function PassageDetailGuidedPhraseRecord({
 
   const handleStartRecording = useCallback(() => {
     if (clauseRegions.length === 0) {
-      showMessage(controlStrings.noUnits);
+      showMessage(controlStrings.nothingToRecord);
       return;
     }
     setRecordingPassStarted(true);
@@ -1729,7 +1729,7 @@ export function PassageDetailGuidedPhraseRecord({
     snapToClauseStart,
     applyColors,
     showMessage,
-    controlStrings.noUnits,
+    controlStrings.nothingToRecord,
   ]);
 
   const handleNextClause = useCallback(async () => {

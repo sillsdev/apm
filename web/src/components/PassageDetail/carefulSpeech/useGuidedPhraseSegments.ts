@@ -253,12 +253,13 @@ export function useGuidedPhraseSegments(
       if (singleSegmentMode) return false;
       const ctrl = controlsRef.current;
       if (!ctrl?.isReady() || !mediafile) return false;
-      const count = await ctrl.runAutoSegment?.(params);
+      const autoSegmentRan = ctrl.runAutoSegment !== undefined;
+      const count = (await ctrl.runAutoSegment?.(params)) ?? 0;
       let regionJson = ctrl.getRegionsJson?.() ?? '{}';
-      if (!hasPhraseRegions(regionJson) && (count ?? 0) <= 0) {
+      if (!hasPhraseRegions(regionJson) && count <= 0) {
         // The run already cleared the player; keep state in step so nobody
         // records against segments the waveform no longer shows (TT-7733).
-        if (count !== undefined) setPhraseSegsForCurrentMedia(regionJson);
+        if (autoSegmentRan) setPhraseSegsForCurrentMedia(regionJson);
         return false;
       }
       try {
