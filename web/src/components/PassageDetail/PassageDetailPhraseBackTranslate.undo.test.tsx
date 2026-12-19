@@ -242,7 +242,6 @@ const controlStrings: IGuidedPhraseRecordControlStrings = {
   speaker: 'Speaker',
   startRecording: 'Start',
   undo: 'Undo',
-  nothingToRecord: 'Nothing to record',
 };
 
 type SegmentCb = (seg: string, init: boolean) => Promise<void> | void;

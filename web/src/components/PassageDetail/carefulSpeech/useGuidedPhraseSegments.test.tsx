@@ -11,8 +11,9 @@ import { phraseBtBoundaryRegionName } from './matchesGuidedOutputRow';
  * to do" and the next language opens on the previous language's boundaries.
  */
 
+const mockSave = jest.fn().mockResolvedValue(undefined);
 jest.mock('../Internalization/useProjectSegmentSave', () => ({
-  useProjectSegmentSave: () => jest.fn().mockResolvedValue(undefined),
+  useProjectSegmentSave: () => mockSave,
 }));
 
 import { useGuidedPhraseSegments } from './useGuidedPhraseSegments';
@@ -48,6 +49,7 @@ const regionsOf = (json: string) =>
   (JSON.parse(json) as { regions?: { start: number; end: number }[] }).regions;
 
 describe('useGuidedPhraseSegments - reset scope', () => {
+  beforeEach(() => mockSave.mockClear());
   it('re-reads boundaries when the language bucket changes on the same audio', () => {
     const { result, rerender } = renderHook(
       ({ namedRegion }: { namedRegion: string }) =>
@@ -82,47 +84,142 @@ describe('useGuidedPhraseSegments - reset scope', () => {
   });
 });
 
-describe('useGuidedPhraseSegments - auto-segment finds nothing (TT-7733)', () => {
-  it('drops the old segments the player just cleared', async () => {
-    const playerRef = {
+describe('useGuidedPhraseSegments - never fewer than one segment (TT-7733)', () => {
+  beforeEach(() => mockSave.mockClear());
+  const emptyJson = '{"params":{},"regions":[]}';
+  const playerWith = (regionsJson: string, duration = 12) =>
+    ({
       current: {
         isReady: () => true,
+        getDuration: () => duration,
         runAutoSegment: jest.fn().mockResolvedValue(0),
-        getRegionsJson: () => '{"params":{},"regions":[]}',
+        getRegionsJson: () => regionsJson,
+        loadRegionsJson: jest.fn(),
       },
-    } as unknown as React.RefObject<WSAudioPlayerControls | null>;
+    }) as unknown as React.RefObject<WSAudioPlayerControls | null>;
+
+  it('turns an empty result into one full-length segment, saved', async () => {
+    const playerRef = playerWith(emptyJson);
     const { result } = renderHook(() =>
       useGuidedPhraseSegments(mediafile, playerRef, {
         namedRegion: phraseBtBoundaryRegionName('he'),
       })
     );
     act(() => result.current.resetForScope(mediafile.id));
-    expect(regionsOf(result.current.phraseSegs.segments)).toEqual(HEBREW);
 
-    let outcome: string | false = '';
+    let outcome: string | false = false;
     await act(async () => {
       outcome = await result.current.resegmentWithParams({} as never);
     });
 
-    expect(outcome).toBe(false);
-    expect(regionsOf(result.current.phraseSegs.segments) ?? []).toEqual([]);
+    expect(outcome).not.toBe(false);
+    expect(regionsOf(result.current.phraseSegs.segments)).toEqual([
+      { start: 0, end: 12, label: '' },
+    ]);
+    expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the segments when the player could not auto-segment', async () => {
-    const playerRef = {
-      current: { isReady: () => true, getRegionsJson: () => '{}' },
-    } as unknown as React.RefObject<WSAudioPlayerControls | null>;
+  it('stretches a partial single segment to the full length', async () => {
+    const playerRef = playerWith(
+      '{"params":{},"regions":[{"start":0,"end":8,"label":"1"}]}'
+    );
+    const { result } = renderHook(() =>
+      useGuidedPhraseSegments(mediafile, playerRef, {
+        namedRegion: phraseBtBoundaryRegionName('he'),
+      })
+    );
+    await act(async () => {
+      await result.current.resegmentWithParams({} as never);
+    });
+    expect(regionsOf(result.current.phraseSegs.segments)).toEqual([
+      { start: 0, end: 12, label: '1' },
+    ]);
+  });
+
+  it('keeps the segments when there is no usable duration', async () => {
+    const playerRef = playerWith(emptyJson, 0);
     const { result } = renderHook(() =>
       useGuidedPhraseSegments(mediafile, playerRef, {
         namedRegion: phraseBtBoundaryRegionName('he'),
       })
     );
     act(() => result.current.resetForScope(mediafile.id));
-
+    let outcome: string | false = '';
     await act(async () => {
-      await result.current.resegmentWithParams({} as never);
+      outcome = await result.current.resegmentWithParams({} as never);
+    });
+    expect(outcome).toBe(false);
+    expect(regionsOf(result.current.phraseSegs.segments)).toEqual(HEBREW);
+  });
+
+  it('first open with no silence sets up one segment', async () => {
+    const blank = {
+      id: 'mf-blank',
+      type: 'mediafile',
+      attributes: { segments: '[]' },
+      relationships: {},
+    } as unknown as MediaFileD;
+    const playerRef = playerWith(emptyJson);
+    const { result } = renderHook(() =>
+      useGuidedPhraseSegments(blank, playerRef, {
+        namedRegion: phraseBtBoundaryRegionName('he'),
+      })
+    );
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.ensureSegments();
+    });
+    expect(ok).toBe(true);
+    expect(regionsOf(result.current.phraseSegs.segments)).toEqual([
+      { start: 0, end: 12, label: '' },
+    ]);
+  });
+
+  describe('reopening a single segment that equals the verse', () => {
+    const wholeVerse = [{ start: 0, end: 12, label: '1' }];
+    const reopen = async (saved: object) => {
+      const mf = {
+        id: 'mf-verse',
+        type: 'mediafile',
+        attributes: {
+          segments: JSON.stringify([
+            {
+              name: 'Verse',
+              regionInfo: JSON.stringify({ params: {}, regions: wholeVerse }),
+            },
+            {
+              name: phraseBtBoundaryRegionName('he'),
+              regionInfo: JSON.stringify(saved),
+            },
+          ]),
+        },
+        relationships: {},
+      } as unknown as MediaFileD;
+      const playerRef = playerWith(emptyJson);
+      const { result } = renderHook(() =>
+        useGuidedPhraseSegments(mf, playerRef, {
+          namedRegion: phraseBtBoundaryRegionName('he'),
+          constrainAutoSegmentWithVerses: true,
+          shouldReseedFromVerses: true,
+        })
+      );
+      await act(async () => {
+        await result.current.ensureSegments();
+      });
+      return playerRef.current as unknown as { runAutoSegment: jest.Mock };
+    };
+
+    it('does not reseed a user-chosen segment', async () => {
+      const ctrl = await reopen({
+        params: { userSegmented: true },
+        regions: wholeVerse,
+      });
+      expect(ctrl.runAutoSegment).not.toHaveBeenCalled();
     });
 
-    expect(regionsOf(result.current.phraseSegs.segments)).toEqual(HEBREW);
+    it('still reseeds a copy of Mark Verses', async () => {
+      const ctrl = await reopen({ params: {}, regions: wholeVerse });
+      expect(ctrl.runAutoSegment).toHaveBeenCalled();
+    });
   });
 });

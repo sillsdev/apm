@@ -91,7 +91,6 @@ import {
 import { createPhraseSegmentUndoStack } from '../../utils/phraseSegmentUndoStack';
 import Confirm from '../AlertDialog';
 import { Button } from '../../control/Button';
-import { useSnackBar } from '../../hoc/SnackBar';
 
 interface IProps {
   config: GuidedPhraseRecordConfig;
@@ -130,7 +129,6 @@ export function PassageDetailGuidedPhraseRecord({
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const tm: IMediaTabStrings = useSelector(mediaTabSelector, shallowEqual);
   const tt: IMediaTitleStrings = useSelector(mediaTitleSelector, shallowEqual);
-  const { showMessage } = useSnackBar();
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
   const [plan] = useGlobal('plan');
@@ -1183,7 +1181,14 @@ export function PassageDetailGuidedPhraseRecord({
       // onSegment callback, so its render closure is stale (TT-7437, ADR 0012).
       if (recordingActiveRef.current || savingRecordingRef.current) return;
       const regions = getSortedRegions(seg);
-      if (regions.length === 0) return;
+      if (regions.length === 0) {
+        // Removing the only boundary clears the waveform; segments never go
+        // below one, so put the current ones back (TT-7733).
+        playerControlsRef.current?.loadRegionsJson?.(
+          clauseSegStringRef.current
+        );
+        return;
+      }
       // Defense-in-depth only: if an update still changes recorded boundaries,
       // reload the previous regions. Main blocking now happens earlier in
       // useWavesurferRegions (drag, split/merge, and +/- controls; TT-7666).
@@ -1695,10 +1700,6 @@ export function PassageDetailGuidedPhraseRecord({
   ]);
 
   const handleStartRecording = useCallback(() => {
-    if (clauseRegions.length === 0) {
-      showMessage(controlStrings.nothingToRecord);
-      return;
-    }
     setRecordingPassStarted(true);
     recordingPassStartedRef.current = true;
     setHeardIndices([]);
@@ -1728,8 +1729,6 @@ export function PassageDetailGuidedPhraseRecord({
     playCurrentClause,
     snapToClauseStart,
     applyColors,
-    showMessage,
-    controlStrings.nothingToRecord,
   ]);
 
   const handleNextClause = useCallback(async () => {
@@ -1962,7 +1961,7 @@ export function PassageDetailGuidedPhraseRecord({
           onSplitClause={() => void handleSplitClause()}
           onCombineWithNext={() => void handleCombineWithNext()}
           onUndoCombine={() => void handleUndoCombine()}
-          canFewerClauses={!recordingPassStarted}
+          canFewerClauses={!recordingPassStarted && clauseRegions.length > 1}
           canSplitClause={canSplitClause(
             currentIndex,
             clauseRegions,

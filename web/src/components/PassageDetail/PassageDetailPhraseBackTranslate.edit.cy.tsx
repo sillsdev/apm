@@ -30,6 +30,7 @@ import {
   startRecordingPass,
   recordAndSettle,
   clickSegmentUntilSelected,
+  pressHotkey,
 } from '../../../cypress/support/pbtHarness';
 
 const SEGMENTS = SEGMENTS_3;
@@ -164,6 +165,66 @@ describe('PBT segment boundary tools', () => {
     cy.get(PBT.split).should('not.be.disabled').click();
     expectSegmentCount(3);
     unitLabel('0:00', '0:03').should('be.visible');
+  });
+});
+
+describe('PBT Fewer Segments floor (TT-7733)', () => {
+  it('stops at one segment covering the recording, and records against it', () => {
+    // Continuous audio: the silence search finds nothing, the case that used
+    // to leave zero segments.
+    mountPbt({ segments: SEGMENTS, audioBoundaries: [] });
+    waitForPbtReady();
+    // Fewer is disabled once there is only one segment, so click until then.
+    for (let i = 0; i < 6; i++) {
+      cy.get(PBT.fewer).then(($b) => {
+        if (!$b.prop('disabled')) cy.wrap($b).click();
+      });
+      cy.wait(800);
+    }
+    expectSegmentCount(1);
+    cy.get(PBT.fewer).should('be.disabled');
+    startRecordingPass();
+    expectRecordEnabled();
+    recordTake();
+    waitForUploads(1);
+    cy.then(() => {
+      expect(
+        postedTakes()[0].parsedSegments,
+        'take covers the whole recording'
+      ).to.deep.include({ start: 0, end: 11 }); // harness audio: 9s + 2s tail
+    });
+  });
+});
+
+describe('PBT removing the only boundary (TT-7733)', () => {
+  it('keeps the one segment on Ctrl+Down at 1', () => {
+    mountPbt({ segments: SEGMENTS, audioBoundaries: [] });
+    waitForPbtReady();
+    for (let i = 0; i < 6; i++) {
+      cy.get(PBT.fewer).then(($b) => {
+        if (!$b.prop('disabled')) cy.wrap($b).click();
+      });
+      cy.wait(800);
+    }
+    expectSegmentCount(1);
+    // Ctrl+Down skips the (disabled) remove button; at one segment it clears
+    // the waveform.
+    pressHotkey('CTRL+ARROWDOWN');
+    cy.wait(800);
+    expectSegmentCount(1);
+    cy.get(PBT.fewer).should('be.disabled');
+    startRecordingPass();
+    expectRecordEnabled();
+  });
+
+  it('Undo brings back the segments from before a Combine', () => {
+    mountPbt({ segments: SEGMENTS });
+    waitForPbtReady();
+    startRecordingPass();
+    cy.get(PBT.combine).click();
+    expectSegmentCount(2);
+    cy.get('#wsSegmentUndo').click();
+    expectSegmentCount(3);
   });
 });
 
