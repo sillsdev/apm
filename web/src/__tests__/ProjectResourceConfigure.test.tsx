@@ -547,12 +547,6 @@ describe('ProjectResourceConfigure', () => {
       expect(screen.getByText(/Create 3 resources/)).toBeInTheDocument();
     });
 
-    it('labels a flat section whose passage has no reference by its name', () => {
-      const items = setupFlat(['4:10-19', '']);
-      runTest({ media: defMedia, items, bookData });
-      expect(cellText(1)).toEqual(['Lk 4:10-19', 'Sec 2']);
-    });
-
     it('pastes back the segments copied from a flat plan', async () => {
       const writeText = jest.fn(() => Promise.resolve());
       Object.assign(navigator, { clipboard: { writeText } });

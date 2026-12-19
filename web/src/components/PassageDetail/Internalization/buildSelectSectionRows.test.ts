@@ -54,22 +54,39 @@ describe('buildSelectSectionRows', () => {
       isFlat: true,
       organizedBy,
     });
-    // s2's passage has no reference, so it falls back to the section name
-    expect(rows.map((r) => r.name)).toEqual(['Gen 4:1-13', 'Section 2']);
+    // s2's passage has no reference, so s2 is not listed
+    expect(rows.map((r) => r.name)).toEqual(['Gen 4:1-13']);
   });
 
-  it('labels a flat section with no passages by its name', () => {
+  it.each([true, false])(
+    'omits a section with no referenced passages (flat: %s)',
+    (isFlat) => {
+      const rows = buildSelectSectionRows({
+        sections: [section('s1', 1), section('s2', 2)],
+        passages: [
+          passage('p1', 's1', 1, '4:1-13'),
+          passage('p2', 's2', 1, ''),
+        ],
+        bookData: [],
+        planId: 'plan-1',
+        isFlat,
+        organizedBy,
+      });
+      expect(rows.map((r) => r.recId)).toEqual(isFlat ? ['s1'] : ['s1', 'p1']);
+    }
+  );
+
+  it('omits a non-flat passage with no reference', () => {
     const rows = buildSelectSectionRows({
       sections: [section('s1', 1)],
-      passages: [],
+      passages: [passage('p1', 's1', 1, ''), passage('p2', 's1', 2, '4:1-13')],
       bookData: [],
       planId: 'plan-1',
-      isFlat: true,
+      isFlat: false,
       organizedBy,
     });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].name).toBe('Section 1');
-    expect(rows[0].passages).toBe('0');
+    expect(rows.map((r) => r.recId)).toEqual(['s1', 'p2']);
+    expect(rows[0].passages).toBe('1');
   });
 
   it('labels a non-flat section by its name', () => {

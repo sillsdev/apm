@@ -40,8 +40,8 @@ import { findRecord } from '../../../crud/tryFindRecord';
 import { related } from '../../../crud/related';
 import { useOrganizedBy } from '../../../crud/useOrganizedBy';
 import { sectionLabel } from '../../../crud/section';
-import { passageRefText } from '../../../crud/passage';
-import { findFlatSectionRefPassage } from '../../../crud/flatSectionReference';
+import { passageCompare, passageRefText } from '../../../crud/passage';
+import { passagesForSection } from '../../../crud/passagesForSection';
 import { isChunkRow } from './isChunkRow';
 import {
   resourceSelector,
@@ -278,14 +278,20 @@ export const ProjectResourceConfigure = (props: IProps) => {
   // The Reference cell shows and stores the same text: it is what copy writes,
   // what paste matches rows by, and the chunk's name when Title is blank. A
   // passage row (or a flat section, whose reference lives on its passage) uses
-  // the passage reference; any other section, or a passage with no reference,
-  // uses the section name. Never blank: writeResources skips blank rows.
+  // the passage reference; a non-flat section uses its name. Only passages with
+  // a reference (and sections that have one) reach this table.
   // TODO What to do about passages with no reference?
   const referenceLabel = (v: IInfo) => {
     if (!v.section) return '';
+    const plan = findRecord(memory, 'plan', related(v.section, 'plan'));
     const refPassage =
-      v.passage ?? findFlatSectionRefPassage(memory, v.section);
-    return refPassage?.attributes?.reference
+      v.passage ??
+      (plan?.attributes?.flat
+        ? passagesForSection(memory, v.section.id)
+            .filter((p) => Boolean(p.attributes?.reference))
+            .sort(passageCompare)[0]
+        : undefined);
+    return refPassage
       ? passageRefText(refPassage, bookData).trim()
       : sectionLabel(v.section, organizedBy);
   };
