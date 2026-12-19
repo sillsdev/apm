@@ -256,6 +256,9 @@ export function useGuidedPhraseSegments(
       const count = await ctrl.runAutoSegment?.(params);
       let regionJson = ctrl.getRegionsJson?.() ?? '{}';
       if (!hasPhraseRegions(regionJson) && (count ?? 0) <= 0) {
+        // The run already cleared the player; keep state in step so nobody
+        // records against segments the waveform no longer shows (TT-7733).
+        if (count !== undefined) setPhraseSegsForCurrentMedia(regionJson);
         return false;
       }
       try {
