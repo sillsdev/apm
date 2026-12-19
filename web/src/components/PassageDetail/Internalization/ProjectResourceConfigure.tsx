@@ -17,7 +17,6 @@ import {
   SectionResource,
   BookName,
   IState,
-  Passage,
 } from '../../../model';
 import {
   Box,
@@ -41,8 +40,8 @@ import { findRecord } from '../../../crud/tryFindRecord';
 import { related } from '../../../crud/related';
 import { useOrganizedBy } from '../../../crud/useOrganizedBy';
 import { sectionLabel } from '../../../crud/section';
-import { passageRefText } from '../../../crud/passage';
-import { findFlatSectionRefPassage } from '../../../crud/flatSectionReference';
+import { passageCompare, passageRefText } from '../../../crud/passage';
+import { passagesForSection } from '../../../crud/passagesForSection';
 import { isChunkRow } from './isChunkRow';
 import {
   resourceSelector,
@@ -53,7 +52,7 @@ import { shallowEqual, useSelector } from 'react-redux';
 import { useProjectResourceSave } from './useProjectResourceSave';
 import { chunkDisplayName, readChunkTitle } from './chunkNaming';
 import { useProjectSegmentSave } from './useProjectSegmentSave';
-import { useFullReference, IInfo } from './useFullReference';
+import { IInfo } from './chunkRowInfo';
 import { useSnackBar } from '../../../hoc/SnackBar';
 import { Button, ActionRow, LightTooltip, rowSx } from '../../../control';
 import { RecordIdentity, RecordTransformBuilder } from '@orbit/records';
@@ -179,17 +178,6 @@ const ProjectResourceTable = ({ className, children }: ISheetRendererProps) => (
 
 interface ICell {
   value: any;
-  /**
-   * When set, the cell shows a localized label derived from this row's
-   * passage/section at render time (see `handleValueRenderer`) instead of
-   * `value`. Kept as the source (not a pre-rendered string) so the label
-   * follows a runtime language change; `value` keeps the original reference
-   * string used to build the saved resource topic.
-   */
-  info?: IInfo;
-  /** Flat-plan section row: the passage holding the section's reference. */
-  // Not worried about staleness: the user can't change passages while this dialog is open.
-  refPassage?: Passage;
   readOnly?: boolean;
   width?: number;
   className?: string;
@@ -244,7 +232,6 @@ export const ProjectResourceConfigure = (props: IProps) => {
   const dataRef = useRef<ICell[][]>([]);
   const infoRef = useRef<IInfo[]>([]);
   const segmentsRef = useRef('{}');
-  const fullReference = useFullReference(props.bookData);
   const t: IPassageDetailArtifactsStrings = useSelector(
     resourceSelector,
     shallowEqual
@@ -257,9 +244,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
   const { getOrganizedBy } = useOrganizedBy();
   const organizedBy = getOrganizedBy(true);
   const reduxBookData = useSelector((state: IState) => state.books.bookData);
-  // Match useFullReference's book-data resolution so the display label uses the
-  // same source as the (unchanged) stored reference.
-  const labelBookData = props.bookData ?? reduxBookData;
+  const bookData = props.bookData ?? reduxBookData;
   const [saving, setSaving] = useState(false);
   const projectResourceSave = useProjectResourceSave();
   const projectSegmentSave = useProjectSegmentSave();
@@ -289,6 +274,27 @@ export const ProjectResourceConfigure = (props: IProps) => {
           className: first ? 'cTitle' : cClass[i],
         }) as ICell
     );
+
+  // The Reference cell shows and stores the same text: it is what copy writes,
+  // what paste matches rows by, and the chunk's name when Title is blank. A
+  // passage row (or a flat section, whose reference lives on its passage) uses
+  // the passage reference; a non-flat section uses its name. Only passages with
+  // a reference (and sections that have one) reach this table.
+  // TODO What to do about passages with no reference?
+  const referenceLabel = (v: IInfo) => {
+    if (!v.section) return '';
+    const plan = findRecord(memory, 'plan', related(v.section, 'plan'));
+    const refPassage =
+      v.passage ??
+      (plan?.attributes?.flat
+        ? passagesForSection(memory, v.section.id)
+            .filter((p) => Boolean(p.attributes?.reference))
+            .sort(passageCompare)[0]
+        : undefined);
+    return refPassage
+      ? passageRefText(refPassage, bookData).trim()
+      : sectionLabel(v.section, organizedBy);
+  };
 
   const emptyTable = () => [
     rowCells([t.startStop, t.reference, t.title], true),
@@ -334,18 +340,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
               })
             : undefined;
         const title = readChunkTitle(chunkMedia?.attributes.segments);
-        // `value` keeps the original reference (feeds the saved topic, copy, and
-        // paste-matching); `info` drives the localized row label rendered on
-        // screen, recomputed per render so it tracks language changes.
-        const cells = rowCells(['', fullReference(v), title]);
-        cells[ColName.Ref].info = v;
-        if (!v.passage) {
-          cells[ColName.Ref].refPassage = findFlatSectionRefPassage(
-            memory,
-            v.section
-          );
-        }
-        newData.push(cells);
+        newData.push(rowCells(['', referenceLabel(v), title]));
       });
       infoRef.current = newInfo;
       setData(newData);
@@ -520,15 +515,23 @@ export const ProjectResourceConfigure = (props: IProps) => {
         }
       }
     }
-    const refMap = new Map<string, string[]>();
+    // References can repeat (two sections with the same name, or the same verse
+    // range in two sections), so match repeats in order: the nth grid row with a
+    // reference takes the nth pasted line with that reference.
+    const refMap = new Map<string, string[][]>();
     rawData.forEach((row) => {
-      refMap.set(isCol0Ref ? row[0] : row[1], row);
+      const ref = (isCol0Ref ? row[0] : row[1])?.trim();
+      if (!ref) return;
+      refMap.set(ref, [...(refMap.get(ref) ?? []), row]);
     });
+    const refUsed = new Map<string, number>();
     let changed = false;
     const newData = data.map((row, i) => {
       if (i === 0) return row;
       const ref = row[ColName.Ref].value.trim();
-      const raw = refMap.get(ref);
+      const n = refUsed.get(ref) ?? 0;
+      refUsed.set(ref, n + 1);
+      const raw = refMap.get(ref)?.[n];
       if (!raw) return row;
       changed = true;
       if (rawWidth === 3) return rowCells(raw);
@@ -653,18 +656,7 @@ export const ProjectResourceConfigure = (props: IProps) => {
     setSuffix(e.target.value);
   };
 
-  // Reference cells carry their row's `info`; derive the localized label here so
-  // it recomputes on each render and follows a runtime language change. Fall
-  // back to the stored description (`cell.value`, also used for copy/paste and
-  // the saved topic) so a row with missing info never shows a blank cell.
-  const handleValueRenderer = (cell: ICell) => {
-    if (!cell.info) return cell.value;
-    const refPassage = cell.info.passage ?? cell.refPassage;
-    const label = refPassage
-      ? passageRefText(refPassage, labelBookData)
-      : sectionLabel(cell.info.section, organizedBy);
-    return label || cell.value;
-  };
+  const handleValueRenderer = (cell: ICell) => cell.value;
 
   return (
     <Box

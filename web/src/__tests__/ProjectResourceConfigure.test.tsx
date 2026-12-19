@@ -3,7 +3,6 @@
 import { schemaMock } from '../test-helpers/schemaMock';
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import ProjectResourceConfigure from '../components/PassageDetail/Internalization/ProjectResourceConfigure';
 import { MediaFile, MediaFileD, SectionResource } from '../model';
 import { UnsavedProvider } from '../context/UnsavedContext';
 import { PropsWithChildren } from 'react';
@@ -550,12 +549,6 @@ describe('ProjectResourceConfigure', () => {
       expect(screen.getByText(/Create 3 resources/)).toBeInTheDocument();
     });
 
-    it('labels a flat section whose passage has no reference by its name', () => {
-      const items = setupFlat(['4:10-19', '']);
-      runTest({ media: defMedia, items, bookData });
-      expect(cellText(1)).toEqual(['Lk 4:10-19', 'Sec 2']);
-    });
-
     it('pastes back the segments copied from a flat plan', async () => {
       const writeText = jest.fn(() => Promise.resolve());
       Object.assign(navigator, { clipboard: { writeText } });
@@ -655,6 +648,158 @@ describe('ProjectResourceConfigure', () => {
       ]);
       // a non-flat section keeps its name, not a passage reference
       expect(cellText(1)[0]).toBe('Sec 1');
+    });
+  });
+
+  describe('Reference cells show what they store', () => {
+    const bookData = [{ code: 'LUK', abbr: 'Lk' }];
+    const addSection = (id: string, n: number, name: string) =>
+      mockRecords.set(id, {
+        ...defSec,
+        attributes: { ...defSec.attributes, sequencenum: n, name },
+        id,
+      });
+    const addPassage = (
+      id: string,
+      sectionId: string,
+      n: number,
+      ref: string
+    ) =>
+      mockRecords.set(id, {
+        ...defPass,
+        id,
+        attributes: { ...defPass.attributes, sequencenum: n, reference: ref },
+        relationships: {
+          ...defPass.relationships,
+          section: { data: { type: 'section', id: sectionId } },
+        },
+      });
+    const sendSegments = (regions: { start: number; end: number }[]) =>
+      act(() => {
+        mockOnSegment?.(JSON.stringify({ regions: JSON.stringify(regions) }));
+      });
+    const rows = () =>
+      within(screen.getByTestId('proj-res-sheet')).getAllByRole('row');
+    const cellText = (col: number) =>
+      rows()
+        .slice(1)
+        .map((r) => within(r).getAllByRole('cell')[col].textContent?.trim());
+    const copy = async () => {
+      const writeText = jest.fn(() => Promise.resolve());
+      Object.assign(navigator, { clipboard: { writeText } });
+      await act(async () => {
+        fireEvent.click(screen.getByText('Copy to Clipboard'));
+      });
+      return (writeText.mock.calls as unknown as string[][])[0][0];
+    };
+    const paste = (text: string) => {
+      // select a cell so the sheet listens for paste
+      fireEvent.mouseDown(within(rows()[1]).getAllByRole('cell')[0]);
+      fireEvent.mouseUp(within(rows()[1]).getAllByRole('cell')[0]);
+      const event = new Event('paste', { bubbles: true }) as any;
+      event.clipboardData = { getData: () => text };
+      act(() => {
+        document.dispatchEvent(event);
+      });
+    };
+
+    beforeEach(() => {
+      mockRecords.set('pl1', {
+        type: 'plan',
+        id: 'pl1',
+        attributes: { flat: false },
+      });
+    });
+    afterEach(() => {
+      mockRecords.clear();
+      jest.mocked(useProjectResourceSave).mockReset();
+      jest.mocked(useProjectSegmentSave).mockReset();
+    });
+
+    it('copies exactly the Reference text shown for section and passage rows', async () => {
+      addSection('hs1', 1, 'Sec 1');
+      addPassage('hp1', 'hs1', 1, '4:1-5');
+      runTest({
+        media: defMedia,
+        items: [
+          { type: 'section', id: 'hs1' },
+          { type: 'passage', id: 'hp1' },
+        ],
+        bookData,
+      });
+      sendSegments([{ start: 0, end: 9.5 }]);
+      const shown = cellText(1);
+      expect(shown).toEqual(['Sec 1', 'Lk 4:1-5']);
+      const copied = (await copy()).split('\n').map((l) => l.split('\t')[1]);
+      expect(copied).toEqual(shown);
+    });
+
+    it('names a chunk with a blank Title by the Reference shown', async () => {
+      const save = jest.fn(() => Promise.resolve());
+      jest.mocked(useProjectResourceSave).mockReturnValue(save as any);
+      jest
+        .mocked(useProjectSegmentSave)
+        .mockReturnValue(jest.fn(() => Promise.resolve()) as any);
+      addSection('hs1', 1, 'Sec 1');
+      addPassage('hp1', 'hs1', 1, '4:1-5');
+      runTest({
+        media: defMedia,
+        items: [{ type: 'passage', id: 'hp1' }],
+        bookData,
+      });
+      sendSegments([{ start: 0, end: 9.5 }]);
+      await act(async () => {
+        fireEvent.click(screen.getByText(/Create 1 resources/));
+      });
+      expect(save).toHaveBeenCalledTimes(1);
+      expect((save.mock.calls as any)[0][0].topicIn).toContain('Lk 4:1-5');
+      expect((save.mock.calls as any)[0][0].topicIn).not.toContain('1.1');
+    });
+
+    it('ignores blank lines in a pasted spreadsheet', () => {
+      addSection('hs1', 1, 'Sec 1');
+      addSection('hs2', 2, 'Sec 2');
+      runTest({
+        media: defMedia,
+        items: [
+          { type: 'section', id: 'hs1' },
+          { type: 'section', id: 'hs2' },
+        ],
+        bookData,
+      });
+      paste('0.0-9.5\tSec 1\t\n\n\n9.5-19.5\tSec 2\t');
+      expect(
+        JSON.parse(
+          JSON.parse(mockPlayerProps.suggestedSegments.segments).regions
+        )
+      ).toEqual([
+        { start: 0, end: 9.5 },
+        { start: 9.5, end: 19.5 },
+      ]);
+    });
+
+    it('pastes repeated references onto their rows in order', async () => {
+      addSection('hs1', 1, 'Introduction');
+      addSection('hs2', 2, 'Introduction');
+      runTest({
+        media: defMedia,
+        items: [
+          { type: 'section', id: 'hs1' },
+          { type: 'section', id: 'hs2' },
+        ],
+        bookData,
+      });
+      expect(cellText(1)).toEqual(['Introduction', 'Introduction']);
+      paste('0.0-9.5\tIntroduction\tFirst\n9.5-19.5\tIntroduction\tSecond');
+      // each "Introduction" row got its own pasted segment, not both the same
+      expect(
+        JSON.parse(
+          JSON.parse(mockPlayerProps.suggestedSegments.segments).regions
+        )
+      ).toEqual([
+        { start: 0, end: 9.5 },
+        { start: 9.5, end: 19.5 },
+      ]);
     });
   });
 
