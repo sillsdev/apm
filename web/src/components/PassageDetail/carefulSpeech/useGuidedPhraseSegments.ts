@@ -20,6 +20,34 @@ import { MediaFileD } from '../../../model';
 import { useProjectSegmentSave } from '../Internalization/useProjectSegmentSave';
 import { SuggestedSegments } from '../../../business/player/usePlayerLogic';
 
+/** True when the user chose these boundaries (Fewer/More, edits), as opposed
+ *  to a copy of Mark Verses; those must survive reopening (TT-7733). */
+function isUserSegmented(regionJson: string): boolean {
+  try {
+    const parsed = JSON.parse(regionJson) as {
+      params?: { userSegmented?: boolean };
+    };
+    return parsed.params?.userSegmented === true;
+  } catch {
+    return false;
+  }
+}
+
+function markUserSegmented(regionJson: string): string {
+  try {
+    const parsed = JSON.parse(regionJson) as {
+      params?: object;
+      regions?: IRegion[];
+    };
+    return regionsJsonFromList(parsed.regions ?? [], {
+      ...parsed.params,
+      userSegmented: true,
+    });
+  } catch {
+    return regionJson;
+  }
+}
+
 export interface GuidedPhraseSegmentsOptions {
   /** Named-region bucket key (may be `BT:en`, not only NamedRegions enum). */
   namedRegion: string;
@@ -154,6 +182,7 @@ export function useGuidedPhraseSegments(
         return false;
       }
       if (!hasPhraseRegions(regionJson)) return true;
+      if (isUserSegmented(regionJson)) return false;
       const verseJson = getSegments(NamedRegions.Verse, allSegs);
       if (!hasPhraseRegions(verseJson)) return false;
       return regionBoundariesEqual(regionJson, verseJson);
@@ -196,23 +225,12 @@ export function useGuidedPhraseSegments(
           if (!single) return false;
           regionJson = single;
         } else {
-          const count = await ctrl.runAutoSegment?.(
-            boldDefaultSegParams as IRegionParams
-          );
+          await ctrl.runAutoSegment?.(boldDefaultSegParams as IRegionParams);
           regionJson = ctrl.getRegionsJson?.() ?? '{}';
-          if (!hasPhraseRegions(regionJson) && (count ?? 0) <= 0) {
-            // Claude's suggestion for possible future implementation: auto-segment can legitimately yield nothing (e.g. audio
-            // the silence math can't split), and returning false leaves the
-            // 250ms bootstrap poll in PassageDetailGuidedPhraseRecord spinning
-            // forever. Consider falling back to createSingleSegmentJson() here
-            // when getDuration() > 0, and returning false only while the player
-            // has no audio loaded yet.
-            return false;
-          }
-          const toSave = regionsJsonFromList(
-            parseRegions(regionJson).regions,
-            boldDefaultSegParams
-          );
+          const regions = parseRegions(regionJson).regions;
+          // No audio loaded yet: let the caller's bootstrap poll retry.
+          if (regions.length === 0) return false;
+          const toSave = regionsJsonFromList(regions, boldDefaultSegParams);
           regionJson = toSave;
         }
         allSegs =
@@ -249,21 +267,29 @@ export function useGuidedPhraseSegments(
   ]);
 
   const resegmentWithParams = useCallback(
-    async (params: IRegionParams): Promise<string | false> => {
+    async (
+      params: IRegionParams,
+      userSegmented = true
+    ): Promise<string | false> => {
       if (singleSegmentMode) return false;
       const ctrl = controlsRef.current;
       if (!ctrl?.isReady() || !mediafile) return false;
-      const count = await ctrl.runAutoSegment?.(params);
-      let regionJson = ctrl.getRegionsJson?.() ?? '{}';
-      if (!hasPhraseRegions(regionJson) && (count ?? 0) <= 0) {
-        return false;
-      }
+      await ctrl.runAutoSegment?.(params);
+      let regions: IRegion[];
       try {
-        const parsed = JSON.parse(regionJson) as { regions?: IRegion[] };
-        regionJson = regionsJsonFromList(parsed.regions ?? [], params);
+        const parsed = JSON.parse(ctrl.getRegionsJson?.() ?? '{}') as {
+          regions?: IRegion[];
+        };
+        regions = parsed.regions ?? [];
       } catch {
         return false;
       }
+      // No regions (player not ready): never save an empty bucket.
+      if (regions.length === 0) return false;
+      const regionJson = regionsJsonFromList(regions, {
+        ...params,
+        userSegmented,
+      });
       await persistSegmentBucket(namedRegion, regionJson);
       setPhraseSegsForCurrentMedia(regionJson);
       loadRegionsOnPlayer(regionJson);
@@ -299,7 +325,8 @@ export function useGuidedPhraseSegments(
         return single;
       });
     }
-    return resegmentWithParams(boldDefaultSegParams as IRegionParams);
+    // Reset returns to defaults that follow Mark Verses, so not user-segmented.
+    return resegmentWithParams(boldDefaultSegParams as IRegionParams, false);
   }, [
     setPhraseSegsForCurrentMedia,
     singleSegmentMode,
@@ -321,6 +348,6 @@ export function useGuidedPhraseSegments(
     resegmentWithParams,
     resetToDefaultSegments,
     persistPhraseSegments: (regionJson: string) =>
-      persistSegmentBucket(namedRegion, regionJson),
+      persistSegmentBucket(namedRegion, markUserSegmented(regionJson)),
   };
 }

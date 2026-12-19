@@ -30,6 +30,7 @@ import {
   startRecordingPass,
   recordAndSettle,
   clickSegmentUntilSelected,
+  pressHotkey,
 } from '../../../cypress/support/pbtHarness';
 
 const SEGMENTS = SEGMENTS_3;
@@ -164,6 +165,55 @@ describe('PBT segment boundary tools', () => {
     cy.get(PBT.split).should('not.be.disabled').click();
     expectSegmentCount(3);
     unitLabel('0:00', '0:03').should('be.visible');
+  });
+});
+
+describe('PBT Fewer Segments floor (TT-7733)', () => {
+  it('stops at one segment covering the recording, and records against it', () => {
+    // Continuous audio: the silence search finds nothing, the case that used
+    // to leave zero segments.
+    mountPbt({ segments: SEGMENTS, audioBoundaries: [] });
+    waitForPbtReady();
+    // No silence and no Mark Verses: one Fewer press lands on one segment.
+    cy.get(PBT.fewer).click();
+    expectSegmentCount(1);
+    cy.get(PBT.fewer).should('be.disabled');
+    startRecordingPass();
+    expectRecordEnabled();
+    recordTake();
+    waitForUploads(1);
+    cy.then(() => {
+      expect(
+        postedTakes()[0].parsedSegments,
+        'take covers the whole recording'
+      ).to.deep.include({ start: 0, end: 11 }); // harness audio: 9s + 2s tail
+    });
+  });
+});
+
+describe('PBT removing the only boundary (TT-7733)', () => {
+  it('keeps the one segment on Ctrl+Down at 1', () => {
+    mountPbt({ segments: SEGMENTS, audioBoundaries: [] });
+    waitForPbtReady();
+    cy.get(PBT.fewer).click();
+    expectSegmentCount(1);
+    // Ctrl+Down skips the (disabled) remove button; at one segment it clears
+    // the waveform.
+    pressHotkey('CTRL+ARROWDOWN');
+    expectSegmentCount(1);
+    cy.get(PBT.fewer).should('be.disabled');
+    startRecordingPass();
+    expectRecordEnabled();
+  });
+
+  it('Undo brings back the segments from before a Combine', () => {
+    mountPbt({ segments: SEGMENTS });
+    waitForPbtReady();
+    startRecordingPass();
+    cy.get(PBT.combine).click();
+    expectSegmentCount(2);
+    cy.get('#wsSegmentUndo').click();
+    expectSegmentCount(3);
   });
 });
 
