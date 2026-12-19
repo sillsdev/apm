@@ -3,7 +3,6 @@
 import { schemaMock } from '../test-helpers/schemaMock';
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import ProjectResourceConfigure from '../components/PassageDetail/Internalization/ProjectResourceConfigure';
 import { MediaFile, MediaFileD, SectionResource } from '../model';
 import { UnsavedProvider } from '../context/UnsavedContext';
 import { PropsWithChildren } from 'react';
