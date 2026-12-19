@@ -39,7 +39,7 @@ jest.mock('../selector', () => ({
 jest.mock('../utils', () => ({
   infoMsg: jest.fn((err: Error, msg: string) => ({ err, msg })),
   logError: jest.fn(),
-  Severity: { error: 'error' },
+  Severity: { error: 'error', info: 'info' },
 }));
 
 jest.mock('../context/TokenProvider', () => ({
@@ -51,9 +51,16 @@ jest.mock('../utils/logErrorService', () => ({
   Severity: { info: 0, error: 1, retry: 2 },
 }));
 
-jest.mock('./convertToWebM', () => ({
-  DEFAULT_COMPRESSED_MIME: 'audio/ogg;codecs=opus',
-  convertToFormat: (blob: Blob) => Promise.resolve(blob),
+const mockCompressAudioFile = jest.fn(
+  (file: File, _mimeType?: string, _onError?: (err: Error) => void) =>
+    Promise.resolve(file)
+);
+jest.mock('../utils/compressAudioFile', () => ({
+  compressAudioFile: (
+    file: File,
+    mimeType?: string,
+    onError?: (err: Error) => void
+  ) => mockCompressAudioFile(file, mimeType, onError),
 }));
 
 let mockMediaFiles: MediaFileD[] = [];
@@ -183,6 +190,7 @@ describe('useMediaUpload', () => {
     afterUploadCb: jest.Mock;
     beforeUpload?: () => Promise<void>;
     pendingRestore?: () => unknown;
+    mimeType?: string;
   }) {
     const { renderHook } = require('@testing-library/react');
     const { useMediaUpload } = require('./useMediaUpload');
@@ -196,6 +204,7 @@ describe('useMediaUpload', () => {
         pendingRestore: props.pendingRestore,
         afterUploadCb: props.afterUploadCb,
         beforeUpload: props.beforeUpload,
+        mimeType: props.mimeType,
       })
     );
   }
@@ -257,6 +266,50 @@ describe('useMediaUpload', () => {
       '1 of 1 files uploaded successfully.'
     );
     expect(afterUploadCb).toHaveBeenCalledWith('media-1');
+  });
+
+  it('uploads each file as compressAudioFile returns it for the mimeType', async () => {
+    const compressed = makeFile('rec.ogg');
+    mockCompressAudioFile.mockResolvedValueOnce(compressed);
+    const { result } = renderUploadHook({
+      artifactId: null,
+      passageId: 'psg-1',
+      afterUploadCb: jest.fn().mockResolvedValue(undefined),
+      mimeType: 'audio/ogg',
+    });
+
+    void result.current([makeFile()]);
+    const nextUpload = await waitForNextUpload();
+
+    expect(mockCompressAudioFile).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'rec.webm' }),
+      'audio/ogg',
+      expect.any(Function)
+    );
+    const uploadProps = (nextUpload as jest.Mock).mock.calls.at(-1)![0];
+    expect(uploadProps.files[0]).toBe(compressed);
+    expect(uploadProps.record.originalFile).toBe('rec.ogg');
+  });
+
+  it('logs a failed conversion at info level', async () => {
+    const { logError } = jest.requireMock('../utils') as {
+      logError: jest.Mock;
+    };
+    const convertError = new Error('convert failed');
+    mockCompressAudioFile.mockImplementationOnce((file, _mimeType, onError) => {
+      onError?.(convertError);
+      return Promise.resolve(file);
+    });
+    const { result } = renderUploadHook({
+      artifactId: null,
+      passageId: 'psg-1',
+      afterUploadCb: jest.fn().mockResolvedValue(undefined),
+    });
+
+    void result.current([makeFile()]);
+    await waitForNextUpload();
+
+    expect(logError).toHaveBeenCalledWith('info', mockReporter, convertError);
   });
 
   it('pulls the mediafile before afterUploadCb, and only once', async () => {

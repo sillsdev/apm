@@ -193,6 +193,12 @@ describe('TeamCheckReference', () => {
   // the resource and the restore effect re-selected it, restarting it and
   // remounting the player on every cycle — the "blinking" QA reported. The
   // player now rewinds itself at the end, so nothing here reacts to it.
+  it('TT-7986: the reference player offers a playback speed button', () => {
+    storedResourceInLocalStorage();
+    renderWithContext({ rowData: [storedRow] });
+    expect(MinimalAudioPlayerMock.mock.calls.at(-1)[0].allowSpeed).toBe(true);
+  });
+
   it('TT-7005: keeps the finished resource loaded so play replays it', () => {
     jest.useFakeTimers();
     storedResourceInLocalStorage();

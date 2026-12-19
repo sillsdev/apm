@@ -69,7 +69,9 @@ export function TeamCheckReference() {
         {referenceRank ? (
           <CompareReferenceText key={passage.id} rank={referenceRank} />
         ) : (
-          playId && <MinimalAudioPlayer srcMediaId={playId} clip={clip} />
+          playId && (
+            <MinimalAudioPlayer srcMediaId={playId} clip={clip} allowSpeed />
+          )
         )}
       </StyledGrid>
     </Grid>
