@@ -80,6 +80,7 @@ import {
   hasInterruptedQueueRewrite,
   ignoreRemovedFromQueue,
   recoverItfQueueRewrite,
+  replayQueueToEmpty,
 } from './utils/remoteQueueHold';
 type StategyError = (...args: unknown[]) => unknown;
 
@@ -459,6 +460,8 @@ const sourcesImpl = async (
   let pullAfterItf = false;
   /** Upload Pending takes a confirmed startup ITF carried (web). */
   let itfTakes: string[] = [];
+  /** TT-7904: a due snapshot waits for queued edits no ITF could carry. */
+  let snapshotDeferred = false;
   /** Sends the startup ITFs the steps name; see sendStartupItfs. */
   const sendStartupSteps = async (steps: StartupItfSteps) => {
     const sent = await sendStartupItfs({
@@ -470,9 +473,10 @@ const sourcesImpl = async (
       errorReporter,
       steps,
     });
-    syncReport = sent.report;
-    pullAfterItf = sent.sent;
-    itfTakes = sent.uploadPendingKeys ?? [];
+    syncReport = sent.report ?? syncReport;
+    pullAfterItf = pullAfterItf || sent.sent;
+    itfTakes = [...itfTakes, ...(sent.uploadPendingKeys ?? [])];
+    snapshotDeferred = sent.snapshotDeferred ?? false;
   };
   if (!offline && isElectron) {
     // Go Online clears authId so goRemote is usually true; that skips the
@@ -534,6 +538,19 @@ const sourcesImpl = async (
         remote.requestQueue?.length
       );
       await orbitReset(remote, setOrbitRetries);
+    }
+    // TT-7904: the snapshot also holds the edits just replayed per item, so
+    // it goes only once they are all on the server (offline-sync-rules C1,
+    // C3); a replay that stops leaves it due for the next start.
+    if (snapshotDeferred) {
+      if (await replayQueueToEmpty(remote.requestQueue))
+        await sendStartupSteps({ queue: false, snapshot: true });
+      else
+        logError(
+          Severity.info,
+          errorReporter,
+          'startup snapshot ITF waits: the queue replay stopped'
+        );
     }
     // TT-7913: the startup ITF's rows come down now, so a record made
     // offline takes over its server copy before the user sees it.

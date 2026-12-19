@@ -28,7 +28,9 @@ export interface StartupItfSteps {
 
 /** TT-7913: desktop online start: queue ITF for a backlog of N or more (R2);
  * snapshot ITF for offline mode (an empty queue is an older flag meaning it).
- * Both go queue first, in edit order. See docs/offline-sync.md */
+ * Both go queue first, in edit order. A due snapshot also carries the edits
+ * still queued, so then the queue goes as an ITF at any size (TT-7904,
+ * offline-sync-rules C1, C3). See docs/offline-sync.md */
 export const startupItfSteps = ({
   queued,
   takes,
@@ -38,7 +40,7 @@ export const startupItfSteps = ({
   takes: number;
   snapshotDue: boolean;
 }): StartupItfSteps => ({
-  queue: queued > 0 && isCatchUpBacklog(queued + takes),
+  queue: queued > 0 && (snapshotDue || isCatchUpBacklog(queued + takes)),
   snapshot: queued === 0 || snapshotDue,
 });
 
@@ -74,6 +76,10 @@ export interface StartupItfsResult {
   /** TT-7904: Upload Pending takes the confirmed imports carried; web settles
    * them when the pull brings their server rows (settleUploadPendingFromItf) */
   uploadPendingKeys?: string[];
+  /** TT-7904: the snapshot was not sent because queued edits no ITF could
+   * carry are left. Send it once their per-item replay empties the queue;
+   * until then it stays due. */
+  snapshotDeferred?: boolean;
 }
 
 const reportRows = (report: string | undefined): unknown[] => {
@@ -81,6 +87,9 @@ const reportRows = (report: string | undefined): unknown[] => {
   const rows: unknown = JSON.parse(report);
   return Array.isArray(rows) ? rows : [];
 };
+
+const isQueueEmpty = (remote: JSONAPISource | undefined) =>
+  (remote?.requestQueue?.length ?? 0) === 0;
 
 /** TT-7913: sent from Sources before the held queue's next query, so it can't
  * wait for ImportTab. Flags clear only on server confirmation; a cancel or
@@ -126,7 +135,16 @@ export async function sendStartupItfs({
             exportOf(kind),
             signal
           );
-          if (!file) continue;
+          if (!file) {
+            // The snapshot would also carry these edits, and their replay
+            // after it would send a create twice and an older edit last.
+            if (kind === 'queue' && steps.snapshot && !isQueueEmpty(remote))
+              return {
+                value: { ...result(), snapshotDeferred: true },
+                outcome: sent ? 'sent' : 'idle',
+              };
+            continue;
+          }
           step('uploading', base + span * 0.1);
           const report = await unlessCancelled(
             uploadItfSync({

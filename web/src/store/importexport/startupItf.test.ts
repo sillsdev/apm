@@ -152,9 +152,11 @@ describe('startupItfSteps (TT-7913)', () => {
     expect(startupItfSteps({ queued: N, takes: 0, snapshotDue: true })).toEqual(
       { queue: true, snapshot: true }
     );
-    // Below N the queue replays; the snapshot still goes.
+    // TT-7904: below N too. The snapshot also carries the edits still
+    // queued, so a per-item replay after it would send a create twice and an
+    // older edit last (offline-sync-rules C1, C3).
     expect(startupItfSteps({ queued: 1, takes: 0, snapshotDue: true })).toEqual(
-      { queue: false, snapshot: true }
+      { queue: true, snapshot: true }
     );
   });
 
@@ -384,6 +386,24 @@ describe('sendStartupItfs (TT-7913)', () => {
     expect(needItfSync()).toBe(true);
     expect(mockLogError).toHaveBeenCalled();
     expect(isRemoteQueueHeld()).toBe(false);
+  });
+
+  it('sends no snapshot while queued edits no ITF could carry are left', async () => {
+    // TT-7904: they replay per item first; the snapshot follows once the
+    // queue is empty (Sources), else stays due.
+    markOfflineModeItf();
+    const { send, ids } = setup();
+    mockBuild.mockResolvedValue(undefined);
+    mockSnapshot.mockResolvedValue(snapshotFile);
+    expect(await send({ queue: true, snapshot: true })).toEqual({
+      sent: false,
+      report: undefined,
+      snapshotDeferred: true,
+    });
+    expect(mockSnapshot).not.toHaveBeenCalled();
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(ids()).toEqual(['t1', 't2']);
+    expect(needSnapshotItf()).toBe(true);
   });
 
   it('sends nothing and clears the flag when the queue has nothing to import', async () => {
