@@ -1,6 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
 import {
-  atLeastWholeRecording,
   clauseIndexForRegion,
   preservesRecordedBoundaries,
   regionBoundariesEqual,
@@ -84,34 +83,5 @@ describe('clauseIndexForRegion', () => {
   it('matches within tolerance and returns -1 when no clause lines up', () => {
     expect(clauseIndexForRegion({ start: 10.02, end: 19.98 }, regions)).toBe(1);
     expect(clauseIndexForRegion({ start: 12, end: 18 }, regions)).toBe(-1);
-  });
-});
-
-describe('atLeastWholeRecording (TT-7733)', () => {
-  const two = [
-    { start: 0, end: 4, label: '' },
-    { start: 4, end: 10, label: '' },
-  ];
-  it('passes two or more regions through', () => {
-    expect(atLeastWholeRecording(two, 10)).toBe(two);
-  });
-  it('turns no regions into one covering the recording', () => {
-    expect(atLeastWholeRecording([], 10)).toEqual([
-      { start: 0, end: 10, label: '' },
-    ]);
-  });
-  it('stretches a partial single region, keeping its label', () => {
-    expect(
-      atLeastWholeRecording([{ start: 0, end: 8, label: '1' }], 10)
-    ).toEqual([{ start: 0, end: 10, label: '1' }]);
-  });
-  it('leaves a full single region as is', () => {
-    expect(
-      atLeastWholeRecording([{ start: 0, end: 10, label: '' }], 10)
-    ).toEqual([{ start: 0, end: 10, label: '' }]);
-  });
-  it('returns the input when there is no duration', () => {
-    const none: never[] = [];
-    expect(atLeastWholeRecording(none, 0)).toBe(none);
   });
 });

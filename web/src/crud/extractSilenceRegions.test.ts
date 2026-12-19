@@ -83,6 +83,19 @@ describe('extractSilenceRegions', () => {
     expect(regions[2]!.end).toBe(durationSec);
   });
 
+  it('returns the whole recording as one region when no silence is found', () => {
+    const peaks = new Array(1000).fill(0.5);
+    expect(extractSilenceRegions(peaks, 12, {} as IRegionParams)).toEqual([
+      { start: 0, end: 12 },
+    ]);
+  });
+
+  it('returns nothing when there is no duration', () => {
+    expect(extractSilenceRegions([0.5, 0.5], 0, {} as IRegionParams)).toEqual(
+      []
+    );
+  });
+
   it('does not stretch boundaries when render peaks are shorter than the requested count', () => {
     const durationSec = 300;
     const sampleRate = 100;

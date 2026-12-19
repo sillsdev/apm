@@ -12,7 +12,6 @@ import {
 } from '../../../utils/namedSegments';
 import { boldDefaultSegParams } from './boldCarefulSpeechSegParams';
 import {
-  atLeastWholeRecording,
   hasPhraseRegions,
   regionBoundariesEqual,
   regionsJsonFromList,
@@ -228,11 +227,7 @@ export function useGuidedPhraseSegments(
         } else {
           await ctrl.runAutoSegment?.(boldDefaultSegParams as IRegionParams);
           regionJson = ctrl.getRegionsJson?.() ?? '{}';
-          const duration = ctrl.getDuration?.() ?? 0;
-          const regions = atLeastWholeRecording(
-            parseRegions(regionJson).regions,
-            duration
-          );
+          const regions = parseRegions(regionJson).regions;
           // No audio loaded yet: let the caller's bootstrap poll retry.
           if (regions.length === 0) return false;
           const toSave = regionsJsonFromList(regions, boldDefaultSegParams);
@@ -272,12 +267,14 @@ export function useGuidedPhraseSegments(
   ]);
 
   const resegmentWithParams = useCallback(
-    async (params: IRegionParams): Promise<string | false> => {
+    async (
+      params: IRegionParams,
+      userSegmented = true
+    ): Promise<string | false> => {
       if (singleSegmentMode) return false;
       const ctrl = controlsRef.current;
       if (!ctrl?.isReady() || !mediafile) return false;
       await ctrl.runAutoSegment?.(params);
-      const duration = ctrl.getDuration?.() ?? 0;
       let regions: IRegion[];
       try {
         const parsed = JSON.parse(ctrl.getRegionsJson?.() ?? '{}') as {
@@ -287,13 +284,11 @@ export function useGuidedPhraseSegments(
       } catch {
         return false;
       }
-      // Fewer Segments never goes below one: no usable result means the whole
-      // recording as a single segment, saved like any other (TT-7733).
-      regions = atLeastWholeRecording(regions, duration);
+      // No regions (player not ready): never save an empty bucket.
       if (regions.length === 0) return false;
       const regionJson = regionsJsonFromList(regions, {
         ...params,
-        userSegmented: true,
+        userSegmented,
       });
       await persistSegmentBucket(namedRegion, regionJson);
       setPhraseSegsForCurrentMedia(regionJson);
@@ -330,7 +325,8 @@ export function useGuidedPhraseSegments(
         return single;
       });
     }
-    return resegmentWithParams(boldDefaultSegParams as IRegionParams);
+    // Reset returns to defaults that follow Mark Verses, so not user-segmented.
+    return resegmentWithParams(boldDefaultSegParams as IRegionParams, false);
   }, [
     setPhraseSegsForCurrentMedia,
     singleSegmentMode,
