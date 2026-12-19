@@ -323,6 +323,48 @@ describe('collectQueueChanges', () => {
     expect(taskIds).toEqual(['t1']);
   });
 
+  it('leaves out a to-many list the server does not store, on an existing record', () => {
+    // The sheet's section save writes the whole record, passages included
+    // (useSheetLocalSave). The server has no section passages; a per-item
+    // PATCH has it dropped (AllowUnknownFieldsInRequestBody).
+    const { changes, complete } = collect(
+      task({
+        op: 'updateRecord',
+        record: {
+          type: 'section',
+          id: 's1',
+          attributes: { name: 'Renamed' },
+          relationships: {
+            plan: one('plan', 'pl1'),
+            passages: { data: [id('passage', 'ps1'), id('passage', 'ps2')] },
+          },
+        },
+      })
+    );
+    expect(complete).toBe(true);
+    expect(change(changes, 'section', 's1')).toMatchObject({
+      attributes: { name: 'Renamed' },
+      relationships: { plan: id('plan', 'pl1') },
+    });
+    expect(change(changes, 'passage', 'ps1')).toBeUndefined();
+    expect(change(changes, 'passage', 'ps2')).toBeUndefined();
+  });
+
+  it('can not carry a to-many list the server stores, on an existing record', () => {
+    const { complete, uncarried } = collect(
+      task({
+        op: 'updateRecord',
+        record: {
+          type: 'project',
+          id: 'p1',
+          relationships: { plans: { data: [id('plan', 'pl1')] } },
+        },
+      })
+    );
+    expect(complete).toBe(false);
+    expect(uncarried).toEqual({ op: 'updateRecord', type: 'project' });
+  });
+
   it('can not carry a to-many link with no hasOne side', () => {
     const { complete } = collect(
       task({

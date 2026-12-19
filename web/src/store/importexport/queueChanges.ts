@@ -70,6 +70,17 @@ export const SYNC_WRITABLE_TYPES: ReadonlySet<string> = new Set([
   'comment',
 ]);
 
+/** `type.relationship` of the to-many links the server stores (its JSON:API
+ * HasMany: Project.cs plans, Group.cs projects and group-memberships). Any
+ * other hasMany is only the inverse of its members' hasOne: the server has no
+ * such field and drops it from a per-item PATCH
+ * (AllowUnknownFieldsInRequestBody), so the ITF leaves it out too. */
+export const SERVER_TO_MANY: ReadonlySet<string> = new Set([
+  'project.plans',
+  'group.projects',
+  'group.groupMemberships',
+]);
+
 /** The server never adds or deletes a user from a sync; it updates the profile (UpdateUsers). */
 export const PROFILE_TYPE = 'user';
 
@@ -176,6 +187,29 @@ export function collectQueueChanges(
     return ok;
   };
 
+  /** Merges one relationship of a written record; false if it can't be sent. */
+  const mergeRelationship = (
+    c: QueueChange,
+    rec: QueuedOp['record'],
+    rel: string,
+    data: unknown
+  ): boolean => {
+    const def = relationshipDef(rec.type, rel);
+    if (def?.kind === 'hasOne') {
+      if (data === null) c.relationships[rel] = null;
+      else if (isIdentity(data)) c.relationships[rel] = identityOf(data);
+      return true;
+    }
+    if (def?.kind !== 'hasMany' || !Array.isArray(data)) return true;
+    // A whole-record write of a row the server has (the sheet's section
+    // save) repeats a list the server doesn't store: per item it is
+    // dropped, and each member's own update carries its link.
+    if (!c.isNew && !SERVER_TO_MANY.has(`${rec.type}.${rel}`)) return true;
+    // A new record's members are all of them; an update replaces the set,
+    // and the members it removed aren't in the operation.
+    return linkMembers(rec, rel, data, rec) && c.isNew;
+  };
+
   /** Merges a record's attributes and relationships; false if one can't be sent. */
   const mergeRecord = (c: QueueChange, rec: QueuedOp['record']): boolean => {
     if (isObject(rec.attributes)) Object.assign(c.attributes, rec.attributes);
@@ -183,16 +217,7 @@ export function collectQueueChanges(
     let ok = true;
     for (const [rel, value] of Object.entries(rec.relationships)) {
       if (!isObject(value) || !('data' in value)) continue;
-      const data = value.data;
-      const def = relationshipDef(rec.type, rel);
-      if (def?.kind === 'hasOne') {
-        if (data === null) c.relationships[rel] = null;
-        else if (isIdentity(data)) c.relationships[rel] = identityOf(data);
-      } else if (def?.kind === 'hasMany' && Array.isArray(data)) {
-        // A new record's members are all of them; an update replaces the set,
-        // and the members it removed aren't in the operation.
-        ok = linkMembers(rec, rel, data, rec) && c.isNew && ok;
-      }
+      ok = mergeRelationship(c, rec, rel, value.data) && ok;
     }
     return ok;
   };
