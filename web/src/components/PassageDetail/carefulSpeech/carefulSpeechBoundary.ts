@@ -95,17 +95,3 @@ export function clauseIndexForRegion(
 
 /** @deprecated Prefer hasPhraseRegions — kept for BOLD clause naming at call sites. */
 export const hasClauseRegions = hasPhraseRegions;
-
-/**
- * Clauses never drop below one: zero or one region becomes a single region
- * covering the whole recording, keeping an existing label (verse number).
- * Two or more pass through. No usable duration leaves the input unchanged
- * (TT-7733).
- */
-export function atLeastWholeRecording(
-  regions: IRegion[],
-  duration: number
-): IRegion[] {
-  if (regions.length > 1 || !(duration > 0)) return regions;
-  return [{ start: 0, end: duration, label: regions[0]?.label ?? '' }];
-}

@@ -174,13 +174,8 @@ describe('PBT Fewer Segments floor (TT-7733)', () => {
     // to leave zero segments.
     mountPbt({ segments: SEGMENTS, audioBoundaries: [] });
     waitForPbtReady();
-    // Fewer is disabled once there is only one segment, so click until then.
-    for (let i = 0; i < 6; i++) {
-      cy.get(PBT.fewer).then(($b) => {
-        if (!$b.prop('disabled')) cy.wrap($b).click();
-      });
-      cy.wait(800);
-    }
+    // No silence and no Mark Verses: one Fewer press lands on one segment.
+    cy.get(PBT.fewer).click();
     expectSegmentCount(1);
     cy.get(PBT.fewer).should('be.disabled');
     startRecordingPass();
@@ -200,17 +195,11 @@ describe('PBT removing the only boundary (TT-7733)', () => {
   it('keeps the one segment on Ctrl+Down at 1', () => {
     mountPbt({ segments: SEGMENTS, audioBoundaries: [] });
     waitForPbtReady();
-    for (let i = 0; i < 6; i++) {
-      cy.get(PBT.fewer).then(($b) => {
-        if (!$b.prop('disabled')) cy.wrap($b).click();
-      });
-      cy.wait(800);
-    }
+    cy.get(PBT.fewer).click();
     expectSegmentCount(1);
     // Ctrl+Down skips the (disabled) remove button; at one segment it clears
     // the waveform.
     pressHotkey('CTRL+ARROWDOWN');
-    cy.wait(800);
     expectSegmentCount(1);
     cy.get(PBT.fewer).should('be.disabled');
     startRecordingPass();

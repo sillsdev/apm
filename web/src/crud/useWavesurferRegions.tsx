@@ -1198,8 +1198,6 @@ export function useWaveSurferRegions(
       ret.newEnd = next.end;
       next.remove();
       setCurrentRegion(r);
-    } else if (numRegions() === 1) {
-      r.remove();
     }
     onRegion(numRegions(), true);
     return ret;

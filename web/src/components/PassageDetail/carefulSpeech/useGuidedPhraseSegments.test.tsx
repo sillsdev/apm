@@ -98,45 +98,28 @@ describe('useGuidedPhraseSegments - never fewer than one segment (TT-7733)', () 
       },
     }) as unknown as React.RefObject<WSAudioPlayerControls | null>;
 
-  it('turns an empty result into one full-length segment, saved', async () => {
-    const playerRef = playerWith(emptyJson);
+  const twoJson =
+    '{"params":{},"regions":[{"start":0,"end":5,"label":""},{"start":5,"end":12,"label":""}]}';
+
+  it('saves a one-segment result from the generator like any other', async () => {
+    const oneJson = '{"params":{},"regions":[{"start":0,"end":12,"label":""}]}';
+    const playerRef = playerWith(oneJson);
     const { result } = renderHook(() =>
       useGuidedPhraseSegments(mediafile, playerRef, {
         namedRegion: phraseBtBoundaryRegionName('he'),
       })
     );
     act(() => result.current.resetForScope(mediafile.id));
-
-    let outcome: string | false = false;
     await act(async () => {
-      outcome = await result.current.resegmentWithParams({} as never);
+      await result.current.resegmentWithParams({} as never);
     });
-
-    expect(outcome).not.toBe(false);
     expect(regionsOf(result.current.phraseSegs.segments)).toEqual([
       { start: 0, end: 12, label: '' },
     ]);
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
-  it('stretches a partial single segment to the full length', async () => {
-    const playerRef = playerWith(
-      '{"params":{},"regions":[{"start":0,"end":8,"label":"1"}]}'
-    );
-    const { result } = renderHook(() =>
-      useGuidedPhraseSegments(mediafile, playerRef, {
-        namedRegion: phraseBtBoundaryRegionName('he'),
-      })
-    );
-    await act(async () => {
-      await result.current.resegmentWithParams({} as never);
-    });
-    expect(regionsOf(result.current.phraseSegs.segments)).toEqual([
-      { start: 0, end: 12, label: '1' },
-    ]);
-  });
-
-  it('keeps the segments when there is no usable duration', async () => {
+  it('saves nothing when the player returns no regions', async () => {
     const playerRef = playerWith(emptyJson, 0);
     const { result } = renderHook(() =>
       useGuidedPhraseSegments(mediafile, playerRef, {
@@ -149,30 +132,31 @@ describe('useGuidedPhraseSegments - never fewer than one segment (TT-7733)', () 
       outcome = await result.current.resegmentWithParams({} as never);
     });
     expect(outcome).toBe(false);
+    expect(mockSave).not.toHaveBeenCalled();
     expect(regionsOf(result.current.phraseSegs.segments)).toEqual(HEBREW);
   });
 
-  it('first open with no silence sets up one segment', async () => {
-    const blank = {
-      id: 'mf-blank',
-      type: 'mediafile',
-      attributes: { segments: '[]' },
-      relationships: {},
-    } as unknown as MediaFileD;
-    const playerRef = playerWith(emptyJson);
+  it('flags Fewer/More as user-segmented but not Reset', async () => {
+    const playerRef = playerWith(twoJson);
     const { result } = renderHook(() =>
-      useGuidedPhraseSegments(blank, playerRef, {
+      useGuidedPhraseSegments(mediafile, playerRef, {
         namedRegion: phraseBtBoundaryRegionName('he'),
       })
     );
-    let ok = false;
+    act(() => result.current.resetForScope(mediafile.id));
+    const flagOf = (json: string | false) =>
+      (JSON.parse(json as string) as { params: { userSegmented?: boolean } })
+        .params.userSegmented;
+    let fewer: string | false = false;
     await act(async () => {
-      ok = await result.current.ensureSegments();
+      fewer = await result.current.resegmentWithParams({} as never);
     });
-    expect(ok).toBe(true);
-    expect(regionsOf(result.current.phraseSegs.segments)).toEqual([
-      { start: 0, end: 12, label: '' },
-    ]);
+    expect(flagOf(fewer)).toBe(true);
+    let reset: string | false = false;
+    await act(async () => {
+      reset = await result.current.resetToDefaultSegments();
+    });
+    expect(flagOf(reset)).toBeFalsy();
   });
 
   describe('reopening a single segment that equals the verse', () => {

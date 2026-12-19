@@ -1182,8 +1182,8 @@ export function PassageDetailGuidedPhraseRecord({
       if (recordingActiveRef.current || savingRecordingRef.current) return;
       const regions = getSortedRegions(seg);
       if (regions.length === 0) {
-        // Removing the only boundary clears the waveform; segments never go
-        // below one, so put the current ones back (TT-7733).
+        // Defensive: segments never go below one; if the player ever reports
+        // none, restore the current ones (TT-7733).
         playerControlsRef.current?.loadRegionsJson?.(
           clauseSegStringRef.current
         );
