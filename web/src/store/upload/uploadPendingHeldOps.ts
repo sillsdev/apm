@@ -48,10 +48,31 @@ export const clearUploadPendingHeldOps = async (
   });
 };
 
+/** The replay running for each take in this tab. The pull and the drain can
+ * both replay a take, and two at once would both send what they read. */
+const replaying = new Map<string, Promise<void>>();
+
 /** Once take `key` is on the server, replays its held changes onto
  * `recordId`, the record now standing for the server row; memory.update
- * sends them through the remote queue. */
-export const replayUploadPendingHeldOps = async (
+ * sends them through the remote queue. One replay per take at a time. */
+export const replayUploadPendingHeldOps = (
+  memory: Memory,
+  key: string,
+  recordId: string
+): Promise<void> => {
+  const before = replaying.get(key) ?? Promise.resolve();
+  const run = before
+    .catch(() => undefined)
+    .then(() => replayHeldOps(memory, key, recordId));
+  const settled = run.catch(() => undefined);
+  replaying.set(key, settled);
+  void settled.then(() => {
+    if (replaying.get(key) === settled) replaying.delete(key);
+  });
+  return run;
+};
+
+const replayHeldOps = async (
   memory: Memory,
   key: string,
   recordId: string
