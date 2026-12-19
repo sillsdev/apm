@@ -91,6 +91,7 @@ import {
 import { createPhraseSegmentUndoStack } from '../../utils/phraseSegmentUndoStack';
 import Confirm from '../AlertDialog';
 import { Button } from '../../control/Button';
+import { useSnackBar } from '../../hoc/SnackBar';
 
 interface IProps {
   config: GuidedPhraseRecordConfig;
@@ -129,6 +130,7 @@ export function PassageDetailGuidedPhraseRecord({
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const tm: IMediaTabStrings = useSelector(mediaTabSelector, shallowEqual);
   const tt: IMediaTitleStrings = useSelector(mediaTitleSelector, shallowEqual);
+  const { showMessage } = useSnackBar();
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
   const [plan] = useGlobal('plan');
@@ -1693,6 +1695,10 @@ export function PassageDetailGuidedPhraseRecord({
   ]);
 
   const handleStartRecording = useCallback(() => {
+    if (clauseRegions.length === 0) {
+      showMessage(controlStrings.noUnits);
+      return;
+    }
     setRecordingPassStarted(true);
     recordingPassStartedRef.current = true;
     setHeardIndices([]);
@@ -1722,6 +1728,8 @@ export function PassageDetailGuidedPhraseRecord({
     playCurrentClause,
     snapToClauseStart,
     applyColors,
+    showMessage,
+    controlStrings.noUnits,
   ]);
 
   const handleNextClause = useCallback(async () => {

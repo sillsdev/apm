@@ -1798,6 +1798,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="carefulSpeech.noClauses">
+         <segment>
+            <source>There are no clauses to record. Use More Clauses to add one.</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="carefulSpeech.shorter">
          <segment>
             <source>Shorter</source>
@@ -1969,6 +1975,12 @@
       <unit id="phraseBackTranslationGuided.nextSegment">
          <segment>
             <source>Next Segment</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="phraseBackTranslationGuided.noSegments">
+         <segment>
+            <source>There are no segments to record. Use More Segments to add one.</source>
             <target/>
          </segment>
       </unit>

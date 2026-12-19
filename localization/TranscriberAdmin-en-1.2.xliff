@@ -2096,6 +2096,13 @@
                <context context-type="sourcefile">CarefulSpeechControls.tsx</context>
             </context-group>
          </trans-unit>
+         <trans-unit id="carefulSpeech.noClauses">
+            <source>There are no clauses to record. Use More Clauses to add one.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">PassageDetailGuidedPhraseRecord.tsx</context>
+            </context-group>
+         </trans-unit>
          <trans-unit id="carefulSpeech.shorter">
             <source>Shorter</source>
             <target/>
@@ -2297,6 +2304,13 @@
             <target/>
             <context-group>
                <context context-type="sourcefile">CarefulSpeechControls.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="phraseBackTranslationGuided.noSegments">
+            <source>There are no segments to record. Use More Segments to add one.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">PassageDetailGuidedPhraseRecord.tsx</context>
             </context-group>
          </trans-unit>
          <trans-unit id="phraseBackTranslationGuided.noStepLanguage">
