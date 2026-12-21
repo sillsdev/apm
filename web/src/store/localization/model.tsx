@@ -943,6 +943,8 @@ export interface IMediaActionsStrings extends Localize.LocalizedStringsMethods {
     "edit": string;
     "pause": string;
     "play": string;
+    "playbackSpeed": string;
+    "playbackSpeedValue": string;
     "stop": string;
     "view": string;
 };
@@ -2179,6 +2181,7 @@ export interface IWsAudioPlayerStrings extends Localize.LocalizedStringsMethods 
     "pasteFailed": string;
     "pasteRegion": string;
     "pauseTip": string;
+    "playingInProgress": string;
     "playTip": string;
     "prevRegion": string;
     "recognizeProgress": string;

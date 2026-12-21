@@ -158,6 +158,9 @@ export function TeamCheckReferenceMobile() {
           {tool !== ToolSlug.KeyTerm && mediaId && (
             <PassageDetailPlayer
               allowZoomAndSpeed={false}
+              allowSpeed
+              // The top player owns the shared hotkeys; two owners fight over them (TT-7986).
+              hotkeys={false}
               showTranscriptionButton={false}
               playerState={{
                 loading,

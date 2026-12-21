@@ -15,7 +15,6 @@ import { IndexedDBSource } from '@orbit/indexeddb';
 import { NON_FILE_UPLOAD_TYPES, UploadType } from '../components/UploadType';
 import { RecordKeyMap } from '@orbit/records';
 import { getContentType } from '../utils/contentType';
-import { extensionFromAudioContentType } from '../utils/mimeTypes';
 import { ISharedStrings, MediaFileAttributes, MediaFileD } from '../model';
 import { AlertSeverity, useSnackBar } from '../hoc/SnackBar';
 import { mediaTabSelector, sharedSelector } from '../selector';
@@ -28,8 +27,8 @@ import { toError } from '../utils/toError';
 import path from 'path-browserify';
 import type { PendingRestoreInput } from '../store/upload/pendingMediaUploads';
 import { findRecords } from './tryFindRecord';
-import { convertToFormat, DEFAULT_COMPRESSED_MIME } from './convertToWebM';
 import { savedOnDeviceKey } from './localOnlyMedia';
+import { compressAudioFile } from '../utils/compressAudioFile';
 
 /**
  * The values that become the uploaded mediafile (its attributes and
@@ -305,20 +304,6 @@ export const useMediaUpload = ({
     return '';
   };
 
-  const compressFile = async (file: File): Promise<File> => {
-    const type = mimeType ?? DEFAULT_COMPRESSED_MIME;
-    if (file.type === type) return file;
-    try {
-      const blob = await convertToFormat(file, mimeType);
-      const ext = extensionFromAudioContentType(type);
-      const name = file.name.replace(/\.[^.]*$/, '') + `.${ext}`;
-      return new File([blob], name, { type });
-    } catch (err) {
-      logError(Severity.info, reporter, err as Error);
-      return file;
-    }
-  };
-
   // TODO cleanup: the snackbar holds one message at a time (showMessage
   // replaces snackMessage), so back-to-back messages overwrite each other.
   // Centralize spacing/queueing in useSnackBar? We should consider if MUI or a
@@ -440,10 +425,13 @@ export const useMediaUpload = ({
     if (!files || files.length === 0) return false;
     if (beforeUpload) await beforeUpload();
 
-    const filesToSave =
-      mimeType === 'audio/wav'
-        ? files
-        : await Promise.all(files.map(compressFile));
+    const filesToSave = await Promise.all(
+      files.map((f) =>
+        compressAudioFile(f, mimeType, (err) =>
+          logError(Severity.info, reporter, err)
+        )
+      )
+    );
 
     const staged = applyVersionSuffix(filesToSave);
     if (!NON_FILE_UPLOAD_TYPES.includes(effectiveType)) uploadFiles(staged);

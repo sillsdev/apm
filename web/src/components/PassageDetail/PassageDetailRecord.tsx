@@ -15,6 +15,8 @@ import {
 import { isAutosaveMedia, isAutosavePending } from '../../crud/autosaveMedia';
 import { usePassageAudioSave } from './usePassageAudioSave';
 import { useGlobal } from '../../context/useGlobal';
+import { dependentStepIdsToClear } from './dependentStepIdsToClear';
+import { useSurvivingTakeOutputs } from './useSurvivingTakeOutputs';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useStepTool } from '../../crud/useStepTool';
 import {
@@ -108,6 +110,7 @@ export function PassageDetailRecord() {
     isBoldWorkflow,
     setStepComplete,
     stepComplete,
+    orgWorkflowSteps,
   } = usePassageDetailContext();
   const toolId = 'RecordTool';
 
@@ -142,6 +145,8 @@ export function PassageDetailRecord() {
     [sharedResource, passage]
   );
   const vernacularVersionCount = usePassageVernacularVersionCount(passageId);
+  const { outputsOfSurvivingTake, transcriptionTypeOf } =
+    useSurvivingTakeOutputs();
 
   const { canDoVernacular } = useStepPermissions();
   const edited = !!currentBlob && currentBlob !== savedBlob;
@@ -168,6 +173,7 @@ export function PassageDetailRecord() {
         clearPassagePending(undefined, [mediaId]);
       }
     },
+    clearPending: (filter, keep) => clearPassagePending(filter, keep),
   });
 
   useEffect(() => {
@@ -388,10 +394,22 @@ export function PassageDetailRecord() {
   const handleAudioChange = (audio: Blob | null) => {
     setCurrentBlob(audio);
     if (audio) markCompleteForBold();
-    else {
+    // Clearing deletes the recording and resets steps, so only someone who
+    // may record here can do it.
+    else if (canRecord) {
       clearPassagePending(isAutosavePending);
       if (isBoldWorkflow) {
         setStepComplete(currentstep, false);
+        // Later steps are built from the source recording. A step stays
+        // complete only if the take left after the reset has its data.
+        dependentStepIdsToClear(
+          orgWorkflowSteps,
+          currentstep,
+          outputsOfSurvivingTake(passageId, mediafileId),
+          transcriptionTypeOf
+        )
+          .filter((stepId) => stepComplete(stepId))
+          .forEach((stepId) => void setStepComplete(stepId, false));
         memory.update((tr: RecordTransformBuilder) =>
           tr.removeRecord({ type: 'mediafile', id: mediafileId }).toOperation()
         );

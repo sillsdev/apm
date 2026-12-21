@@ -995,6 +995,8 @@ const initialState = {
 			"edit": "Edit",
 			"pause": "Pause",
 			"play": "Play",
+			"playbackSpeed": "Playback speed",
+			"playbackSpeedValue": "{0}x",
 			"stop": "Stop",
 			"view": "View",
 		}
@@ -2287,6 +2289,7 @@ const initialState = {
 			"pasteFailed": "Paste failed: {0}",
 			"pasteRegion": "Paste [{0}]",
 			"pauseTip": "Pause [{0}]",
+			"playingInProgress": "Playing in progress",
 			"playTip": "Play [{0}]",
 			"prevRegion": "Previous Segment [{0}]",
 			"recognizeProgress": "Auto Transcription in Progress",

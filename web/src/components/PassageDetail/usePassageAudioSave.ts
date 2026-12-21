@@ -3,15 +3,24 @@ import { flushSync } from 'react-dom';
 import { useSelector } from 'react-redux';
 import { useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
-import { useMediaUpload, useSharedResRead, VernacularTag } from '../../crud';
+import {
+  getVernacularMediaRec,
+  useMediaUpload,
+  useSharedResRead,
+  VernacularTag,
+} from '../../crud';
 import {
   AutosaveSuffix,
+  isAutosaveMedia,
+  isAutosavePending,
   promoteAutosave,
-  removeAllAutosaves,
-  removeOldAutosaves,
 } from '../../crud/autosaveMedia';
+import { useMediaUpdate } from '../../crud/useMediaUpdate';
 import { useStepTool } from '../../crud/useStepTool';
 import { IState } from '../../model';
+import type { PendingUploadMediaRecord } from '../../store/upload/pendingMediaUploads';
+import { logError, Severity } from '../../utils';
+import { toError } from '../../utils/toError';
 import { extensionFromAudioContentType } from '../../utils/mimeTypes';
 import { passageDefaultFilename } from '../../utils/passageDefaultFilename';
 
@@ -27,11 +36,18 @@ interface IProps {
   /** `mediaId` is a server id, or offline on web the Upload Pending key its
    *  local-only mediafile uses. */
   onStored: (blob: Blob, mediaId: string) => void;
+  /** Drops the passage's takes still waiting to upload that `filter` accepts,
+   *  sparing the takes in `keep` (ids as `onStored` gives them). */
+  clearPending: (
+    filter: (record: PendingUploadMediaRecord) => boolean,
+    keep?: readonly string[]
+  ) => void;
 }
 
 /**
  * Stores the passage's audio. `save()` makes it a permanent version; while
- * `enabled`, edits are also autosaved AutosaveIntervalMs after they stop.
+ * `enabled`, edits are also autosaved AutosaveIntervalMs after they stop, into
+ * one autosave whose audio each later autosave replaces.
  */
 export const usePassageAudioSave = ({
   passageId,
@@ -41,6 +57,7 @@ export const usePassageAudioSave = ({
   performedBy,
   mimeType,
   onStored,
+  clearPending,
 }: IProps) => {
   const [offline] = useGlobal('offline');
   const [connected] = useGlobal('connected');
@@ -75,7 +92,8 @@ export const usePassageAudioSave = ({
     );
   };
 
-  const autosaveProps = { memory, passageId, planId: plan, offline, reporter };
+  // The take the last upload stored: a server id, or the Upload Pending key.
+  const storedId = useRef<string>(undefined);
 
   const upload = useMediaUpload({
     fields: { artifactId: VernacularTag, passageId, performedBy },
@@ -84,23 +102,66 @@ export const usePassageAudioSave = ({
     skipImportExportWait: true,
     afterUploadCb: async (mediaId) => {
       if (!mediaId || !currentBlob) return;
+      storedId.current = mediaId;
       onStored(currentBlob, mediaId);
-      await removeOldAutosaves(autosaveProps);
     },
   });
+  const updateMedia = useMediaUpdate(mimeType);
 
-  const saveAs = async (blob: Blob, suffix = '') => {
+  const audioFile = (blob: Blob, fileBase: string, suffix = '') => {
     const ext = extensionFromAudioContentType(blob.type);
+    return new File([blob], `${fileBase}${suffix}.${ext}`, { type: blob.type });
+  };
+
+  /** Create a new version: an autosave, or a permanent one without a suffix. */
+  const saveAs = async (blob: Blob, suffix = '') => {
     // Another try at the same audio keeps its name, so it fills the version a
     // failed upload left on the server. A sync may have brought that version
     // here, and the next number would then make a duplicate (TT-7904).
     const failed = failedAttempt.current;
     const fileBase = failed?.blob === blob ? failed.fileBase : nextFileBase();
-    const name = `${fileBase}${suffix}.${ext}`;
     const silent = suffix === AutosaveSuffix;
     failedAttempt.current = { blob, fileBase };
-    await upload([new File([blob], name, { type: blob.type })], silent);
+    storedId.current = undefined;
+    await upload([audioFile(blob, fileBase, suffix)], silent);
     failedAttempt.current = undefined;
+    return blob;
+  };
+
+  /** Put the audio in the newest version when that's an autosave this can
+   * update: one on the server when online, a local one under Work Offline.
+   * Gives the id of the version updated. A take still Upload Pending on web is
+   * not updated: the next autosave is a new version that replaces it. */
+  const updateAutosave = async (blob: Blob) => {
+    const latest = getVernacularMediaRec(passageId, memory);
+    if (!latest || !isAutosaveMedia(latest)) return undefined;
+    const remoteId = latest.keys?.remoteId;
+    if (Boolean(remoteId) === offline) return undefined;
+    try {
+      await updateMedia(
+        latest,
+        audioFile(blob, nextFileBase(), AutosaveSuffix)
+      );
+    } catch (err: unknown) {
+      // The caller stores the audio as a new version instead, which web keeps
+      // on the device as Upload Pending when the connection is gone (TT-7904).
+      logError(Severity.info, reporter, toError(err));
+      return undefined;
+    }
+    const id = remoteId ?? latest.id;
+    onStored(blob, id);
+    return id;
+  };
+
+  const autosave = async (blob: Blob) => {
+    let id = await updateAutosave(blob);
+    if (!id) {
+      await saveAs(blob, AutosaveSuffix);
+      id = storedId.current;
+    }
+    // An autosave that failed to upload earlier holds older audio than this
+    // one. The one just stored may itself be waiting to upload, so it is kept.
+    clearPending(isAutosavePending, id ? [id] : undefined);
     return blob;
   };
 
@@ -117,12 +178,11 @@ export const usePassageAudioSave = ({
     if (!currentBlob) return currentBlob;
     // A running autosave becomes the latest version, unless it fails.
     const latest = (await saving) ?? savedBlob;
-    if (latest === currentBlob) {
+    // The autosave holds this audio already, or is updated with it
+    if (latest === currentBlob || (await updateAutosave(currentBlob)))
       await promoteAutosave(memory, passageId, user);
-    } else {
-      await saveAs(currentBlob);
-      await removeAllAutosaves(autosaveProps);
-    }
+    else await saveAs(currentBlob);
+
     return currentBlob;
   };
 
@@ -132,7 +192,7 @@ export const usePassageAudioSave = ({
     if (!offline && !connected) return;
     // flushSync renders the running autosave right away, so save() can never miss it
     const timer = setTimeout(
-      () => flushSync(() => void track(saveAs(currentBlob, AutosaveSuffix))),
+      () => flushSync(() => void track(autosave(currentBlob))),
       AutosaveIntervalMs
     );
     return () => clearTimeout(timer);

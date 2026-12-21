@@ -144,7 +144,7 @@ export function ResourceCard({
           )}
           {isAudio && (
             <Box sx={{ flex: 1, minWidth: 0, pr: 2 }}>
-              <MinimalAudioPlayer srcMediaId={row.id} clip={clip} />
+              <MinimalAudioPlayer srcMediaId={row.id} clip={clip} allowSpeed />
             </Box>
           )}
           <Box sx={{ display: 'flex', alignItems: 'center', ml: 'auto' }}>

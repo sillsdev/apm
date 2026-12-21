@@ -3,7 +3,6 @@ import {
   RecordKeyMap,
   RecordOperation,
   RecordTransformBuilder,
-  UninitializedRecord,
 } from '@orbit/records';
 import { findRecords, findRecord } from '../../crud/tryFindRecord';
 import { related } from '../../crud/related';
@@ -159,28 +158,18 @@ async function restoreIntellectualProperty({
       rightsHolder: restore.rightsHolder,
       notes: restore.notes ?? '{}',
     },
-  } as IntellectualProperty & UninitializedRecord;
-  await memory.update((t) => {
-    const added = AddRecord(t, ip, user, memory);
-    const ipIdentity = recordRef('intellectualproperty', ip.id);
-    return [
-      ...added,
-      ...ReplaceRelatedRecord(
-        t,
-        ipIdentity,
-        'releaseMediafile',
-        'mediafile',
-        mediaId
-      ),
-      ...ReplaceRelatedRecord(
-        t,
-        ipIdentity,
-        'organization',
-        'organization',
-        restore.organizationId
-      ),
-    ];
-  });
+  } as IntellectualProperty;
+  await memory.update((t) => [
+    ...AddRecord(t, ip, user, memory),
+    ...ReplaceRelatedRecord(t, ip, 'releaseMediafile', 'mediafile', mediaId),
+    ...ReplaceRelatedRecord(
+      t,
+      ip,
+      'organization',
+      'organization',
+      restore.organizationId
+    ),
+  ]);
 }
 
 async function restoreComment({
@@ -307,9 +296,10 @@ async function restoreSectionResource({
     })
   )
     return;
-  const mediaRecId = recordRef('mediafile', mediaId);
   const mediaRec = findRecord(memory, 'mediafile', mediaId) as
     MediaFileD | undefined;
+  // Link by id when the media row is not in memory yet.
+  const mediaRef = mediaRec ?? recordRef('mediafile', mediaId);
 
   // Pending meta freezes sequence at stage time; successful siblings or later
   // adds may already occupy it (batch compact / delayed retry). Prefer the
@@ -330,7 +320,7 @@ async function restoreSectionResource({
       sequenceNum,
       description: restore.description ?? '',
     },
-  } as SectionResource & UninitializedRecord;
+  } as SectionResource;
 
   // One Orbit transform: media metadata + sectionresource + links succeed or
   // fail together (deterministic optimistic updates — TT-7363 / PR #565).
@@ -353,7 +343,7 @@ async function restoreSectionResource({
     ops.push(
       ...ReplaceRelatedRecord(
         t,
-        mediaRecId,
+        mediaRef,
         'artifactCategory',
         'artifactcategory',
         restore.artifactCategoryId
@@ -364,7 +354,7 @@ async function restoreSectionResource({
     ops.push(
       ...ReplaceRelatedRecord(
         t,
-        mediaRecId,
+        mediaRef,
         'passage',
         'passage',
         restore.passageId
@@ -372,26 +362,13 @@ async function restoreSectionResource({
     );
   }
 
-  ops.push(...AddRecord(t, secRes, user, memory));
-  const secResIdentity = recordRef('sectionresource', secRes.id);
   ops.push(
+    ...AddRecord(t, secRes, user, memory),
+    ...ReplaceRelatedRecord(t, secRes, 'section', 'section', restore.sectionId),
+    ...ReplaceRelatedRecord(t, secRes, 'mediafile', 'mediafile', mediaId),
     ...ReplaceRelatedRecord(
       t,
-      secResIdentity,
-      'section',
-      'section',
-      restore.sectionId
-    ),
-    ...ReplaceRelatedRecord(
-      t,
-      secResIdentity,
-      'mediafile',
-      'mediafile',
-      mediaId
-    ),
-    ...ReplaceRelatedRecord(
-      t,
-      secResIdentity,
+      secRes,
       'orgWorkflowStep',
       'orgworkflowstep',
       restore.orgWorkflowStepId
@@ -401,7 +378,7 @@ async function restoreSectionResource({
     ops.push(
       ...ReplaceRelatedRecord(
         t,
-        secResIdentity,
+        secRes,
         'passage',
         'passage',
         restore.passageId
@@ -485,13 +462,13 @@ async function restoreOrgKeytermTarget({
       termIndex: restore.termIndex,
       target: restore.target,
     },
-  } as OrgKeytermTarget & UninitializedRecord;
+  } as OrgKeytermTarget;
 
   const ops: RecordOperation[] = [
     ...AddRecord(t, termTargetRec, user, memory),
     ...ReplaceRelatedRecord(
       t,
-      recordRef('orgkeytermtarget', termTargetRec.id),
+      termTargetRec,
       'organization',
       'organization',
       restore.organizationId
