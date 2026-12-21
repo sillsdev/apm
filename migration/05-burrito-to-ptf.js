@@ -124,6 +124,31 @@ function passageMatchesChapterFilter(referenceStr, selectedChapters) {
   return false;
 }
 
+/**
+ * Whether an ApmData passage is in one of the chosen chapters, or null when it
+ * has no chapter (book title, movement, note).
+ */
+function passageInChapterFilter(passage, selectedChapters) {
+  const attributes = passage?.attributes ?? {};
+  const start = Number(attributes['start-chapter'] ?? attributes.startChapter);
+  const end = Number(attributes['end-chapter'] ?? attributes.endChapter);
+  let chapters = [];
+  if (Number.isFinite(start) && start > 0) {
+    const last = Number.isFinite(end) && end > start ? end : start;
+    for (let chapter = start; chapter <= last; chapter++) {
+      chapters.push(String(chapter));
+    }
+  } else {
+    chapters = extractChapterKeysFromReferenceString(
+      attributes.reference
+    ).numeric;
+  }
+  if (chapters.length === 0) {
+    return null;
+  }
+  return chapters.some((chapter) => selectedChapters.includes(chapter));
+}
+
 function parseBurritoOptionsJson(raw) {
   try {
     const parsed = JSON.parse(raw || '{}');
@@ -1810,16 +1835,28 @@ async function transformBurritoToPTF(cli) {
           passageMatchesChapterFilter(entry.reference?.reference, chapterFilter)
         );
       }
-      const apmSnapshot = apmdataSister
+      const fullSnapshot = apmdataSister
         ? apmDataHelpers.loadApmDataSnapshot(
             apmdataSister.pkg.entries,
             apmdataSister.metadata,
             bookGroupCode
           )
         : null;
+      const apmSnapshot =
+        fullSnapshot && Array.isArray(chapterFilter)
+          ? apmDataHelpers.filterApmDataSnapshotByChapters(
+              fullSnapshot,
+              (passage) => passageInChapterFilter(passage, chapterFilter)
+            )
+          : fullSnapshot;
 
-      // Resources hang on ApmData sections, so they need no passage audio.
-      const wantsResources = Boolean(apmSnapshot && resourcesSister);
+      // Resources hang on ApmData sections, so they need no passage audio,
+      // but they do need a section of a chosen chapter.
+      const wantsResources = Boolean(
+        apmSnapshot &&
+        resourcesSister &&
+        (!Array.isArray(chapterFilter) || apmSnapshot.chapterSectionCount > 0)
+      );
       if (entriesForBook.length === 0 && !wantsResources) {
         console.warn(
           `  Skipping ${bookGroupCode} in ${packageLabel}: no passages match chapter filter`

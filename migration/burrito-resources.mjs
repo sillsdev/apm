@@ -73,17 +73,28 @@ function findMediaIngredient(mediafile, mediaById, keysByApmId) {
   return sameFile ? keysByApmId.get(source?.id) : undefined;
 }
 
-/** General resources of the exported project's plans. */
+/**
+ * General resources of the exported project's plans not yet split into
+ * section resources. A clip of a section left out by the chapter filter is
+ * not one of them.
+ */
 function planGeneralResources(snapshot, typesById) {
   const planIds = new Set(
     snapshot.sections
       .map((section) => relIdNamed(section, 'plan'))
       .filter(Boolean)
   );
+  const assigned = new Set(
+    snapshot.sectionResources.map((resource) =>
+      relIdNamed(resource, 'mediafile')
+    )
+  );
   return snapshot.mediafiles.filter(
     (media) =>
       typesById.get(relIdNamed(media, 'artifactType'))?.attributes?.typename ===
-        PROJECT_RESOURCE_TYPE && planIds.has(relIdNamed(media, 'plan'))
+        PROJECT_RESOURCE_TYPE &&
+      planIds.has(relIdNamed(media, 'plan')) &&
+      !assigned.has(media.id)
   );
 }
 
@@ -238,7 +249,11 @@ export function buildBurritoResources({
     // The export lists every project's section resources.
     const sectionId = mappedId(idMaps.section, resource, 'section');
     const media = mediaById.get(relIdNamed(resource, 'mediafile'));
-    if (!sectionId || !media) {
+    // A passage left out by the chapter filter takes its resources with it.
+    const outOfScope = snapshot.excludedPassageIds?.has(
+      relIdNamed(resource, 'passage')
+    );
+    if (!sectionId || !media || outOfScope) {
       continue;
     }
     const mediaId = importMedia(media);

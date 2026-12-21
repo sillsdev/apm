@@ -236,6 +236,69 @@ export function setRel(record, relName, target) {
 }
 
 /**
+ * Keeps only the sections of the chosen chapters, so only their resources are
+ * imported. Sections with no chapter (book title, movements) stay. A kept
+ * section loses its passages from other chapters.
+ * @template {{ sections: any[]; passages: any[] }} T
+ * @param {T} snapshot
+ * @param {(passage: any) => boolean | null} inChapters null: the passage has no chapter
+ * @returns {T & { excludedPassageIds: Set<string>; chapterSectionCount: number }}
+ */
+export function filterApmDataSnapshotByChapters(snapshot, inChapters) {
+  const sectionOf = (passage) => relIdNamed(passage, 'section');
+  const verdicts = new Map(
+    snapshot.passages.map((passage) => [passage.id, inChapters(passage)])
+  );
+  const withChapters = new Set();
+  const inScope = new Set();
+  for (const passage of snapshot.passages) {
+    const verdict = verdicts.get(passage.id);
+    if (verdict === null) {
+      continue;
+    }
+    withChapters.add(sectionOf(passage));
+    if (verdict) {
+      inScope.add(sectionOf(passage));
+    }
+  }
+  const keepSection = (id) => !withChapters.has(id) || inScope.has(id);
+  const keepPassage = (passage) =>
+    keepSection(sectionOf(passage)) && verdicts.get(passage.id) !== false;
+
+  const passages = snapshot.passages.filter(keepPassage);
+  const kept = new Set(passages.map((passage) => passage.id));
+  const sections = snapshot.sections
+    .filter((section) => keepSection(section.id))
+    .map((section) => {
+      const refs = section.relationships?.passages?.data;
+      if (!Array.isArray(refs)) {
+        return section;
+      }
+      return {
+        ...section,
+        relationships: {
+          ...section.relationships,
+          passages: {
+            ...section.relationships.passages,
+            data: refs.filter((ref) => verdicts.get(ref?.id) !== false),
+          },
+        },
+      };
+    });
+  return {
+    ...snapshot,
+    sections,
+    passages,
+    excludedPassageIds: new Set(
+      snapshot.passages
+        .filter((passage) => !kept.has(passage.id))
+        .map((passage) => passage.id)
+    ),
+    chapterSectionCount: inScope.size,
+  };
+}
+
+/**
  * @param {{
  *   sections: unknown[];
  *   passages: unknown[];

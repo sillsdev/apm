@@ -1649,7 +1649,7 @@ async function addLukeResources(rootDir, { legacyFlavor }) {
 }
 
 async function withLukeResources(
-  { legacyFlavor, include = {}, chapters, prepare },
+  { legacyFlavor, include = {}, chapters, prepare, expectPtf = true },
   run
 ) {
   const rootDir = await fs.mkdtemp(path.join(os.tmpdir(), 'burrito-ptf-'));
@@ -1670,6 +1670,10 @@ async function withLukeResources(
     const ptfFile = (await fs.readdir(outputDir)).find((f) =>
       f.endsWith('.ptf')
     );
+    if (!expectPtf) {
+      assert.equal(ptfFile, undefined, 'expected no .ptf file');
+      return;
+    }
     assert.ok(ptfFile, 'expected a .ptf file');
     await run(path.join(outputDir, ptfFile));
   } finally {
@@ -1873,80 +1877,161 @@ test('TT-7277: a resource file is not written over passage audio', async () => {
   );
 });
 
-test('TT-7277: resources of sections outside the chapter filter point at sections in the PTF', async () => {
-  const dataDir = `apmdata/${PROJECT_FOLDER}/data`;
+const dataDir = `apmdata/${PROJECT_FOLDER}/data`;
+
+/** Adds a chapter 2 section, passage and section resource to the Luke fixture. */
+async function addLukeChapter2(rootDir) {
+  await editJson(rootDir, `${dataDir}/F_sections.json`, (json) => {
+    json.data.push({
+      type: 'sections',
+      id: 'section-luke-ch2',
+      attributes: { sequencenum: 3, name: 'Chapter 2', level: 3 },
+      relationships: {
+        plan: { data: { type: 'plan', id: PLAN_ID } },
+        passages: {
+          data: [{ type: 'passage', id: 'passage-luke-ch2' }],
+        },
+      },
+    });
+  });
+  await editJson(rootDir, `${dataDir}/G_passages.json`, (json) => {
+    json.data.push({
+      type: 'passages',
+      id: 'passage-luke-ch2',
+      attributes: {
+        sequencenum: 1,
+        book: LUK_BOOK,
+        reference: '2:1-7',
+        'start-chapter': 2,
+        'start-verse': 1,
+        'end-chapter': 2,
+        'end-verse': 7,
+      },
+      relationships: {
+        section: { data: { type: 'section', id: 'section-luke-ch2' } },
+      },
+    });
+  });
+  await editJson(rootDir, `${dataDir}/I_sectionresources.json`, (json) => {
+    json.data.push({
+      type: 'sectionresources',
+      id: 'ch2',
+      attributes: { 'sequence-num': 1, description: 'ch2' },
+      relationships: {
+        section: {
+          data: { type: 'sections', id: 'section-luke-ch2' },
+        },
+        mediafile: { data: { type: 'mediafiles', id: 'm-text' } },
+      },
+    });
+  });
+}
+
+const descriptions = (ptfPath) =>
+  tableData(ptfPath, 'I_sectionresources')
+    .map((r) => r.attributes.description)
+    .sort();
+const sectionNames = (ptfPath) =>
+  tableData(ptfPath, 'F_sections').map((s) => s.attributes.name);
+
+test('TT-7277: only the chosen chapters’ sections and resources are imported', async () => {
+  await withLukeResources(
+    { legacyFlavor: false, chapters: ['1'], prepare: addLukeChapter2 },
+    (ptfPath) => {
+      assert.deepEqual(descriptions(ptfPath), [
+        'audio',
+        'clip',
+        'shared',
+        'text',
+      ]);
+      assert.ok(!sectionNames(ptfPath).includes('Chapter 2'));
+      assert.ok(
+        !tableData(ptfPath, 'G_passages').some(
+          (p) => p.attributes.reference === '2:1-7'
+        )
+      );
+    }
+  );
   await withLukeResources(
     {
       legacyFlavor: false,
-      chapters: ['1'],
+      chapters: ['2'],
+      include: { audio: false, transcription: false, resources: true },
+      prepare: addLukeChapter2,
+    },
+    (ptfPath) => {
+      assert.deepEqual(descriptions(ptfPath), ['ch2']);
+      const names = sectionNames(ptfPath);
+      assert.ok(names.includes('Chapter 2'));
+      assert.ok(names.includes(LUKE_SECTION_BOOK), 'book title section stays');
+      assert.ok(!names.includes(LUKE_SECTION_THEO));
+      assert.ok(!names.includes(LUKE_SECTION_ANGEL));
+    }
+  );
+});
+
+test('TT-7277: a section spanning chapters keeps only the chosen chapter’s passages and resources', async () => {
+  await withLukeResources(
+    {
+      legacyFlavor: false,
+      chapters: ['2'],
+      include: { audio: false, transcription: false, resources: true },
       prepare: async (rootDir) => {
-        await editJson(rootDir, `${dataDir}/F_sections.json`, (json) => {
-          json.data.push({
-            type: 'sections',
-            id: 'section-luke-ch2',
-            attributes: { sequencenum: 3, name: 'Chapter 2', level: 3 },
-            relationships: {
-              plan: { data: { type: 'plan', id: PLAN_ID } },
-              passages: {
-                data: [{ type: 'passage', id: 'passage-luke-ch2' }],
-              },
-            },
-          });
-        });
+        await addLukeChapter2(rootDir);
+        // Move the chapter 2 passage into the 1:5-7 section.
         await editJson(rootDir, `${dataDir}/G_passages.json`, (json) => {
-          json.data.push({
-            type: 'passages',
-            id: 'passage-luke-ch2',
-            attributes: {
-              sequencenum: 1,
-              book: LUK_BOOK,
-              reference: '2:1-7',
-              'start-chapter': 2,
-              'start-verse': 1,
-              'end-chapter': 2,
-              'end-verse': 7,
-            },
-            relationships: {
-              section: { data: { type: 'section', id: 'section-luke-ch2' } },
-            },
-          });
+          const ch2 = json.data.find((p) => p.id === 'passage-luke-ch2');
+          ch2.relationships.section.data.id = 'section-luke-angel';
+        });
+        await editJson(rootDir, `${dataDir}/F_sections.json`, (json) => {
+          json.data = json.data.filter((s) => s.id !== 'section-luke-ch2');
+          json.data
+            .find((s) => s.id === 'section-luke-angel')
+            .relationships.passages.data.push({
+              type: 'passage',
+              id: 'passage-luke-ch2',
+            });
         });
         await editJson(
           rootDir,
           `${dataDir}/I_sectionresources.json`,
           (json) => {
-            json.data.push({
-              type: 'sectionresources',
-              id: 'ch2',
-              attributes: { 'sequence-num': 1, description: 'ch2' },
-              relationships: {
-                section: {
-                  data: { type: 'sections', id: 'section-luke-ch2' },
-                },
-                mediafile: { data: { type: 'mediafiles', id: 'm-text' } },
-              },
-            });
+            json.data.find(
+              (r) => r.id === 'ch2'
+            ).relationships.section.data.id = 'section-luke-angel';
           }
         );
       },
     },
     (ptfPath) => {
-      const sectionIds = new Set(
-        tableData(ptfPath, 'F_sections').map((s) => s.id)
+      const references = tableData(ptfPath, 'G_passages').map(
+        (p) => p.attributes.reference
       );
-      const resources = tableData(ptfPath, 'I_sectionresources');
-      assert.ok(resources.some((r) => r.attributes.description === 'ch2'));
-      for (const resource of resources) {
-        assert.ok(
-          sectionIds.has(relIdOf(resource, 'section')),
-          `${resource.attributes.description} points at a section in the PTF`
-        );
-      }
+      assert.ok(references.includes('2:1-7'));
+      assert.ok(!references.includes('1:5-7'));
+      // 'clip' belongs to the 1:5-7 passage, so it goes with it.
+      assert.deepEqual(descriptions(ptfPath), ['ch2']);
+      const section = tableData(ptfPath, 'F_sections').find(
+        (s) => s.attributes.name === LUKE_SECTION_ANGEL
+      );
+      assert.equal(section.relationships.passages.data.length, 1);
     }
   );
 });
 
-for (const chapters of [undefined, ['1'], ['2']]) {
+test('TT-7277: no PTF is made when no section is in the chosen chapters', async () => {
+  await withLukeResources(
+    {
+      legacyFlavor: false,
+      chapters: ['2'],
+      include: { audio: false, transcription: false, resources: true },
+      expectPtf: false,
+    },
+    () => {}
+  );
+});
+
+for (const chapters of [undefined, ['1']]) {
   test(`TT-7277: resources import without the passage audio (chapters ${JSON.stringify(chapters)})`, async () => {
     await withLukeResources(
       {

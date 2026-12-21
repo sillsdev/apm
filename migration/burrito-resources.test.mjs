@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { remapApmDataSnapshot } from './burrito-apmdata.mjs';
+import {
+  filterApmDataSnapshotByChapters,
+  remapApmDataSnapshot,
+} from './burrito-apmdata.mjs';
 import {
   buildBurritoResources,
   uniqueMediaFilename,
@@ -263,6 +266,98 @@ test('general resources not assigned to a section are kept as plan media', () =>
   );
   assert.deepEqual([...files.values()], ['general.mp3']);
   assert.deepEqual(missing, ['No file']);
+});
+
+test('a clip of a section left out of the import is not kept as plan media', () => {
+  const { mediafiles, sectionResources } = build(
+    snapshotWith({
+      mediafiles: [
+        media(
+          'm-clip',
+          { 'original-file': 'clip.mp3' },
+          { type: 'type-projectresource', plan: 'plan-1', passage: '9' }
+        ),
+      ],
+      // Section 9 is not in the import, e.g. left out by the chapter filter.
+      sectionResources: [sectionResource('r-clip', '9', '9', 'm-clip', '1')],
+    }),
+    { ingredients: { 'clip.mp3': audioIngredient('m-clip') } }
+  );
+  assert.equal(sectionResources.length, 0);
+  assert.equal(mediafiles.length, 0);
+});
+
+test('a resource of a passage left out by the chapter filter is not imported', () => {
+  const snapshot = snapshotWith({
+    mediafiles: [
+      media('m-ch1', { 'original-file': 'ch1.mp3' }),
+      media('m-ch2', { 'original-file': 'ch2.mp3' }),
+    ],
+    sectionResources: [
+      sectionResource('r-ch1', '1', '1', 'm-ch1', '1'),
+      sectionResource('r-ch2', '1', '2', 'm-ch2', '1'),
+    ],
+  });
+  snapshot.passages.push({
+    type: 'passages',
+    id: '2',
+    attributes: { sequencenum: 2, reference: '2:1-3' },
+    relationships: { section: ref('sections', '1') },
+  });
+  snapshot.sections[0].relationships.passages.data.push({
+    type: 'passages',
+    id: '2',
+  });
+  const chapterOf = (passage) => passage.attributes.reference.split(':')[0];
+  const filtered = filterApmDataSnapshotByChapters(
+    snapshot,
+    (passage) => chapterOf(passage) === '1'
+  );
+  assert.deepEqual(
+    filtered.sections[0].relationships.passages.data.map((p) => p.id),
+    ['1']
+  );
+  assert.equal(filtered.chapterSectionCount, 1);
+
+  const { sectionResources } = build(filtered, {
+    ingredients: {
+      'ch1.mp3': audioIngredient('m-ch1'),
+      'ch2.mp3': audioIngredient('m-ch2'),
+    },
+  });
+  assert.deepEqual(
+    sectionResources.map((r) => r.attributes.description),
+    ['r-ch1']
+  );
+});
+
+test('filterApmDataSnapshotByChapters keeps sections with no chapter', () => {
+  const snapshot = snapshotWith({});
+  snapshot.sections.push({
+    type: 'sections',
+    id: 'book',
+    attributes: { sequencenum: -4, name: 'Book' },
+    relationships: { passages: { data: [{ type: 'passages', id: 'b' }] } },
+  });
+  snapshot.passages.push({
+    type: 'passages',
+    id: 'b',
+    attributes: { reference: 'BOOK' },
+    relationships: { section: ref('sections', 'book') },
+  });
+  const filtered = filterApmDataSnapshotByChapters(snapshot, (passage) =>
+    passage.id === 'b' ? null : false
+  );
+  assert.deepEqual(
+    filtered.sections.map((s) => s.id),
+    ['book']
+  );
+  assert.deepEqual(
+    filtered.passages.map((p) => p.id),
+    ['b']
+  );
+  assert.equal(filtered.chapterSectionCount, 0);
+  assert.deepEqual([...filtered.excludedPassageIds], ['1']);
 });
 
 test('uniqueMediaFilename numbers a name that is taken', () => {
