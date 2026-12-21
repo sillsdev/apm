@@ -13,7 +13,11 @@ import {
 } from '../../model';
 import Memory from '@orbit/memory';
 import { getSerializer } from '../../serializers/getSerializer';
-import { InitializedRecord, RecordKeyMap } from '@orbit/records';
+import {
+  InitializedRecord,
+  RecordIdentity,
+  RecordKeyMap,
+} from '@orbit/records';
 import {
   related,
   remoteId,
@@ -148,6 +152,9 @@ export async function electronExport(
     projRec: ProjectD,
     expType: ExportType
   ) => {
+    /** TT-7911: the records this zip writes, so a sync can tell which queued
+     *  offline edits it already carries. */
+    const written: RecordIdentity[] = [];
     /** TT-7904: the offline-mode deletes this zip carries as archived rows. */
     const deleted: OfflineDelete[] = [];
     const projectDeletes = backend.offlineDeletes?.(projRec.id) ?? [];
@@ -340,6 +347,7 @@ export async function electronExport(
           info.sort,
           gone.map((d) => archivedResource(ser, d))
         );
+        for (const r of entries) written.push({ type: r.type, id: r.id });
         deleted.push(...gone);
 
         switch (info.table) {
@@ -486,7 +494,7 @@ export async function electronExport(
         break;
       }
     }
-    return { numRecs, numFiltered, deleted };
+    return { numRecs, numFiltered, written, deleted };
   };
 
   let projects: ProjectD[];
@@ -535,11 +543,12 @@ export async function electronExport(
   // one is closed in a finally — reconnect sync runs this repeatedly.
   try {
     let changedRecs = 0;
+    const exportedRecords: RecordIdentity[] = [];
     const exportedDeletes: OfflineDelete[] = [];
     for (let ix: number = 0; ix < projects.length; ix++) {
       const zip = await zipApi.zipOpen();
       try {
-        const { numRecs, numFiltered, deleted } = await createZip(
+        const { numRecs, numFiltered, written, deleted } = await createZip(
           zip,
           projects[ix],
           exportType
@@ -571,6 +580,7 @@ export async function electronExport(
               zip,
               projects[ix].attributes.name
             );
+            exportedRecords.push(...written);
             exportedDeletes.push(...deleted);
           }
           if (numFiltered) {
@@ -630,6 +640,7 @@ export async function electronExport(
         changedRecs,
         0
       ),
+      records: exportedRecords,
       ...(exportedDeletes.length > 0 && { deletes: exportedDeletes }),
     };
   } finally {

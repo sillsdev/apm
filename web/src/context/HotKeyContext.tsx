@@ -3,6 +3,7 @@ import { IHotKeyStrings } from '../model';
 import { useMounted } from '../utils/useMounted';
 import { useSelector } from 'react-redux';
 import { hotKeySelector } from '../selector';
+import { getItfReconnectStatus, isItfRunning } from '../utils/itfReconnectRun';
 // see: https://upmostly.com/tutorials/how-to-use-the-usecontext-hook-in-react
 const initState = {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -71,6 +72,9 @@ const HotKeyProvider = (props: PropsWithChildren) => {
 
   const handleKey = (e: KeyboardEvent) => {
     if (!e.key) return;
+    // TT-7904: the catch-up dialog blocks the app, and a hotkey must not edit
+    // behind it (offline-sync-rules.md C2). Its Cancel button needs none.
+    if (isItfRunning(getItfReconnectStatus())) return;
     switch (e.key.toUpperCase()) {
       case 'CONTROL':
       case 'ALT':

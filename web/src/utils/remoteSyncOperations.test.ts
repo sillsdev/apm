@@ -1,4 +1,7 @@
-import { remoteSyncOperations } from './remoteSyncOperations';
+import {
+  remoteSyncOperations,
+  withoutPendingFields,
+} from './remoteSyncOperations';
 
 const passage = { type: 'passage', id: 'p1' };
 const mediafile = { type: 'mediafile', id: 'm1' };
@@ -162,6 +165,102 @@ describe('remoteSyncOperations', () => {
       };
       expect(remoteSyncOperations(op, [transcriptionSave])).toEqual([op]);
     });
+  });
+});
+
+// TT-7904: the data-changes pull must not undo edits still waiting to send
+// in the remote queue; other fields still come in.
+describe('withoutPendingFields', () => {
+  const pulledPassage = {
+    op: 'updateRecord',
+    record: {
+      ...passage,
+      attributes: { description: 'Off', reference: '1:1' },
+      relationships: { section: { data: { type: 'section', id: 's1' } } },
+    },
+  };
+  const describeAs = (value: string) =>
+    updateTask({
+      op: 'replaceAttribute',
+      record: passage,
+      attribute: 'description',
+      value,
+    });
+
+  it('keeps every field when nothing waits', () => {
+    expect(withoutPendingFields([pulledPassage], [])).toEqual([pulledPassage]);
+  });
+
+  it('leaves out an attribute a waiting edit sets, and keeps the rest', () => {
+    expect(
+      withoutPendingFields([pulledPassage], [describeAs('Final')])
+    ).toEqual([
+      {
+        op: 'updateRecord',
+        record: {
+          ...passage,
+          attributes: { reference: '1:1' },
+          relationships: pulledPassage.record.relationships,
+        },
+      },
+    ]);
+  });
+
+  it('leaves out the fields of a waiting whole-record update', () => {
+    const sheetSave = updateTask({
+      op: 'updateRecord',
+      record: {
+        ...passage,
+        attributes: { description: 'Final' },
+        relationships: { section: { data: { type: 'section', id: 's2' } } },
+      },
+    });
+    expect(withoutPendingFields([pulledPassage], [sheetSave])).toEqual([
+      {
+        op: 'updateRecord',
+        record: { ...passage, attributes: { reference: '1:1' } },
+      },
+    ]);
+  });
+
+  it('drops a single-field op on a field a waiting edit sets', () => {
+    const pulled = [
+      passageDiff('{}'),
+      {
+        op: 'replaceAttribute',
+        record: passage,
+        attribute: 'description',
+        value: 'Off',
+      },
+    ];
+    expect(withoutPendingFields(pulled, [describeAs('Final')])).toEqual([
+      passageDiff('{}'),
+    ]);
+  });
+
+  it('drops a related-record op on a relationship a waiting edit sets', () => {
+    const relate = (id: string) => ({
+      op: 'replaceRelatedRecord',
+      record: passage,
+      relationship: 'section',
+      relatedRecord: { type: 'section', id },
+    });
+    expect(
+      withoutPendingFields([relate('s1')], [updateTask(relate('s2'))])
+    ).toEqual([]);
+  });
+
+  it('ignores other records and query tasks', () => {
+    const other = {
+      ...pulledPassage,
+      record: { ...pulledPassage.record, id: 'p2' },
+    };
+    expect(
+      withoutPendingFields(
+        [other],
+        [describeAs('Final'), { type: 'query', data: {} }]
+      )
+    ).toEqual([other]);
   });
 });
 

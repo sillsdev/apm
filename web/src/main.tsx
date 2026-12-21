@@ -6,13 +6,21 @@ import { coordinator, memory } from '../src/schema';
 import Bugsnag from '@bugsnag/js';
 import { LocalKey, localUserKey, Online } from '../src/utils';
 import '../src/utils/perf'; // registers window.aptPerf + long-task observer early
-import { isElectron, OrbitNetworkErrorRetries } from '../api-variable';
+import {
+  API_CONFIG,
+  isElectron,
+  OrbitNetworkErrorRetries,
+} from '../api-variable';
+import { setE2eCatchUpThreshold } from '../src/utils/catchUpThreshold';
 import { GlobalProvider } from '../src/context/GlobalContext';
 import bugsnagClient from '../src/auth/bugsnagClient';
 import { Root } from '../src/auth/Root';
 import { MainAPI } from '@model/main-api';
 
 const ipc = window?.api as MainAPI;
+
+// TT-7913: empty in every release build (see catchUpThreshold).
+setE2eCatchUpThreshold(API_CONFIG.e2eCatchUpThreshold);
 
 Online(true, (result) => {
   if (!result || !Bugsnag.isStarted()) {

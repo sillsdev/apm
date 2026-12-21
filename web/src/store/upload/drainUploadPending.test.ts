@@ -83,6 +83,22 @@ describe('drainUploadPending', () => {
     expect(pass).toEqual({ stopped: false, notReady: new Set() });
   });
 
+  it('stops before the next take while held', async () => {
+    let isHeld = false;
+    const upload = jest.fn(async () => {
+      isHeld = true;
+      return 'done' as const;
+    });
+
+    const pass = await drainUploadPending(
+      [entry('a'), entry('b')],
+      upload,
+      () => isHeld
+    );
+    expect(keysOf(upload)).toEqual(['a']);
+    expect(pass.stopped).toBe(true);
+  });
+
   it('skips an entry already uploading in this tab', async () => {
     const upload = jest.fn(async (_e: UploadPendingEntry) => 'done' as const);
 
