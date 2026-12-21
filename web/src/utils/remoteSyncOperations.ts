@@ -50,13 +50,21 @@ const taskRecordKeys = (task: QueueTask) =>
  *   first of several queued passage writes coming back with the passage as
  *   it was before the others.
  * Everything else syncs; datachanges still delivers real server-side changes.
+ *
+ * `deviceCopyNewer` (TT-7904): a desktop start is replaying the queue before
+ * it sends a due snapshot ITF. The replies describe the queued edits, which
+ * are older than the Work Offline edits only the device holds, so no data
+ * from a reply to a queued write is copied; the snapshot sends the device's.
  */
 export function remoteSyncOperations(
   operations: unknown,
-  queue: readonly QueueTask[]
+  queue: readonly QueueTask[],
+  { deviceCopyNewer = false }: { deviceCopyNewer?: boolean } = {}
 ): RecordOperation[] {
   const ops = opsOf(operations);
   const [current, ...later] = queue;
+  if (deviceCopyNewer && current?.type === 'update')
+    return ops.filter((o) => !DATA_OPS.has(o.op));
   const own =
     current?.type === 'update' ? new Set(taskRecordKeys(current)) : undefined;
   const rewrittenLater = new Set(

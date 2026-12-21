@@ -84,6 +84,11 @@ import {
 } from './utils/remoteQueueHold';
 type StategyError = (...args: unknown[]) => unknown;
 
+/** TT-7904: a desktop start is replaying the queue before it sends a due
+ * snapshot ITF; see remoteSyncOperations' `deviceCopyNewer`. Stays set if the
+ * replay stops, as the snapshot is then still due. */
+let snapshotWaitsForReplay = false;
+
 const addRemoteLinkStrategies = (coordinator: Coordinator) => {
   if (!coordinator.strategyNames.includes('remote-request'))
     coordinator.addStrategy(
@@ -163,7 +168,8 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
           const remote = this.source as JSONAPISource;
           const operations = remoteSyncOperations(
             transform.operations,
-            remote.requestQueue.entries
+            remote.requestQueue.entries,
+            { deviceCopyNewer: snapshotWaitsForReplay }
           );
           if (operations.length === 0) return undefined;
           return (this.target as Memory).sync({ ...transform, operations });
@@ -477,6 +483,7 @@ const sourcesImpl = async (
     pullAfterItf = pullAfterItf || sent.sent;
     itfTakes = [...itfTakes, ...(sent.uploadPendingKeys ?? [])];
     snapshotDeferred = sent.snapshotDeferred ?? false;
+    if (snapshotDeferred) snapshotWaitsForReplay = true;
   };
   if (!offline && isElectron) {
     // Go Online clears authId so goRemote is usually true; that skips the
@@ -543,9 +550,10 @@ const sourcesImpl = async (
     // it goes only once they are all on the server (offline-sync-rules C1,
     // C3); a replay that stops leaves it due for the next start.
     if (snapshotDeferred) {
-      if (await replayQueueToEmpty(remote.requestQueue))
+      if (await replayQueueToEmpty(remote.requestQueue)) {
         await sendStartupSteps({ queue: false, snapshot: true });
-      else
+        snapshotWaitsForReplay = false;
+      } else
         logError(
           Severity.info,
           errorReporter,
