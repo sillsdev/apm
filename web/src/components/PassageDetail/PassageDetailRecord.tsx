@@ -51,6 +51,13 @@ import {
   pendingUploadIds,
 } from '../../store/upload/pendingMediaUploads';
 import {
+  clearUploadPendingForPassage,
+  hasUploadPendingForPassage,
+} from '../../store/upload/uploadPendingBlobs';
+import { isElectron } from '../../../api-variable';
+import { logError, Severity } from '../../utils/logErrorService';
+import { infoMsg } from '../../utils/infoMsg';
+import {
   IMediaTabStrings,
   IPassageRecordStrings,
   ISharedStrings,
@@ -88,8 +95,10 @@ export function PassageDetailRecord() {
     useContext(HotKeyContext).state;
   const [reporter] = useGlobal('errorReporter');
   const [plan] = useGlobal('plan'); //will be constant here
+  const [project] = useGlobal('project');
   const { fetchMediaUrl, mediaState } = useFetchMediaUrl(reporter);
   const [memory] = useGlobal('memory');
+  // Safe: Orbit keyMap is always a RecordKeyMap when memory is present.
   const keyMap = memory?.keyMap as RecordKeyMap;
   const [, setBigBusy] = useGlobal('importexportBusy');
   const {
@@ -123,6 +132,10 @@ export function PassageDetailRecord() {
   // Audio in the player.
   const [currentBlob, setCurrentBlob] = useState<Blob | null>();
   const [speaker, setSpeaker] = useState('');
+  // TT-7904: passage whose earlier pending takes a new recording replaces.
+  // They are dropped only once that recording is stored, so cancelling it or
+  // a failed save leaves them in place.
+  const replacePendingFor = useRef<string | undefined>(undefined);
   const [estimatedSize, setEstimatedSize] = useState<SizePackage>();
   const sizeWarning = sizeMessage(estimatedSize, rt);
   const overLimit = estimatedSize?.status === 'over';
@@ -153,7 +166,14 @@ export function PassageDetailRecord() {
     enabled: canRecord && !recording && !busy && !overLimit,
     performedBy: speaker,
     mimeType: saveAsWav ? 'audio/wav' : undefined,
-    onStored: setSavedBlob,
+    onStored: (blob, mediaId) => {
+      setSavedBlob(blob);
+      if (replacePendingFor.current === passageId) {
+        replacePendingFor.current = undefined;
+        clearPassagePending(undefined, [mediaId]);
+      }
+    },
+    clearPending: (filter, keep) => clearPassagePending(filter, keep),
   });
 
   useEffect(() => {
@@ -241,14 +261,51 @@ export function PassageDetailRecord() {
       void setStepComplete(currentstep, true);
   };
 
-  const hasPendingUpload = () =>
-    hasPendingUploadForPassage({
-      ...pendingUploadIds(keyMap, plan, passageId),
-      artifactTypeId: null,
-    });
+  const passagePendingQuery = () => ({
+    ...pendingUploadIds(keyMap, plan, passageId),
+    artifactTypeId: null as string | null,
+  });
+
+  /** Desktop: localStorage queue. Web: Local Media Blob Upload Pending (ADR 0016). */
+  const passageHasPendingUpload = async (): Promise<boolean> => {
+    const query = passagePendingQuery();
+    if (isElectron) return hasPendingUploadForPassage(query);
+    try {
+      return await hasUploadPendingForPassage(project, query);
+    } catch (err: unknown) {
+      logError(
+        Severity.error,
+        reporter,
+        infoMsg(err as Error, 'check Upload Pending for passage failed')
+      );
+      return false;
+    }
+  };
+
+  /** `keep`: ids of takes just stored, to spare (web: Upload Pending blob
+   * keys; desktop: server ids, see clearPendingUploads). */
+  const clearPassagePending = (
+    filter?: Parameters<typeof clearPendingUploads>[3],
+    keep?: readonly string[]
+  ) => {
+    const opts = keep ? { keep } : undefined;
+    if (isElectron) {
+      clearPendingUploads(keyMap, plan, passageId, filter);
+      return;
+    }
+    const query = passagePendingQuery();
+    void clearUploadPendingForPassage(project, query, filter, opts).catch(
+      (err: unknown) =>
+        logError(
+          Severity.error,
+          reporter,
+          infoMsg(err as Error, 'clear Upload Pending for passage failed')
+        )
+    );
+  };
 
   const startRecording = async () => {
-    clearPendingUploads(keyMap, plan, passageId);
+    replacePendingFor.current = passageId;
     try {
       await playerRef.current?.startRecording();
     } catch {
@@ -273,7 +330,11 @@ export function PassageDetailRecord() {
           mediaRemoteIds[0]
         : undefined;
     if (id) {
-      clearPendingUploads(keyMap, plan, passageId);
+      // The import replaces the earlier takes, a recording's among them.
+      replacePendingFor.current = undefined;
+      // A file imported offline is a local-only mediafile whose id is its
+      // Upload Pending blob key: drop the takes it replaces, not its audio.
+      clearPassagePending(undefined, mediaRemoteIds);
       loadLatest();
       markCompleteForBold();
     }
@@ -281,7 +342,7 @@ export function PassageDetailRecord() {
   };
 
   const handleVersionApplied = () => {
-    clearPendingUploads(keyMap, plan, passageId, isAutosavePending);
+    clearPassagePending(isAutosavePending);
     loadLatest();
   };
 
@@ -292,7 +353,7 @@ export function PassageDetailRecord() {
     } else cb();
   };
 
-  function handleRecordToggle() {
+  async function handleRecordToggle() {
     if (busy || !speaker) return;
 
     if (!recording) {
@@ -302,8 +363,8 @@ export function PassageDetailRecord() {
         );
         return;
       }
-      if (hasPendingUpload()) setPendingUploadWarning('record');
-      else void startRecording();
+      if (await passageHasPendingUpload()) setPendingUploadWarning('record');
+      else await startRecording();
     } else {
       playerRef.current?.stopRecording();
     }
@@ -312,7 +373,7 @@ export function PassageDetailRecord() {
   useEffect(() => {
     if (!canRecord) return;
     subscribe(RECORD_KEY, () => {
-      handleRecordToggle();
+      void handleRecordToggle();
       return true;
     });
     return () => unsubscribe(RECORD_KEY);
@@ -320,8 +381,13 @@ export function PassageDetailRecord() {
 
   const handleUpload = () => {
     saveIfChanged(() => {
-      if (hasPendingUpload()) setPendingUploadWarning('upload');
-      else setUploadVisible(true);
+      // Never rejects: the web blob-store check logs and fails open (false),
+      // and the desktop localStorage read swallows parse errors. Failing open
+      // only skips the replace warning; Upload still opens (ADR 0016).
+      void passageHasPendingUpload().then((pending) => {
+        if (pending) setPendingUploadWarning('upload');
+        else setUploadVisible(true);
+      });
     });
   };
 
@@ -331,7 +397,7 @@ export function PassageDetailRecord() {
     // Clearing deletes the recording and resets steps, so only someone who
     // may record here can do it.
     else if (canRecord) {
-      clearPendingUploads(keyMap, plan, passageId, isAutosavePending);
+      clearPassagePending(isAutosavePending);
       if (isBoldWorkflow) {
         setStepComplete(currentstep, false);
         // Later steps are built from the source recording. A step stays

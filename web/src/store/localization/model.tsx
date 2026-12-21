@@ -975,14 +975,26 @@ export interface IMediaTabStrings extends Localize.LocalizedStringsMethods {
     "noPassageAttached": string;
     "pendingUploadBatchRetry": string;
     "pendingUploadDeleteFailed": string;
+    "pendingUploadDiscardFailed": string;
     "pendingUploadDismiss": string;
+    "pendingUploadDismissWarn": string;
     "pendingUploadEmpty": string;
     "pendingUploadExistsWarn": string;
+    "pendingUploadLeaveAfterSwitchPrompt": string;
+    "pendingUploadLeaveContinue": string;
+    "pendingUploadLeaveLogoutPrompt": string;
+    "pendingUploadLeaveLossWarn": string;
+    "pendingUploadLeavePrompt": string;
+    "pendingUploadLeaveUpload": string;
+    "pendingUploadLeaveUploadFailed": string;
     "pendingUploadMenu": string;
+    "pendingUploadOnDeviceOnly": string;
     "pendingUploadPathLabel": string;
     "pendingUploadQueuedHint": string;
+    "pendingUploadRefused": string;
     "pendingUploadRetryLater": string;
     "pendingUploadRetryOne": string;
+    "pendingUploadRiskHint": string;
     "pendingUploadTitle": string;
     "planName": string;
     "proposed": string;
@@ -1322,7 +1334,6 @@ export interface IPlanTabsStrings extends Localize.LocalizedStringsMethods {
 
 export interface IPromptStrings extends Localize.LocalizedStringsMethods {
     "adminInstructions": string;
-    "offlineCannotAdd": string;
     "noAudio": string;
 };
 
