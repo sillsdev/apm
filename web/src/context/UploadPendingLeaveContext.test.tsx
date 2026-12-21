@@ -177,6 +177,47 @@ describe('UploadPendingLeaveProvider', () => {
     await waitFor(() => expect(proceed).toHaveBeenCalled());
   });
 
+  // TT-7904: an upload reports done before its take is marked Cloud-backed
+  // (nextUpload does that once the callback returns), so the store still
+  // lists the take when the drain ends.
+  it('leaves when every upload is done, though the store still lists a take', async () => {
+    localStorage.setItem(LAST_KEY, 'projA');
+    mockPending.projA = ['k1', 'k2'];
+    mockUploadOne.mockResolvedValue('done');
+    renderProvider();
+    const proceed = jest.fn();
+    act(() =>
+      guardLeave({ enteringProjectId: 'projB', reason: 'switch', proceed })
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload all' }));
+
+    await waitFor(() => expect(proceed).toHaveBeenCalled());
+    expect(mockUploadOne).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['notReady', 'permanent'])(
+    'stays when a take ends %s, even after the others are done',
+    async (result) => {
+      localStorage.setItem(LAST_KEY, 'projA');
+      mockPending.projA = ['k1', 'k2'];
+      mockUploadOne.mockResolvedValueOnce(result).mockResolvedValue('done');
+      renderProvider();
+      const proceed = jest.fn();
+      act(() =>
+        guardLeave({ enteringProjectId: 'projB', reason: 'switch', proceed })
+      );
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Upload all' })
+      );
+
+      expect(
+        await screen.findByText('Some could not be uploaded.')
+      ).toBeInTheDocument();
+      expect(mockUploadOne).toHaveBeenCalledTimes(2);
+      expect(proceed).not.toHaveBeenCalled();
+    }
+  );
+
   it('says so and stays when Upload all leaves recordings behind', async () => {
     localStorage.setItem(LAST_KEY, 'projA');
     mockPending.projA = ['k1'];

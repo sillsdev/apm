@@ -199,16 +199,25 @@ export function UploadPendingLeaveProvider({
     const leaving = request.leavingProjectId;
     // TT-7904: after any drain of this project in this or another tab, not
     // beside it. A user's Upload all includes parked takes.
-    waitForProjectDrainLock(leaving, async () =>
-      drainUploadPending(
-        await listUploadPendingEntries(leaving),
-        (e) => uploadOne(e),
+    waitForProjectDrainLock(leaving, async () => {
+      const entries = await listUploadPendingEntries(leaving);
+      let done = 0;
+      const pass = await drainUploadPending(
+        entries,
+        async (e) => {
+          const result = await uploadOne(e);
+          if (result === 'done') done += 1;
+          return result;
+        },
         // TT-7913: not a take a catch-up ITF is carrying.
         isItfReconnectBusy
-      )
-    )
-      .then(() => countPending(leaving))
-      .then((left) => (left === 0 ? finish(request) : showUploadFailed()))
+      );
+      // Judged by what each upload returned, not by counting the store: a
+      // take is marked Cloud-backed only after its upload has reported done,
+      // so the store still lists it here (TT-7904).
+      return !pass.stopped && done === entries.length;
+    })
+      .then((allSent) => (allSent ? finish(request) : showUploadFailed()))
       .catch((err: unknown) => {
         logGateError(err, 'Upload Pending leave drain failed');
         showUploadFailed();
