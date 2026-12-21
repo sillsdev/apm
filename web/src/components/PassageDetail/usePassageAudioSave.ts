@@ -14,6 +14,7 @@ import {
   isAutosaveMedia,
   isAutosavePending,
   promoteAutosave,
+  removeWaitingAutosaves,
 } from '../../crud/autosaveMedia';
 import { useMediaUpdate } from '../../crud/useMediaUpdate';
 import { useStepTool } from '../../crud/useStepTool';
@@ -155,15 +156,22 @@ export const usePassageAudioSave = ({
     return id;
   };
 
+  /** Drop the passage's autosaves still waiting to upload: the audio just
+   * stored is newer. `stored` is spared; it may itself be waiting. */
+  const dropWaitingAutosaves = async (stored?: string) => {
+    // Without the id of what was stored, it could not be told from the rest.
+    if (!stored) return;
+    await removeWaitingAutosaves(memory, passageId, stored);
+    clearPending(isAutosavePending, [stored]);
+  };
+
   const autosave = async (blob: Blob) => {
     let id = await updateAutosave(blob);
     if (!id) {
       await saveAs(blob, AutosaveSuffix);
       id = storedId.current;
     }
-    // An autosave that failed to upload earlier holds older audio than this
-    // one. The one just stored may itself be waiting to upload, so it is kept.
-    clearPending(isAutosavePending, id ? [id] : undefined);
+    await dropWaitingAutosaves(id);
     return blob;
   };
 
@@ -185,9 +193,7 @@ export const usePassageAudioSave = ({
       await promoteAutosave(memory, passageId, user);
     else {
       await saveAs(currentBlob);
-      // An autosave still waiting to upload holds older audio than this Save.
-      const id = storedId.current;
-      clearPending(isAutosavePending, id ? [id] : undefined);
+      await dropWaitingAutosaves(storedId.current);
     }
 
     return currentBlob;

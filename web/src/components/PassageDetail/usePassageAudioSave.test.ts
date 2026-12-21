@@ -44,6 +44,7 @@ jest.mock('../../crud/autosaveMedia', () => ({
     Boolean(m?.attributes?.originalFile?.includes('_autosave')),
   isAutosavePending: jest.fn(),
   promoteAutosave: jest.fn(),
+  removeWaitingAutosaves: jest.fn(),
 }));
 
 jest.mock('../../crud/useMediaUpdate', () => ({
@@ -63,7 +64,11 @@ jest.mock('../../utils/passageDefaultFilename', () => ({
   passageDefaultFilename: () => mockFileBase,
 }));
 
-import { isAutosavePending, promoteAutosave } from '../../crud/autosaveMedia';
+import {
+  isAutosavePending,
+  promoteAutosave,
+  removeWaitingAutosaves,
+} from '../../crud/autosaveMedia';
 import { AutosaveIntervalMs, usePassageAudioSave } from './usePassageAudioSave';
 
 type Props = Parameters<typeof usePassageAudioSave>[0];
@@ -319,6 +324,11 @@ describe('usePassageAudioSave', () => {
 
         expect(clearPending).toHaveBeenCalledTimes(1);
         expect(clearPending).toHaveBeenCalledWith(isAutosavePending, [stored]);
+        expect(removeWaitingAutosaves).toHaveBeenCalledWith(
+          memory,
+          'p1',
+          stored
+        );
       }
     );
 
@@ -329,6 +339,7 @@ describe('usePassageAudioSave', () => {
       await elapse(AutosaveIntervalMs);
 
       expect(clearPending).not.toHaveBeenCalled();
+      expect(removeWaitingAutosaves).not.toHaveBeenCalled();
     });
 
     // TT-7904: the connection may drop during the update. A new version is
