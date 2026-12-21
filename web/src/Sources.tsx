@@ -63,10 +63,16 @@ import bugsnagClient from './auth/bugsnagClient';
 import { requestedSchema } from './schema';
 import { logLoginAnalytics } from './crud/logLoginAnalytics';
 import { orbitReset } from './crud/orbitReset';
+import { replayQueueToEmpty } from './utils/remoteQueueHold';
 import { findRecords } from './crud/tryFindRecord';
 import { RecordOperation, RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
 type StategyError = (...args: unknown[]) => unknown;
+
+/** TT-7904: a desktop start is replaying the queue before it sends a due
+ * snapshot ITF; see remoteSyncOperations' `deviceCopyNewer`. Stays set if the
+ * replay stops, as the snapshot is then still due. */
+let snapshotWaitsForReplay = false;
 
 const addRemoteLinkStrategies = (coordinator: Coordinator) => {
   if (!coordinator.strategyNames.includes('remote-request'))
@@ -145,7 +151,8 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
           const remote = this.source as JSONAPISource;
           const operations = remoteSyncOperations(
             transform.operations,
-            remote.requestQueue.entries
+            remote.requestQueue.entries,
+            { deviceCopyNewer: snapshotWaitsForReplay }
           );
           if (operations.length === 0) return undefined;
           return (this.target as Memory).sync({ ...transform, operations });
@@ -418,6 +425,53 @@ const sourcesImpl = async (
 
   let syncBuffer: Buffer | undefined = undefined;
   let syncFile = '';
+  // TT-7904 interim: removed by the catch-up PR (sendStartupItfs orders the
+  // queue and the snapshot there).
+  /** Builds the offline-mode snapshot ITF, which ImportTab sends. */
+  const buildSnapshotItf = async () => {
+    const fr = await electronExport(
+      ExportType.ITFSYNC,
+      undefined, //all artifact types
+      memory,
+      backup,
+      0,
+      0,
+      '',
+      '',
+      getOfflineProject,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      // TT-7904 interim: removed by the catch-up PR
+      // (exportItfSync passes the same backend there).
+      { ...desktopExportBackend(), offlineDeletes: offlineDeletesFor }
+    ).catch((err: Error) => {
+      console.log(
+        'ITFSYNC export failed: ',
+        err.message,
+        err.name,
+        err.cause,
+        err.stack
+      );
+      logError(
+        Severity.error,
+        errorReporter,
+        infoMsg(err, 'ITFSYNC export failed: ')
+      );
+      throw err;
+    });
+    if (fr && fr.changes > 0) {
+      syncBuffer = fr.buffer;
+      syncFile = fr.message;
+    } else {
+      // Nothing to send — don't keep retrying an empty export.
+      clearNeedItfSync();
+    }
+  };
+  /** The snapshot waits for the queued edits' replay (see below). */
+  let snapshotDeferred = false;
   if (!offline && isElectron) {
     // Go Online clears authId so goRemote is usually true; that skips the
     // !goRemote restore path, while RestoreBackupOnMount is still racing.
@@ -435,46 +489,14 @@ const sourcesImpl = async (
         needItf: needItfSync(),
       })
     ) {
-      const fr = await electronExport(
-        ExportType.ITFSYNC,
-        undefined, //all artifact types
-        memory,
-        backup,
-        0,
-        0,
-        '',
-        '',
-        getOfflineProject,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        // TT-7904 interim: removed by the catch-up PR
-        // (exportItfSync passes the same backend there).
-        { ...desktopExportBackend(), offlineDeletes: offlineDeletesFor }
-      ).catch((err: Error) => {
-        console.log(
-          'ITFSYNC export failed: ',
-          err.message,
-          err.name,
-          err.cause,
-          err.stack
-        );
-        logError(
-          Severity.error,
-          errorReporter,
-          infoMsg(err, 'ITFSYNC export failed: ')
-        );
-        throw err;
-      });
-      if (fr && fr.changes > 0) {
-        syncBuffer = fr.buffer;
-        syncFile = fr.message;
-      } else {
-        // Nothing to send — don't keep retrying an empty export.
-        clearNeedItfSync();
-      }
+      // The snapshot also holds the edits still queued from a lost
+      // connection. Their replay after it would send a create twice and an
+      // older edit last, so they go first (offline-sync-rules C1, C3).
+      await remote.requestQueue?.reified;
+      if ((remote.requestQueue?.length ?? 0) > 0) {
+        snapshotDeferred = true;
+        snapshotWaitsForReplay = true;
+      } else await buildSnapshotItf();
     }
   }
   ensureOnline();
@@ -502,6 +524,19 @@ const sourcesImpl = async (
         remote.requestQueue?.length
       );
       await orbitReset(remote, setOrbitRetries);
+    }
+    // TT-7904 interim: removed by the catch-up PR
+    // A replay that stops leaves the snapshot due for the next start.
+    if (snapshotDeferred) {
+      if (await replayQueueToEmpty(remote.requestQueue)) {
+        await buildSnapshotItf();
+        snapshotWaitsForReplay = false;
+      } else
+        logError(
+          Severity.info,
+          errorReporter,
+          'startup snapshot ITF waits: the queue replay stopped'
+        );
     }
     if (Date.now() - new Date(user.attributes.dateUpdated).getTime() <= 60000) {
       console.log(`Forcing data changes`);

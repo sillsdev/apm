@@ -164,3 +164,38 @@ describe('remoteSyncOperations', () => {
     });
   });
 });
+
+// TT-7904: a desktop start replays the queue before it sends a due snapshot
+// ITF. The device holds the Work Offline edits, which are newer than the
+// queued ones the replies describe (offline-sync-rules C3).
+describe('remoteSyncOperations while the device copy is newer', () => {
+  const newer = { deviceCopyNewer: true };
+
+  it('drops the data of a reply to a queued write', () => {
+    const ops = [
+      { op: 'updateRecord', record: { ...passage, attributes: {} } },
+      passageDiff('old'),
+    ];
+    expect(
+      remoteSyncOperations(ops, [stepCompleteWrite('old')], newer)
+    ).toEqual([]);
+  });
+
+  it('keeps the server id a create is given, and removals', () => {
+    const ops = [
+      { op: 'replaceKey', record: passage, key: 'remoteId', value: '7' },
+      { op: 'updateRecord', record: { ...passage, attributes: {} } },
+      { op: 'removeRecord', record: mediafile },
+    ];
+    expect(remoteSyncOperations(ops, [stepCompleteWrite('x')], newer)).toEqual([
+      ops[0],
+      ops[2],
+    ]);
+  });
+
+  it('leaves a query result alone', () => {
+    const ops = [{ op: 'updateRecord', record: { ...user, attributes: {} } }];
+    const queue = [{ type: 'query', data: {} }];
+    expect(remoteSyncOperations(ops, queue, newer)).toEqual(ops);
+  });
+});

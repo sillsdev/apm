@@ -22,6 +22,8 @@ Terms (**Local Media Blob**, **Upload Pending**, **Cloud-backed**, **Offline Ava
 
 The snapshot ITF reads only records that still exist, so in desktop offline mode the sheet records each server row it deletes (`offlineDeletes`: localStorage, by project, kept across a restart). The snapshot ITF writes them as `archived: true` rows under the server id, the shape the queue-built ITF gives a remove, and a confirmed import forgets the ones it carried. No other export (backup, manual ITF, web) carries them. A row made offline has no server id and is not recorded.
 
+**Desktop online start with both a saved queue and a snapshot due** (Sources). The snapshot holds every record changed since `snapshotDate`, so it also holds the edits still queued from a lost connection. The queue replays per item first, and the snapshot is built once `replayQueueToEmpty` reports the queue empty: built before the replay, it would create a queued record a second time (rules C1, C3). While the snapshot waits, a reply to a queued write copies only server ids into memory (`remoteSyncOperations`, `deviceCopyNewer`): the reply describes the queued edit, which is older than an offline-mode edit of the same record that only the device holds. A replay that stops leaves the snapshot due for the next start.
+
 ## Choosing the path
 
 `Online(doCheck, cb)` with `doCheck` false — desktop before login or in offline mode — calls back once, with false, and asks nothing; it used to call back a second time with the server's answer, which ran an offline-mode sheet save twice. This applies to every connection check, not only sync.
