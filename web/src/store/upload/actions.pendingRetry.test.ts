@@ -5,6 +5,7 @@ import { type MediaFileAttributes } from '../../model';
 
 jest.mock('../../../api-variable', () => ({
   API_CONFIG: { host: 'https://api.test', sizeLimit: '500' },
+  isElectron: true,
 }));
 jest.mock('../../utils/typeLimit', () => ({
   typeLimit: () => 500,
@@ -687,7 +688,9 @@ describe('writeFileLocal disk write (TT-7348)', () => {
       0,
       false,
       undefined,
-      expect.stringContaining('local save failed')
+      expect.stringContaining('local save failed'),
+      // No HTTP status: the device failed, not the server (TT-7904).
+      undefined
     );
     expect(mockedAxios.post).not.toHaveBeenCalled();
   });

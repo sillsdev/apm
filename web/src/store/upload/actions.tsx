@@ -1,3 +1,4 @@
+import { isElectron } from '../../../api-variable';
 import {
   UPLOAD_LIST,
   UPLOAD_ITEM_PENDING,
@@ -10,6 +11,11 @@ import {
 import { infoMsg, logError, Severity } from '../../utils';
 import { DateTime } from 'luxon';
 import type { NextUploadProps } from './nextUploadProps';
+import {
+  s3PutDrainStatus,
+  TOO_BIG_UPLOAD_STATUS,
+  UNSUPPORTED_UPLOAD_STATUS,
+} from './uploadPendingResult';
 import { typeLimit } from '../../utils/typeLimit';
 import { UploadType } from '../../components/UploadType';
 import { Dispatch } from 'redux';
@@ -33,6 +39,7 @@ import {
   UploadFileReject,
 } from './uploadFile';
 import { stageFileForOnlineUpload, writeFileLocal } from './writeFileLocal';
+import { webTake } from './webUploadPending';
 import { desktopTake } from './desktopUploadTake';
 import type { UploadTake } from './uploadTake';
 
@@ -78,12 +85,14 @@ export const nextUpload =
     const queueForRetry =
       uploadType !== UploadType.ProjectResource ||
       Boolean(pendingUploadIdToClearOnSuccess);
-    const sendError = (n: number, message: string) => {
+    // statusNum: as completeCB's; nextUpload's own refusals use the HTTP
+    // status the server would give, so a drain classifies them alike.
+    const sendError = (n: number, message: string, statusNum?: number) => {
       dispatch({
         payload: { current: n, error: message },
         type: UPLOAD_ITEM_FAILED,
       });
-      if (cb) cb(n, false, undefined, message);
+      if (cb) cb(n, false, undefined, message, statusNum);
     };
     const { name, size, type } = files[n] as File;
     const isDownloadable = !isNotDownloadable(type);
@@ -94,11 +103,15 @@ export const nextUpload =
       isDownloadable &&
       !acceptExtPat.test(record.originalFile.split('?')[0] || '')
     ) {
-      sendError(n, `${name}:unsupported`);
+      sendError(n, `${name}:unsupported`, UNSUPPORTED_UPLOAD_STATUS);
       return;
     }
     if (size > typeLimit(uploadType) * 1000000) {
-      sendError(n, `${name}:toobig:${(size / 1000000).toFixed(2)}`);
+      sendError(
+        n,
+        `${name}:toobig:${(size / 1000000).toFixed(2)}`,
+        TOO_BIG_UPLOAD_STATUS
+      );
       return;
     }
     if (offline) {
@@ -131,11 +144,13 @@ export const nextUpload =
       };
     };
 
+    /** `s3Put`: the S3 PUT failed, so the drain classifies it as S3's. */
     const completeCB = async (
       success: boolean,
       data: MediaFileAttributes | undefined,
       statusNum: number | undefined,
-      statusText: string
+      statusText: string,
+      s3Put = false
     ): Promise<void> => {
       if (success) {
         dispatch({ payload: n, type: UPLOAD_ITEM_SUCCEEDED });
@@ -167,7 +182,11 @@ export const nextUpload =
           payload: { current: n, error: message },
           type: UPLOAD_ITEM_FAILED,
         });
-        if (cb) cb(n, false, data, message);
+        const drainStatus =
+          s3Put && statusNum !== undefined
+            ? s3PutDrainStatus(statusNum)
+            : statusNum;
+        if (cb) cb(n, false, data, message, drainStatus);
       }
     };
 
@@ -186,8 +205,8 @@ export const nextUpload =
       return JSON.parse(JSON.stringify(r)) as PendingUploadMediaRecord;
     };
 
-    // Where the take is kept while it is sent: a Pending Uploads row.
-    const take: UploadTake = desktopTake({
+    // The one place the platforms differ: where the take is kept meanwhile.
+    const take: UploadTake = (isElectron ? desktopTake : webTake)({
       file: files[n] as File,
       uploadType,
       snapshot: snapshotForPending,
@@ -246,7 +265,8 @@ export const nextUpload =
         remoteId: number | undefined,
         postSucceeded: boolean,
         statusNum: number | undefined,
-        statusText: string
+        statusText: string,
+        s3Put = false
       ): Promise<void> => {
         let cloudRowDeleted = !postSucceeded || remoteId === undefined;
         let failedRemoteMediaId: number | undefined;
@@ -291,7 +311,7 @@ export const nextUpload =
           statusNum,
           cloudRowDeleted
         );
-        await completeCB(false, savedOnDevice, statusNum, statusText);
+        await completeCB(false, savedOnDevice, statusNum, statusText, s3Put);
       };
 
       const postBody = withOfflineId(vndRecord, offlineId);
@@ -356,7 +376,8 @@ export const nextUpload =
           await sleepMs(uploadRetryDelayMs(attempt));
         }
       }
-      await finalizeTerminalFailure(mediaId, true, lastNum, lastTxt);
+      // S3 refusals (expired URL, slow-link timeout) clear with a new POST.
+      await finalizeTerminalFailure(mediaId, true, lastNum, lastTxt, true);
     }
   };
 export const uploadComplete = (): UploadMsgs => {
