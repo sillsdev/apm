@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { shallowEqual, useSelector } from 'react-redux';
 import type Memory from '@orbit/memory';
 import { RecordKeyMap } from '@orbit/records';
@@ -65,7 +65,7 @@ import {
   useUpdateReplacement,
 } from '../../crud';
 import { findRecord } from '../../crud/tryFindRecord';
-import { blobToBase64, loadBlobAsync } from '../../utils';
+import { blobToBase64, loadBlobAsync, useMyNavigate } from '../../utils';
 import { toError } from '../../utils/toError';
 import { AudioPlayer, type AudioPlayerHandle } from '../AudioPlayer';
 import AddReplacementDialog from './AddReplacementDialog';
@@ -79,6 +79,7 @@ interface IProps {
   speaker: string;
   initialSelection: { start: number; end: number } | null;
   onExit: () => void;
+  onExitCanceled: () => void;
 }
 
 type UndoEntry = { type: 'edit' | 'delete'; before: Replacement };
@@ -135,7 +136,9 @@ export function ReplaceAudio({
   speaker,
   initialSelection,
   onExit,
+  onExitCanceled,
 }: IProps) {
+  const navigate = useMyNavigate();
   const t: IAudioReplaceStrings = useSelector(
     audioReplaceSelector,
     shallowEqual
@@ -376,14 +379,6 @@ export function ReplaceAudio({
     };
   }, [replacements]);
 
-  const guardedNavigate = () => {
-    if (shouldGuardNavigation) {
-      setConfirmExitOpen(true);
-    } else {
-      onExit();
-    }
-  };
-
   const confirmExit = async () => {
     setConfirmExitOpen(false);
     // If you have an unversioned rendering, reset to those replacements;
@@ -396,7 +391,10 @@ export function ReplaceAudio({
     onExit();
   };
 
-  const handleExit = () => guardedNavigate();
+  const cancelExit = () => {
+    setConfirmExitOpen(false);
+    onExitCanceled();
+  };
 
   // Guard browser refresh / tab close
   useEffect(() => {
@@ -408,17 +406,16 @@ export function ReplaceAudio({
     return () => window.removeEventListener('beforeunload', handler);
   }, [shouldGuardNavigation]);
 
-  // Guard browser back button
+  // Exit, header Back and browser Back all go back in the browser history
+  const handleBack = useEffectEvent(() => {
+    if (shouldGuardNavigation) setConfirmExitOpen(true);
+    else onExit();
+  });
+
   useEffect(() => {
-    if (!shouldGuardNavigation) return;
-    window.history.pushState(null, '', window.location.href);
-    const handler = () => {
-      window.history.pushState(null, '', window.location.href);
-      setConfirmExitOpen(true);
-    };
-    window.addEventListener('popstate', handler);
-    return () => window.removeEventListener('popstate', handler);
-  }, [shouldGuardNavigation]);
+    window.addEventListener('popstate', handleBack);
+    return () => window.removeEventListener('popstate', handleBack);
+  }, []);
 
   // Apply the initial selection once the page has loaded
   useEffect(() => {
@@ -669,7 +666,7 @@ export function ReplaceAudio({
         speaker
       );
       await associateReplacementsWithVersion(passageId, versionId);
-      onExit();
+      navigate(-1);
     } catch (err) {
       console.error('use this version error:', toError(err));
     } finally {
@@ -684,11 +681,12 @@ export function ReplaceAudio({
 
   const discardAndExit = async () => {
     setConfirmDiscardExitOpen(false);
+    setRenderedBlob(null);
     setIsBusy('');
     try {
       await deleteUnversionedReplacements(passageId, keepReplacements);
       await discardUnversionedRendering(passageId);
-      onExit();
+      navigate(-1);
     } finally {
       setIsBusy(null);
     }
@@ -844,7 +842,7 @@ export function ReplaceAudio({
         <Button
           id="pdReplaceAudioExit"
           size="small"
-          onClick={handleExit}
+          onClick={() => navigate(-1)}
           sx={{
             ml: 1,
             border: '1px solid rgba(0,0,0,0.23)',
@@ -1127,12 +1125,12 @@ export function ReplaceAudio({
       </Dialog>
 
       {/* ─── Confirm Exit Dialog ──────────────────────────── */}
-      <Dialog open={confirmExitOpen} onClose={() => setConfirmExitOpen(false)}>
+      <Dialog open={confirmExitOpen} onClose={cancelExit}>
         <DialogContent>
           <DialogContentText>{t.exitWarning}</DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setConfirmExitOpen(false)} color="primary">
+          <Button onClick={cancelExit} color="primary">
             {ts.cancel}
           </Button>
           <Button onClick={confirmExit}>{ts.confirm}</Button>

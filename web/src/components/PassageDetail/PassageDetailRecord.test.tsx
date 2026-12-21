@@ -11,6 +11,7 @@ const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
+const mockNavigate = jest.fn();
 // Output artifact slugs linked to the take that survives a reset; null = none survives.
 const mockSurvivingOutputs = jest.fn(
   (_passageId: string, _removedId: string): ReadonlySet<string> | null => null
@@ -318,6 +319,11 @@ jest.mock('../../utils/useStepPermission', () => ({
 
 jest.mock('../../utils', () => ({
   loadBlobAsync: jest.fn().mockResolvedValue(undefined),
+  useMyNavigate: () => mockNavigate,
+}));
+
+jest.mock('react-router-dom', () => ({
+  useLocation: () => ({ pathname: '/detail/prj1/p1', key: 'default' }),
 }));
 
 jest.mock('../../selector', () => ({

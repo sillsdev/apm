@@ -1,4 +1,9 @@
-import { NavigateOptions, To, useNavigate } from 'react-router-dom';
+import {
+  NavigateOptions,
+  To,
+  useLocation,
+  useNavigate,
+} from 'react-router-dom';
 import { useHome } from './useHome';
 import { useEffect, useState } from 'react';
 
@@ -11,6 +16,7 @@ export const navigationCancelled = (): void => {
 
 export const useMyNavigate = (): typeof myNavigate => {
   const navigate = useNavigate();
+  const { key } = useLocation();
   const { checkHome } = useHome();
   const [goTo, setGoTo] = useState<{
     to: To;
@@ -21,6 +27,9 @@ export const useMyNavigate = (): typeof myNavigate => {
     if (goTo) navigate(goTo.to, goTo.options);
   }, [goTo]);
 
+  // Once the page has moved, the same destination can be requested again.
+  useEffect(() => () => setGoTo(undefined), [key]);
+
   useEffect(() => {
     const clear = () => setGoTo(undefined);
     cancelListeners.add(clear);
@@ -29,7 +38,11 @@ export const useMyNavigate = (): typeof myNavigate => {
     };
   }, []);
 
-  function myNavigate(to: To, options?: NavigateOptions): void {
+  function myNavigate(to: To | number, options?: NavigateOptions): void {
+    if (typeof to === 'number') {
+      navigate(to);
+      return;
+    }
     checkHome(to);
     if (to !== goTo?.to) setGoTo({ to, options });
   }

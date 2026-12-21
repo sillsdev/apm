@@ -12,7 +12,15 @@ import GraphicEqIcon from '@mui/icons-material/GraphicEq';
 import PauseIcon from '@mui/icons-material/Pause';
 import StopIcon from '@mui/icons-material/Stop';
 import { InsertDriveFileOutlined } from '@mui/icons-material';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   getVernacularMediaRec,
   MediaSt,
@@ -51,7 +59,7 @@ import {
   sharedSelector,
   wsAudioPlayerSelector,
 } from '../../selector';
-import { loadBlobAsync } from '../../utils';
+import { loadBlobAsync, useMyNavigate } from '../../utils';
 import { toError } from '../../utils/toError';
 import { RecordKeyMap, RecordTransformBuilder } from '@orbit/records';
 import { useStepPermissions } from '../../utils/useStepPermission';
@@ -93,6 +101,8 @@ const SaveWait = 500;
 const RECORD_KEY = 'F9';
 
 export function PassageDetailRecord() {
+  const { pathname, key, state: locationState } = useLocation();
+  const navigate = useMyNavigate();
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const mt: IMediaTabStrings = useSelector(mediaTabSelector, shallowEqual);
   const wt: IWsAudioPlayerStrings = useSelector(
@@ -364,8 +374,7 @@ export function PassageDetailRecord() {
   const confirmClosed = (confirm: boolean) => () => {
     if (confirm) {
       if (confirmAction === 'upload') setUploadVisible(true);
-      else if (confirmAction === 'replace')
-        saveIfChanged(() => setReplaceOpen(true));
+      else if (confirmAction === 'replace') saveIfChanged(openReplace);
       else void startRecording();
     }
     setConfirmAction(undefined);
@@ -447,13 +456,33 @@ export function PassageDetailRecord() {
     });
   };
 
+  const openReplace = () => {
+    setReplaceOpen(true);
+    navigate(pathname, { state: { back: -1 } });
+  };
+
+  const reopenReplace = useEffectEvent(() => {
+    const safe =
+      !canSave &&
+      !recording &&
+      !getGlobal('offline') &&
+      Boolean(getGlobal('connected'));
+    if (locationState?.back && safe) setReplaceOpen(true);
+  });
+  useEffect(() => {
+    // Handle browser Forward, if Replace is allowed
+    // (note this will reopen Replace if in Replace with Step Complete,
+    // refreshing to a different step, and coming back to Record)
+    reopenReplace();
+  }, [key]);
+
   const handleReplace = () => {
     if (getGlobal('offline') || !getGlobal('connected')) {
       showMessage(ts.mustBeOnline);
       return;
     }
     if (canSave) setConfirmAction('replace');
-    else setReplaceOpen(true);
+    else openReplace();
   };
 
   const handleReplaceExit = () => {
@@ -495,6 +524,7 @@ export function PassageDetailRecord() {
         speaker={speaker}
         initialSelection={selection}
         onExit={handleReplaceExit}
+        onExitCanceled={openReplace}
       />
     );
 
