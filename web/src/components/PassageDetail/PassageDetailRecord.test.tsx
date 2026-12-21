@@ -449,7 +449,8 @@ describe('PassageDetailRecord BOLD step completion', () => {
     expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', true);
     expect(mockClearPendingUploads).toHaveBeenCalledWith(
       ...CLEAR_ARGS,
-      undefined
+      undefined,
+      { keep: ['new-media-id'] }
     );
   });
 
@@ -473,7 +474,8 @@ describe('PassageDetailRecord BOLD step completion', () => {
 
     expect(mockClearPendingUploads).toHaveBeenCalledWith(
       ...CLEAR_ARGS,
-      mockIsAutosavePending
+      mockIsAutosavePending,
+      undefined
     );
     expect(mockSetStepComplete).toHaveBeenCalledWith('step-record', false);
     const updateFn = mockMemoryUpdate.mock.calls[0][0] as (
@@ -752,6 +754,67 @@ describe('PassageDetailRecord pending upload warn (TT-7366)', () => {
     expect(mockClearPendingUploads).not.toHaveBeenCalled();
     expect(mockStartRecording).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[data-testid="uploader-open"]')).toBeNull();
+  });
+
+  it('drops the earlier pending take once the new recording is stored', async () => {
+    seedPendingForCurrentPassage();
+    renderRecord();
+    await act(async () => {
+      recordButton()?.click();
+    });
+    await waitFor(() => {
+      expect(document.getElementById('alertYes')).not.toBeNull();
+    });
+    await act(async () => {
+      document.getElementById('alertYes')?.click();
+    });
+
+    storeTake('555');
+
+    expect(mockClearPendingUploads).toHaveBeenCalledTimes(1);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['555'] }
+    );
+  });
+
+  it('drops earlier takes only for the first store after a recording starts', async () => {
+    renderRecord();
+    // A save with no new recording (e.g. an edit) keeps earlier takes.
+    storeTake('500');
+    expect(mockClearPendingUploads).not.toHaveBeenCalled();
+
+    await act(async () => {
+      recordButton()?.click();
+    });
+    storeTake('501');
+    storeTake('502');
+
+    expect(mockClearPendingUploads).toHaveBeenCalledTimes(1);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['501'] }
+    );
+  });
+
+  it('a Load File import, not a later save, replaces the earlier takes', async () => {
+    renderRecord();
+    await act(async () => {
+      recordButton()?.click();
+    });
+    await act(async () => {
+      await capturedUploaderProps!.finish!(['600']);
+    });
+    storeTake('601');
+
+    expect(mockClearPendingUploads).toHaveBeenCalledTimes(1);
+    expect(mockClearPendingUploads).toHaveBeenCalledWith(
+      ...CLEAR_ARGS,
+      undefined,
+      { keep: ['600'] }
+    );
   });
 });
 

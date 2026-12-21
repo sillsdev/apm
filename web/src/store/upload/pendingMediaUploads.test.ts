@@ -1,9 +1,15 @@
+import type { RecordKeyMap } from '@orbit/records';
 import { UploadType } from '../../components/UploadType';
+import { pendingKeptRowDeletes } from './keptCloudRows';
 import {
   appendPendingMediaUpload,
+  clearPendingUploads,
   findPendingUploadIdForIdentity,
   hasPendingUploadForPassage,
   loadPendingMediaUploads,
+  dismissPendingMediaUpload,
+  markPendingUploadAudioSent,
+  pendingUploadOfflineFields,
   removeMatchingPendingUploads,
   removePendingMediaUpload,
   subscribePendingMediaUploads,
@@ -373,5 +379,190 @@ describe('findPendingUploadIdForIdentity (TT-7365 PR #603 review)', () => {
         originalFile: 'recording.wav',
       })
     ).toBeUndefined();
+  });
+});
+
+describe('offline id (TT-7909)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  const row = (extra: Record<string, unknown> = {}) =>
+    appendPendingMediaUpload({
+      id: 'row-1',
+      localAbsolutePath: '/media/a.mp3',
+      fileSize: 100,
+      uploadType: UploadType.Media,
+      record: baseRecord,
+      ...extra,
+    });
+
+  it('gives a new row an offline id that is stored with it', () => {
+    const created = row();
+    expect(created.offlineId).toEqual(expect.any(String));
+    expect(loadPendingMediaUploads()[0].offlineId).toBe(created.offlineId);
+  });
+
+  it('a retry keeps the offline id and the finished-PUT note', () => {
+    row({ offlineId: 'oid-1', audioSentTo: '42' });
+    expect(pendingUploadOfflineFields('row-1', 100, true)).toEqual({
+      offlineId: 'oid-1',
+      audioSentTo: '42',
+    });
+  });
+
+  it('a retry of a row from an older version gets a new offline id', () => {
+    localStorage.setItem(
+      'pendingMediaUploadsV1',
+      JSON.stringify([{ id: 'row-1', fileSize: 100, record: baseRecord }])
+    );
+    expect(pendingUploadOfflineFields('row-1', 100, true).offlineId).toEqual(
+      expect.any(String)
+    );
+  });
+
+  it('a Save of the same size keeps the offline id but not the note', () => {
+    row({ offlineId: 'oid-1', audioSentTo: '42' });
+    expect(pendingUploadOfflineFields('row-1', 100, false)).toEqual({
+      offlineId: 'oid-1',
+      audioSentTo: undefined,
+    });
+  });
+
+  it('a Save of a different recording gets a new offline id', () => {
+    row({ offlineId: 'oid-1', audioSentTo: '42' });
+    const fields = pendingUploadOfflineFields('row-1', 200, false);
+    expect(fields.offlineId).not.toBe('oid-1');
+    expect(fields.audioSentTo).toBeUndefined();
+  });
+
+  it('with no row, makes a new offline id', () => {
+    expect(pendingUploadOfflineFields(undefined, 100, true).offlineId).toEqual(
+      expect.any(String)
+    );
+  });
+
+  it('notes the mediafile the audio was sent to', () => {
+    row();
+    markPendingUploadAudioSent('row-1', '42');
+    expect(loadPendingMediaUploads()[0].audioSentTo).toBe('42');
+  });
+
+  it('ignores a note for a row that is gone', () => {
+    markPendingUploadAudioSent('missing', '42');
+    expect(loadPendingMediaUploads()).toEqual([]);
+  });
+});
+
+describe('kept cloud row (TT-7907)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  const row = (extra: Record<string, unknown> = {}) =>
+    appendPendingMediaUpload({
+      id: 'row-1',
+      localAbsolutePath: '/media/a.mp3',
+      fileSize: 100,
+      uploadType: UploadType.Media,
+      record: baseRecord,
+      ...extra,
+    });
+
+  it('Dismiss removes the row and queues its kept cloud row for delete', () => {
+    row({ keptMediafileId: '42' });
+
+    dismissPendingMediaUpload('row-1');
+
+    expect(loadPendingMediaUploads()).toEqual([]);
+    expect(pendingKeptRowDeletes()).toEqual(['42']);
+  });
+
+  it('Dismiss of a row with no kept cloud row queues nothing', () => {
+    row();
+
+    dismissPendingMediaUpload('row-1');
+
+    expect(loadPendingMediaUploads()).toEqual([]);
+    expect(pendingKeptRowDeletes()).toEqual([]);
+  });
+
+  it('a stale Dismiss of a row already gone queues nothing', () => {
+    dismissPendingMediaUpload('row-1');
+    expect(pendingKeptRowDeletes()).toEqual([]);
+  });
+
+  it('ignores a stored kept id that is not a server id', () => {
+    row({ keptMediafileId: 'bogus' });
+
+    dismissPendingMediaUpload('row-1');
+
+    expect(pendingKeptRowDeletes()).toEqual([]);
+  });
+
+  it('a finished PUT clears the kept cloud row, so Dismiss deletes nothing', () => {
+    row({ keptMediafileId: '42' });
+
+    markPendingUploadAudioSent('row-1', '42');
+    dismissPendingMediaUpload('row-1');
+
+    expect(pendingKeptRowDeletes()).toEqual([]);
+  });
+
+  // Rows store server ids; with no mapping the local ids are used as they are.
+  const noKeyMap = { idToKey: () => undefined } as unknown as RecordKeyMap;
+
+  it('clearing a passage queues the kept cloud row of each take it drops', () => {
+    row({ keptMediafileId: '42' });
+    appendPendingMediaUpload({
+      id: 'row-2',
+      localAbsolutePath: '/media/b.mp3',
+      fileSize: 100,
+      uploadType: UploadType.Media,
+      record: { ...baseRecord, originalFile: 'b.mp3' },
+      keptMediafileId: '43',
+    });
+    appendPendingMediaUpload({
+      id: 'other-passage',
+      localAbsolutePath: '/media/c.mp3',
+      fileSize: 100,
+      uploadType: UploadType.Media,
+      record: { ...baseRecord, passageId: 'passage-2' },
+      keptMediafileId: '44',
+    });
+
+    clearPendingUploads(noKeyMap, 'plan-1', 'passage-1');
+
+    expect(loadPendingMediaUploads().map((p) => p.id)).toEqual([
+      'other-passage',
+    ]);
+    expect(pendingKeptRowDeletes()).toEqual(['42', '43']);
+  });
+
+  it('clearing a passage keeps the kept cloud row of a take the filter spares', () => {
+    row({ keptMediafileId: '42' });
+
+    clearPendingUploads(noKeyMap, 'plan-1', 'passage-1', () => false);
+
+    expect(loadPendingMediaUploads()).toHaveLength(1);
+    expect(pendingKeptRowDeletes()).toEqual([]);
+  });
+
+  it('clearing a passage spares the take whose audio went to a kept id', () => {
+    // The take just stored: its row is still here until its upload finishes.
+    row({ audioSentTo: '50' });
+    appendPendingMediaUpload({
+      id: 'older',
+      localAbsolutePath: '/media/b.mp3',
+      fileSize: 100,
+      uploadType: UploadType.Media,
+      record: { ...baseRecord, originalFile: 'b.mp3' },
+    });
+
+    clearPendingUploads(noKeyMap, 'plan-1', 'passage-1', undefined, {
+      keep: ['50'],
+    });
+
+    expect(loadPendingMediaUploads().map((p) => p.id)).toEqual(['row-1']);
   });
 });

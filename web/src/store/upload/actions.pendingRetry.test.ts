@@ -34,6 +34,9 @@ jest.mock('./pendingMediaUploads', () => ({
     removeMatchingPendingUploads(...args),
   findPendingUploadIdForIdentity: (...args: unknown[]) =>
     findPendingUploadIdForIdentity(...args),
+  // TT-7909 offline-id fields; covered in actions.desktopOfflineId.test.ts.
+  pendingUploadOfflineFields: () => ({}),
+  markPendingUploadAudioSent: jest.fn(),
 }));
 
 jest.mock('../../utils', () => ({
