@@ -46,7 +46,8 @@ export const useMediaUpdate = (mimeType?: string) => {
     ]);
   };
 
-  return async (media: MediaFileD, file: File) => {
+  /** Gives back the audio as sent, after compression. */
+  return async (media: MediaFileD, file: File): Promise<File> => {
     const audio = await compressAudioFile(file, mimeType, (err) =>
       logError(Severity.info, reporter, err)
     );
@@ -56,5 +57,6 @@ export const useMediaUpdate = (mimeType?: string) => {
     else await updateLocal(media, audio);
     // The desktop app caches audio by file name, so drop the old copy.
     await evictMediaCache(oldAudioUrl);
+    return audio;
   };
 };

@@ -17,6 +17,11 @@ import {
   removeWaitingAutosaves,
 } from '../../crud/autosaveMedia';
 import { useMediaUpdate } from '../../crud/useMediaUpdate';
+import {
+  isTakeUploadPending,
+  storeUpdatedTake,
+} from '../../crud/updatedTakeBlob';
+import { isElectron } from '../../../api-variable';
 import { useStepTool } from '../../crud/useStepTool';
 import { IState } from '../../model';
 import type { PendingUploadMediaRecord } from '../../store/upload/pendingMediaUploads';
@@ -65,6 +70,7 @@ export const usePassageAudioSave = ({
   const [memory] = useGlobal('memory');
   const [user] = useGlobal('user');
   const [plan] = useGlobal('plan');
+  const [project] = useGlobal('project');
   const [reporter] = useGlobal('errorReporter');
   const { passage, currentstep } = usePassageDetailContext();
   const { settings: toolSettings } = useStepTool(currentstep);
@@ -140,8 +146,13 @@ export const usePassageAudioSave = ({
     // `offline` is undefined on web, where a take without a server id is
     // Upload Pending and has no local file to write.
     if (Boolean(remoteId) === Boolean(offline)) return undefined;
+    // A take whose earlier upload failed can have a server id while it still
+    // waits to upload: its retry would send the older audio over this update.
+    if (!isElectron && (await isTakeUploadPending(memory, latest.id)))
+      return undefined;
+    let sent: File;
     try {
-      await updateMedia(
+      sent = await updateMedia(
         latest,
         audioFile(blob, nextFileBase(), AutosaveSuffix)
       );
@@ -151,6 +162,12 @@ export const usePassageAudioSave = ({
       logError(Severity.info, reporter, toError(err));
       return undefined;
     }
+    // Web playback prefers the device's copy, which still has the old audio
+    // under this id. The server has the update either way.
+    if (!isElectron)
+      await storeUpdatedTake(memory, latest.id, sent, project).catch(
+        (err: unknown) => logError(Severity.info, reporter, toError(err))
+      );
     const id = remoteId ?? latest.id;
     onStored(blob, id);
     return id;

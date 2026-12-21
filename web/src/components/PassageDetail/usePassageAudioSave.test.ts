@@ -51,6 +51,20 @@ jest.mock('../../crud/useMediaUpdate', () => ({
   useMediaUpdate: () => mockUpdate,
 }));
 
+const mockIsTakeUploadPending = jest.fn();
+const mockStoreUpdatedTake = jest.fn();
+jest.mock('../../crud/updatedTakeBlob', () => ({
+  isTakeUploadPending: (...args: unknown[]) => mockIsTakeUploadPending(...args),
+  storeUpdatedTake: (...args: unknown[]) => mockStoreUpdatedTake(...args),
+}));
+
+const mockPlatform = { isElectron: false };
+jest.mock('../../../api-variable', () => ({
+  get isElectron() {
+    return mockPlatform.isElectron;
+  },
+}));
+
 jest.mock('../../utils', () => ({
   logError: jest.fn(),
   Severity: { info: 'info' },
@@ -78,6 +92,10 @@ const memory = {};
 // The file extension shows which of these an upload or update carried.
 const wavBlob = new Blob(['first'], { type: 'audio/wav' });
 const webmBlob = new Blob(['second'], { type: 'audio/webm' });
+// What an in-place update sent to the server, after compression.
+const uploadedAudio = new File(['small'], 'base_autosave.ogg', {
+  type: 'audio/ogg',
+});
 
 const serverAutosave = {
   id: 'm1',
@@ -165,7 +183,12 @@ describe('usePassageAudioSave', () => {
     mockUpload.mockImplementation(succeed);
     mockFileBase = 'base';
     mockUpdate.mockReset();
-    mockUpdate.mockResolvedValue(undefined);
+    mockUpdate.mockResolvedValue(uploadedAudio);
+    mockIsTakeUploadPending.mockReset();
+    mockIsTakeUploadPending.mockResolvedValue(false);
+    mockStoreUpdatedTake.mockReset();
+    mockStoreUpdatedTake.mockResolvedValue(undefined);
+    mockPlatform.isElectron = false;
     mockLatest = null;
     mockGlobals = {
       offline: false,
@@ -173,6 +196,7 @@ describe('usePassageAudioSave', () => {
       memory,
       user: 'u1',
       plan: 'plan1',
+      project: 'proj1',
     };
   });
 
@@ -288,6 +312,60 @@ describe('usePassageAudioSave', () => {
 
       expect(updatedNames()).toEqual(updated);
       expect(uploadedNames()).toEqual(uploaded);
+    });
+
+    // Web playback prefers the device's copy, which kept the old audio under
+    // the same id (Devin on #909, C3).
+    it('keeps the device copy of the take as the audio it uploaded', async () => {
+      mockLatest = serverAutosave;
+      setup();
+
+      await elapse(AutosaveIntervalMs);
+
+      expect(mockStoreUpdatedTake).toHaveBeenCalledWith(
+        memory,
+        'm1',
+        uploadedAudio,
+        'proj1'
+      );
+    });
+
+    // A failed PUT keeps the server row (TT-7907) while the take waits to
+    // upload; a retry would then send its old audio over the update.
+    it('makes a new version in place of a take still waiting to upload', async () => {
+      mockLatest = serverAutosave;
+      mockIsTakeUploadPending.mockResolvedValue(true);
+      setup();
+
+      await elapse(AutosaveIntervalMs);
+
+      expect(mockIsTakeUploadPending).toHaveBeenCalledWith(memory, 'm1');
+      expect(updatedNames()).toEqual([]);
+      expect(uploadedNames()).toEqual(['base_autosave.wav']);
+    });
+
+    it('leaves device copies alone on desktop', async () => {
+      mockPlatform.isElectron = true;
+      mockLatest = serverAutosave;
+      setup();
+
+      await elapse(AutosaveIntervalMs);
+
+      expect(updatedNames()).toEqual(['base_autosave.wav']);
+      expect(mockIsTakeUploadPending).not.toHaveBeenCalled();
+      expect(mockStoreUpdatedTake).not.toHaveBeenCalled();
+    });
+
+    // The server has the audio; playback falls back to downloading it.
+    it('still counts the update when the device copy cannot be written', async () => {
+      mockLatest = serverAutosave;
+      mockStoreUpdatedTake.mockRejectedValueOnce(new Error('quota'));
+      const { onStored } = setup();
+
+      await elapse(AutosaveIntervalMs);
+
+      expect(onStored).toHaveBeenCalledWith(wavBlob, '7');
+      expect(uploadedNames()).toEqual([]);
     });
 
     it('holds a newer edit until the running autosave finishes', async () => {
