@@ -136,7 +136,9 @@ export const usePassageAudioSave = ({
     const latest = getVernacularMediaRec(passageId, memory);
     if (!latest || !isAutosaveMedia(latest)) return undefined;
     const remoteId = latest.keys?.remoteId;
-    if (Boolean(remoteId) === offline) return undefined;
+    // `offline` is undefined on web, where a take without a server id is
+    // Upload Pending and has no local file to write.
+    if (Boolean(remoteId) === Boolean(offline)) return undefined;
     try {
       await updateMedia(
         latest,
@@ -181,7 +183,12 @@ export const usePassageAudioSave = ({
     // The autosave holds this audio already, or is updated with it
     if (latest === currentBlob || (await updateAutosave(currentBlob)))
       await promoteAutosave(memory, passageId, user);
-    else await saveAs(currentBlob);
+    else {
+      await saveAs(currentBlob);
+      // An autosave still waiting to upload holds older audio than this Save.
+      const id = storedId.current;
+      clearPending(isAutosavePending, id ? [id] : undefined);
+    }
 
     return currentBlob;
   };

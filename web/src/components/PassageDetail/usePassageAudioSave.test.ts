@@ -347,16 +347,23 @@ describe('usePassageAudioSave', () => {
     });
 
     // A web take still Upload Pending has no server id.
-    it('creates a new autosave when the newest one is not on the server', async () => {
-      mockLatest = localAutosave;
-      const { clearPending } = setup();
+    // The app leaves `offline` undefined on web.
+    it.each([false, undefined])(
+      'creates a new autosave when the newest one is not on the server (offline %s)',
+      async (offline) => {
+        mockGlobals.offline = offline;
+        mockLatest = localAutosave;
+        const { clearPending } = setup();
 
-      await elapse(AutosaveIntervalMs);
+        await elapse(AutosaveIntervalMs);
 
-      expect(updatedNames()).toEqual([]);
-      expect(uploadedNames()).toEqual(['base_autosave.wav']);
-      expect(clearPending).toHaveBeenCalledWith(isAutosavePending, ['media1']);
-    });
+        expect(updatedNames()).toEqual([]);
+        expect(uploadedNames()).toEqual(['base_autosave.wav']);
+        expect(clearPending).toHaveBeenCalledWith(isAutosavePending, [
+          'media1',
+        ]);
+      }
+    );
 
     it('tries again an interval after a failure', async () => {
       // Held because a real upload settles after the render that shows it running.
@@ -377,7 +384,7 @@ describe('usePassageAudioSave', () => {
 
   describe('save', () => {
     it('saves a new version when there is no autosave', async () => {
-      const { result, onStored } = setup();
+      const { result, onStored, clearPending } = setup();
 
       await act(async () => {
         await expect(result.current.save()).resolves.toBe(wavBlob);
@@ -386,6 +393,8 @@ describe('usePassageAudioSave', () => {
       expect(uploadedNames()).toEqual(['base.wav']);
       expect(mockUpload.mock.calls[0]?.[2]).toBe(false);
       expect(onStored).toHaveBeenCalledWith(wavBlob, 'media1');
+      // A waiting autosave holds older audio; the take just saved is spared.
+      expect(clearPending).toHaveBeenCalledWith(isAutosavePending, ['media1']);
       expect(promoteAutosave).not.toHaveBeenCalled();
     });
 
