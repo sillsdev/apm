@@ -47,6 +47,10 @@ import {
   withCoordinatorLock,
 } from './utils/removeOrbitRemote';
 import { electronExport } from './store/importexport/electronExport';
+// TT-7904 interim: removed by the catch-up PR
+import { desktopExportBackend } from './store/importexport/exportBackend';
+// TT-7904 interim: removed by the catch-up PR
+import { offlineDeletesFor } from './utils/offlineDeletes';
 import { restoreBackup } from './crud/restoreBackup';
 import { AlertSeverity } from './hoc/SnackBar';
 import { updateBackTranslationType } from './crud/updateBackTranslationType';
@@ -440,7 +444,15 @@ const sourcesImpl = async (
         0,
         '',
         '',
-        getOfflineProject
+        getOfflineProject,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        // TT-7904 interim: removed by the catch-up PR
+        // (exportItfSync passes the same backend there).
+        { ...desktopExportBackend(), offlineDeletes: offlineDeletesFor }
       ).catch((err: Error) => {
         console.log(
           'ITFSYNC export failed: ',
@@ -469,10 +481,8 @@ const sourcesImpl = async (
   /* set the user from the token - must be done after the backup is loaded and after changes to offline are recorded */
   if (!offline) {
     console.log(`Activating remote for user: ${tokData.sub}`);
-    // Web: the saved queue holds edits made offline (they must be sent, in
-    // order); remote-update-fail is already attached and skips a task the
-    // server rejects. Desktop keeps its old behaviour.
-    if (isElectron) await skipRemoteQueue(remote);
+    // The saved queue holds offline edits that must be sent, in order; never
+    // skip a task here (TT-7905). orbitReset replays it.
     await remote.activated;
     console.log(`Activated remote for user: ${tokData.sub}`);
     let uRecs = (await remote.query((q) =>
