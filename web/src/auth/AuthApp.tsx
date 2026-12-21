@@ -1,13 +1,22 @@
-import { Auth0Provider } from '@auth0/auth0-react';
+import { type AppState, Auth0Provider } from '@auth0/auth0-react';
 import TokenChecked from './TokenChecked';
 import envVariables from './auth0-variables.json';
 const { auth0Domain, webClientId, apiIdentifier } = envVariables;
+
+// Auth0's default clears history.state, where react-router needs the position.
+const onRedirectCallback = (appState?: AppState) =>
+  window.history.replaceState(
+    window.history.state,
+    document.title,
+    appState?.returnTo ?? window.location.pathname
+  );
 
 export const AuthApp: React.FC = () => {
   return (
     <Auth0Provider
       domain={auth0Domain}
       clientId={webClientId}
+      onRedirectCallback={onRedirectCallback}
       useRefreshTokens={true}
       cacheLocation={
         (import.meta.env.VITE_AUTH_CACHE as 'localstorage' | 'memory') ||
