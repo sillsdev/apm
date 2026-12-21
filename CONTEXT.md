@@ -362,6 +362,10 @@ _Avoid_: Assignment; Publish permission
 Keeping APM project data consistent with the cloud API (and local storage on desktop). Background coordination of teams, projects, passages, media metadata, and related records. Distinct from Paratext Sync and from Akuo publishing.
 _Avoid_: Sync (unqualified); Paratext Sync; Data Sync (prefer Cloud Sync)
 
+**Offline-id**:
+The device's id for a record created offline, stored on the matching cloud record. The one way a local record is matched to its cloud record: when the cloud record arrives, the local copy with that id is replaced. Sending a record whose offline-id the cloud already has does not create a second one.
+_Avoid_: Linking local-only media; temp id or blob key (the device id itself, not the match); id mapping (unqualified)
+
 **Paratext Sync**:
 Transferring approved **transcriptions** (text content) to Paratext when the Paratext Sync workflow step is run. Supports cloud Paratext sync (web and desktop) and offline Paratext sync (desktop only — copies into the local Paratext folder on the same machine). Distinct from Cloud Sync and from Akuo publishing of oral content.
 _Avoid_: Cloud Sync; Enable publishing; Publish a section to Akuo; Sync (unqualified)
