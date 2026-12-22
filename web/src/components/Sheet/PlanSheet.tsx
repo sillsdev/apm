@@ -51,7 +51,6 @@ import {
   positiveWholeOnly,
   logError,
   Severity,
-  useCheckOnline,
 } from '../../utils';
 import {
   useShowAssignment,
@@ -420,7 +419,6 @@ export function PlanSheet(props: IProps) {
   const moveDown = false;
   const moveToNewSection = true;
   const getGlobal = useGetGlobal();
-  const checkOnline = useCheckOnline('PlanSheet');
 
   const showAssign = useShowAssignment();
 
@@ -901,11 +899,6 @@ export function PlanSheet(props: IProps) {
     }
     if (changedRef.current) {
       if (saveTimer.current === undefined) startSaveTimer();
-      if (!connected && !offlineOnly) {
-        checkOnline((online) => {
-          if (!online) showMessage(ts.NoSaveOffline);
-        }, true);
-      }
     } else {
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = undefined;

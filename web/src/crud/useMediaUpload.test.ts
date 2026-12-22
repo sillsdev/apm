@@ -438,15 +438,15 @@ describe('useMediaUpload', () => {
     await completeUpload(upload, [makeFile()], 0, true, { blob: true });
 
     expect(pullTableList).not.toHaveBeenCalled();
-    expect(createMedia).toHaveBeenCalledWith(
-      { blob: true },
-      1,
-      expect.any(Number),
-      'psg-1',
-      null,
-      '',
-      'user-1'
-    );
+    expect(createMedia).toHaveBeenCalledWith({
+      data: { blob: true },
+      version: 1,
+      size: expect.any(Number),
+      passageId: 'psg-1',
+      artifactTypeId: null,
+      sourceMediaId: '',
+      recordedbyUserId: 'user-1',
+    });
     expect(mockShowMessage).toHaveBeenCalledWith(
       '1 of 1 files uploaded successfully.'
     );
@@ -470,15 +470,15 @@ describe('useMediaUpload', () => {
 
     await completeUpload(upload, [makeFile()], 0, true, { offline: true });
 
-    expect(createMedia).toHaveBeenCalledWith(
-      expect.any(Object),
-      3,
-      expect.any(Number),
-      'psg-1',
-      null,
-      '',
-      'user-1'
-    );
+    expect(createMedia).toHaveBeenCalledWith({
+      data: expect.any(Object),
+      version: 3,
+      size: expect.any(Number),
+      passageId: 'psg-1',
+      artifactTypeId: null,
+      sourceMediaId: '',
+      recordedbyUserId: 'user-1',
+    });
   });
 
   it('getLatestVersion: no existing files yields num = 1', async () => {
@@ -494,15 +494,15 @@ describe('useMediaUpload', () => {
 
     await completeUpload(upload, [makeFile()], 0, true, { offline: true });
 
-    expect(createMedia).toHaveBeenCalledWith(
-      expect.any(Object),
-      1,
-      expect.any(Number),
-      'psg-1',
-      null,
-      '',
-      'user-1'
-    );
+    expect(createMedia).toHaveBeenCalledWith({
+      data: expect.any(Object),
+      version: 1,
+      size: expect.any(Number),
+      passageId: 'psg-1',
+      artifactTypeId: null,
+      sourceMediaId: '',
+      recordedbyUserId: 'user-1',
+    });
   });
 
   it('getLatestVersion: artifact Id skips version bump (num = 1)', async () => {
@@ -518,15 +518,15 @@ describe('useMediaUpload', () => {
 
     await completeUpload(upload, [makeFile()], 0, true, { offline: true });
 
-    expect(createMedia).toHaveBeenCalledWith(
-      expect.any(Object),
-      1,
-      expect.any(Number),
-      'psg-1',
-      'art-1',
-      '',
-      'user-1'
-    );
+    expect(createMedia).toHaveBeenCalledWith({
+      data: expect.any(Object),
+      version: 1,
+      size: expect.any(Number),
+      passageId: 'psg-1',
+      artifactTypeId: 'art-1',
+      sourceMediaId: '',
+      recordedbyUserId: 'user-1',
+    });
   });
 
   it('rejects when itemComplete bookkeeping throws', async () => {

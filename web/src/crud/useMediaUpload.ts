@@ -27,6 +27,7 @@ import { toError } from '../utils/toError';
 import path from 'path-browserify';
 import type { PendingRestoreInput } from '../store/upload/pendingMediaUploads';
 import { findRecords } from './tryFindRecord';
+import { savedOnDeviceKey } from './localOnlyMedia';
 import { compressAudioFile } from '../utils/compressAudioFile';
 
 /**
@@ -266,6 +267,22 @@ export const useMediaUpload = ({
     files: File[]
   ): Promise<string> => {
     if (!success) {
+      const localKey = savedOnDeviceKey(data);
+      if (localKey) {
+        // Web offline: the take is an Upload Pending blob. Give it a
+        // local-only mediafile so later steps can use it (localOnlyMedia).
+        const created = await createMedia({
+          data,
+          version: getLatestVersion(),
+          size: (files[n] as File).size,
+          passageId: fields.passageId ?? '',
+          artifactTypeId: fields.artifactId,
+          sourceMediaId: fields.sourceMediaId ?? '',
+          recordedbyUserId: user,
+          id: localKey,
+        });
+        return created.id;
+      }
       setOrbitRetries(OrbitNetworkErrorRetries - 1); //notify of possible network issue
       return '';
     }
@@ -273,15 +290,15 @@ export const useMediaUpload = ({
     if (data) {
       // offlineOnly
       const num = getLatestVersion();
-      const created = await createMedia(
+      const created = await createMedia({
         data,
-        num,
-        (files[n] as File).size,
-        fields.passageId ?? '',
-        fields.artifactId,
-        fields.sourceMediaId ?? '',
-        user
-      );
+        version: num,
+        size: (files[n] as File).size,
+        passageId: fields.passageId ?? '',
+        artifactTypeId: fields.artifactId,
+        sourceMediaId: fields.sourceMediaId ?? '',
+        recordedbyUserId: user,
+      });
       return created.id;
     }
     return '';
@@ -346,20 +363,27 @@ export const useMediaUpload = ({
         token: accessToken || '',
         offline: getGlobal('offline'),
         errorReporter: reporter,
+        projectId: getGlobal('project'),
         uploadType: effectiveType,
         cb: (idx, upOk, data, errorMessage) => {
-          const error = errorMessage
-            ? showUploadError(errorMessage, silent)
-            : '';
+          const localOnly = Boolean(savedOnDeviceKey(data));
+          // A take saved on this device already got the onTerminalFailure
+          // "saved on this device" notice; the raw error would overwrite it.
+          const error =
+            errorMessage && !localOnly
+              ? showUploadError(errorMessage, silent)
+              : '';
           void (async () => {
             try {
               const id = await itemComplete(idx, upOk, data, files);
+              // The server has no row for a local-only take yet.
+              if (localOnly && id) pulled.add(id);
               // Runs before nextUpload clears the pending row (TT-7363).
               if (afterUploadCb) {
                 // Pull first so the callback gets a keyMap-resolvable id
                 // (e.g. ProvideRights links the new mediafile as the IP's
                 // releaseMediafile; an unmapped remote id serializes with no id).
-                if (id && !getGlobal('offline')) {
+                if (id && !getGlobal('offline') && !localOnly) {
                   await pullMedia([id]);
                   pulled.add(id);
                 }

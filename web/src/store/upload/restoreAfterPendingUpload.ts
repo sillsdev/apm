@@ -7,6 +7,7 @@ import {
 import { findRecords, findRecord } from '../../crud/tryFindRecord';
 import { related } from '../../crud/related';
 import { remoteIdGuid } from '../../crud/remoteId';
+import { resolveMediafileIdForServer } from '../../crud/localOnlyMedia';
 import {
   AddRecord,
   recordRef,
@@ -33,10 +34,9 @@ export interface RestoreAfterPendingUploadArgs {
   user: string;
 }
 
-/**
- * Recreate Orbit secondary links that UI `afterUploadCb` normally creates
- * after a successful media upload. Used by pending-upload Retry (TT-7363).
- */
+/** Pending-upload Retry (TT-7363): recreates `afterUploadCb` links only when
+ * missing, since on web (TT-7904) the drain may already have replayed them
+ * as held changes and a second create would link the take twice. */
 export async function restoreAfterPendingUpload({
   mediaId,
   restore,
@@ -102,6 +102,19 @@ export async function restoreAfterPendingUpload({
   }
 }
 
+/** True when a `type` record already has every link in `links` (relationship
+ * name to record id; an undefined id matches anything). */
+const hasRecordLinking = (
+  memory: Memory,
+  type: string,
+  links: Record<string, string | undefined>
+): boolean =>
+  findRecords(memory, type).some((rec) =>
+    Object.entries(links).every(
+      ([rel, id]) => id === undefined || related(rec, rel as never) === id
+    )
+  );
+
 async function restoreIntellectualProperty({
   mediaId,
   restore,
@@ -113,6 +126,12 @@ async function restoreIntellectualProperty({
   memory: Memory;
   user: string;
 }): Promise<void> {
+  if (
+    hasRecordLinking(memory, 'intellectualproperty', {
+      releaseMediafile: mediaId,
+    })
+  )
+    return;
   if (restore.transcription) {
     const mediaRec = findRecord(memory, 'mediafile', mediaId) as
       MediaFileD | undefined;
@@ -171,6 +190,15 @@ async function restoreComment({
   const t = new RecordTransformBuilder();
   const ops: RecordOperation[] = [];
   let commentRec: CommentD;
+
+  if (
+    !restore.commentId &&
+    hasRecordLinking(memory, 'comment', {
+      mediafile: mediafile.id,
+      discussion: restore.discussionId,
+    })
+  )
+    return;
 
   const visible = restore.visible ?? '{}';
 
@@ -259,6 +287,15 @@ async function restoreSectionResource({
   memory: Memory;
   user: string;
 }): Promise<void> {
+  if (
+    hasRecordLinking(memory, 'sectionresource', {
+      mediafile: mediaId,
+      section: restore.sectionId,
+      orgWorkflowStep: restore.orgWorkflowStepId,
+      passage: restore.passageId,
+    })
+  )
+    return;
   const mediaRec = findRecord(memory, 'mediafile', mediaId) as
     MediaFileD | undefined;
   // Link by id when the media row is not in memory yet.
@@ -366,14 +403,23 @@ async function restoreSourceMedia({
     MediaFileD | undefined;
   if (!mediaRec) return;
 
-  const localSourceId =
-    (memory?.keyMap
-      ? remoteIdGuid(
-          'mediafile',
-          restore.sourceMediaId,
-          memory.keyMap as RecordKeyMap
-        )
-      : undefined) ?? restore.sourceMediaId;
+  // The source may be an offline take whose local copy left on pull; link only
+  // to a record the server knows, or the PATCH has no source id (422). The
+  // upload's POST already carried it, so an unresolved one needs no restore.
+  const keyMap = memory?.keyMap as RecordKeyMap | undefined;
+  const sourceId = resolveMediafileIdForServer(memory, restore.sourceMediaId);
+  if (!sourceId) return; // still only on this device
+  const localSourceId = /^\d+$/.test(sourceId)
+    ? keyMap
+      ? remoteIdGuid('mediafile', sourceId, keyMap)
+      : undefined
+    : sourceId;
+  if (
+    !localSourceId ||
+    !findRecord(memory, 'mediafile', localSourceId) ||
+    related(mediaRec, 'sourceMedia') === localSourceId
+  )
+    return;
 
   const t = new RecordTransformBuilder();
   await memory.update(
@@ -405,6 +451,8 @@ async function restoreOrgKeytermTarget({
   const mediafile = findRecord(memory, 'mediafile', mediaId) as
     MediaFileD | undefined;
   if (!mediafile?.id) return;
+  if (hasRecordLinking(memory, 'orgkeytermtarget', { mediafile: mediafile.id }))
+    return;
 
   const t = new RecordTransformBuilder();
   const termTargetRec = {

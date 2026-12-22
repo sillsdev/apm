@@ -112,6 +112,11 @@ describe('useMediaUpdate', () => {
     expect(mockEvict).toHaveBeenCalledWith('old.ogg');
   });
 
+  // The caller keeps the device's copy of the take in step with the server.
+  it('gives back the audio it uploaded', async () => {
+    await expect(updateMedia()(media('7'), recorded)).resolves.toBe(compressed);
+  });
+
   it('throws when the upload fails', async () => {
     mockUploadFile.mockRejectedValueOnce(new Error('put failed'));
 

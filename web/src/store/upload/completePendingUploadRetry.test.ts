@@ -5,6 +5,10 @@ const mockPullTableList = jest.fn();
 const mockRemoteIdGuid = jest.fn();
 const mockRestoreAfterPendingUpload = jest.fn();
 
+// Held offline edits have their own suite (heldEdits); none here.
+jest.mock('./uploadPendingHeldOps', () => ({
+  replayUploadPendingHeldOps: jest.fn(),
+}));
 jest.mock('../../crud/pullTableList', () => ({
   pullTableList: (...args: unknown[]) => mockPullTableList(...args),
 }));

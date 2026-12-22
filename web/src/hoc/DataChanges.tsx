@@ -28,6 +28,7 @@ import { useDispatch } from 'react-redux';
 import { useOrbitData } from './useOrbitData';
 import { doDataChanges } from './doDataChanges';
 import { useRenderProfiler, perfRecordMs } from '../utils/perf';
+import { useUploadPendingRetry } from '../crud/useUploadPendingRetry';
 
 const MS_PER_MINUTE = 60 * 1000;
 
@@ -102,6 +103,7 @@ export function DataChanges(props: PropsWithChildren) {
   const users = useOrbitData<UserD[]>('user');
   const defaultDataDelayInMinutes = 2;
   const [userDataDelay, setUserDataDelay] = useState(defaultDataDelayInMinutes);
+  const { requestDrain } = useUploadPendingRetry();
   useEffect(() => {
     const userRec = findRecord(memory, 'user', user) as UserD; //make sure we have the user record in memory
     const hk = JSON.parse(userRec?.attributes?.hotKeys ?? '{}');
@@ -196,6 +198,8 @@ export function DataChanges(props: PropsWithChildren) {
         // Cleared only after a successful sync, so a failed first tick keeps
         // firstRun for the next interval. Sanity uses sanityPending separately.
         setFirstRun(false);
+        // Non-blocking: Upload Pending drain must not hold the sync interval.
+        requestDrain();
         if (isFirstRun || sanityPending.current) await runSanityChecks();
         perfRecordMs('DataChanges.updateData', performance.now() - t0);
       } catch (err: unknown) {
