@@ -25,10 +25,14 @@ A finding that depends on someone online editing what an offline user is editing
 
 ## Optimization
 
-| #   | Rule | Mechanism | If broken |
-| --- | ---- | --------- | --------- |
+| #   | Rule                                                  | Mechanism                           | If broken    |
+| --- | ----------------------------------------------------- | ----------------------------------- | ------------ |
+| O7  | Cloud-backed blobs are evicted after a project switch | `useEvictLocalMediaOnProjectSwitch` | Storage used |
 
 ## Known gaps, by rule
 
-| Rule | Gap | Status |
-| ---- | --- | ------ |
+From the table in [offline-sync.md](offline-sync.md).
+
+| Rule | Gap                                                   | Status |
+| ---- | ----------------------------------------------------- | ------ |
+| O7   | Eviction misses a switch made through the home screen | Known  |

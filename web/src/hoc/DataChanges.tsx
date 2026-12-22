@@ -15,6 +15,7 @@ import Memory from '@orbit/memory';
 import JSONAPISource from '@orbit/jsonapi';
 import { isElectron, OrbitNetworkErrorRetries } from '../../api-variable';
 import { findRecord, useFetchUrlNow } from '../crud';
+import { IFetchNowProps } from '../crud/useFetchUrlNow';
 import { electronExport } from '../store/importexport/electronExport';
 import { useOfflnProjRead } from '../crud/useOfflnProjRead';
 import { ExportType, UserD } from '../model';
@@ -70,11 +71,37 @@ export function DataChanges(props: PropsWithChildren) {
   const saving = useMemo(() => anySaving(), [toolsChanged]);
   const { checkAllProjects } = useSanityCheck(setLanguage);
   const { getBibleMediaProject, getBibleMediaPlan } = useBibleMedia();
-  const fetchUrl = useFetchUrlNow();
+  const getGlobal = useGetGlobal();
+  const fetchUrlNow = useFetchUrlNow();
+  // Web downloads one synced file at a time, after the previous one settles.
+  const backgroundFill = useRef<Promise<void>>(Promise.resolve());
+  // Desktop downloads every synced mediafile; web stores media when played,
+  // except offline intent on the open project (ADR 0017), filled in the
+  // background so it never holds up the sync loop.
+  const fetchUrl = useCallback(
+    async (props: IFetchNowProps) => {
+      if (isElectron) return fetchUrlNow(props);
+      const project = getGlobal('project');
+      if (!project || !getOfflineProject(project)?.attributes?.offlineAvailable)
+        return '';
+      backgroundFill.current = backgroundFill.current
+        .then(() => fetchUrlNow({ ...props, persistOnly: true }))
+        .then(
+          () => undefined,
+          (err: unknown) =>
+            logError(
+              Severity.error,
+              errorReporter,
+              infoMsg(toError(err), `background media fill ${props.id}`)
+            )
+        );
+      return '';
+    },
+    [fetchUrlNow, getGlobal, getOfflineProject, errorReporter]
+  );
   const users = useOrbitData<UserD[]>('user');
   const defaultDataDelayInMinutes = 2;
   const [userDataDelay, setUserDataDelay] = useState(defaultDataDelayInMinutes);
-  const getGlobal = useGetGlobal();
   useEffect(() => {
     const userRec = findRecord(memory, 'user', user) as UserD; //make sure we have the user record in memory
     const hk = JSON.parse(userRec?.attributes?.hotKeys ?? '{}');
@@ -162,7 +189,7 @@ export function DataChanges(props: PropsWithChildren) {
           user,
           setLanguage,
           setDataChangeCount,
-          isElectron ? fetchUrl : undefined,
+          fetchUrl,
           undefined,
           setOrbitRetries
         );
