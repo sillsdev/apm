@@ -90,7 +90,7 @@ function drawRecording(ws: WaveSurfer, stream: MediaStream, at: number) {
   media.load();
   return createRecordPeaksCapture(stream, (live, seconds) => {
     ws.load('', [[...pre, ...live, ...post]], duration + seconds)
-      .then(() => ws.setTime(at)) // load resets the cursor; keep it at the record start
+      .then(() => ws.setTime(at + seconds)) // load resets the cursor; keep it at the live end
       .catch(() => {}); // preview only — the next frame redraws
   }).stop;
 }
