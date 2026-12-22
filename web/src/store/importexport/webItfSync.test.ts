@@ -46,6 +46,11 @@ jest.mock('../../crud', () => ({
   nameFromTemplate: jest.fn(),
   VernacularTag: null,
 }));
+// The export's reference-text chapters read this key; the real module loads
+// the schema, which needs a window.
+jest.mock('../../crud/useProjectDefaults', () => ({
+  projDefReferenceTexts: 'referenceTexts',
+}));
 jest.mock('../../crud/syncToMemory', () => ({
   backupToMemory: async () => undefined,
 }));
