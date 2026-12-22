@@ -290,7 +290,7 @@ export function PassageDetailRecord() {
   ) => {
     const opts = keep ? { keep } : undefined;
     if (isElectron) {
-      clearPendingUploads(keyMap, plan, passageId, filter);
+      clearPendingUploads(keyMap, plan, passageId, filter, opts);
       return;
     }
     const query = passagePendingQuery();

@@ -16,6 +16,10 @@ import { PassageTypeEnum } from '../model/passageType';
 import DataProvider from '../hoc/DataProvider';
 import { PublishDestinationEnum } from '../crud/usePublishDestination';
 import { getSerializer } from '../serializers/getSerializer';
+import {
+  listOfflineDeletes,
+  type OfflineDelete,
+} from '../utils/offlineDeletes';
 
 const defaultSheet: ISheet = {
   level: SheetLevel.Section,
@@ -636,4 +640,88 @@ test('save after reference edit produces attributes the online db will actually 
   expect(resource.attributes?.['end-chapter']).toBe(3);
   expect(resource.attributes?.['start-verse']).toBe(1);
   expect(resource.attributes?.['end-verse']).toBe(4);
+});
+
+// TT-7904: offline mode has no remote queue, so the snapshot ITF has to send
+// a removed server row; the sheet records it.
+describe('deleting rows that are on the server', () => {
+  const deletedRow: ISheet = {
+    ...defaultSheet,
+    kind: IwsKind.SectionPassage,
+    sectionId: { type: 'section', id: 'del-s1' },
+    sectionUpdated: '2021-09-22',
+    passage: { type: 'passage', id: 'del-pa1' } as PassageD,
+    passageUpdated: '2021-09-22',
+    deleted: true,
+  };
+  const globalsFor = (offline: boolean) =>
+    ({
+      plan: 'p1',
+      project: 'proj1',
+      user: 'u1',
+      offlineOnly: false,
+      offline,
+      memory,
+    }) as GlobalState;
+  const memoryKeyMap = memory as unknown as { keyMap?: typeof keyMap };
+  const savedKeyMap = memoryKeyMap.keyMap;
+
+  beforeEach(() => {
+    localStorage.clear();
+    memoryKeyMap.keyMap = keyMap;
+    keyMap.pushRecord({
+      type: 'section',
+      id: 'del-s1',
+      keys: { remoteId: '31' },
+    });
+    keyMap.pushRecord({
+      type: 'passage',
+      id: 'del-pa1',
+      keys: { remoteId: '41' },
+    });
+  });
+  afterAll(() => {
+    memoryKeyMap.keyMap = savedKeyMap;
+  });
+
+  it('records them in offline mode', async () => {
+    const localSave = setup({
+      globals: globalsFor(true),
+      setComplete: jest.fn(),
+    });
+    await localSave([deletedRow], [], [], '2021-09-21');
+    expect(listOfflineDeletes()).toEqual<OfflineDelete[]>([
+      { project: 'proj1', type: 'section', remoteId: '31' },
+      { project: 'proj1', type: 'passage', remoteId: '41' },
+    ]);
+  });
+
+  it('records nothing online, where the remove is queued', async () => {
+    const localSave = setup({
+      globals: globalsFor(false),
+      setComplete: jest.fn(),
+    });
+    await localSave([deletedRow], [], [], '2021-09-21');
+    expect(listOfflineDeletes()).toEqual([]);
+  });
+
+  it('records nothing for a row made offline', async () => {
+    const localSave = setup({
+      globals: globalsFor(true),
+      setComplete: jest.fn(),
+    });
+    await localSave(
+      [
+        {
+          ...deletedRow,
+          sectionId: { type: 'section', id: 'new-s' },
+          passage: { type: 'passage', id: 'new-pa' } as PassageD,
+        },
+      ],
+      [],
+      [],
+      '2021-09-21'
+    );
+    expect(listOfflineDeletes()).toEqual([]);
+  });
 });

@@ -1,4 +1,9 @@
 /* eslint-disable react-hooks/exhaustive-deps */
+// TT-7904 interim: removed by the catch-up PR
+import {
+  forgetOfflineDeletes,
+  listOfflineDeletes,
+} from '../utils/offlineDeletes';
 import { useEffect, useState, useContext, useRef, useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import { TokenContext } from '../context/TokenProvider';
@@ -1060,7 +1065,13 @@ export function ImportTab(props: IProps) {
       } else {
         if (importStatus.complete) {
           //import completed ok but might have message
-          if (syncFile) clearNeedItfSync();
+          if (syncFile) {
+            clearNeedItfSync();
+            // TT-7904 interim: removed by the catch-up PR
+            // The snapshot ITF carried every offline-mode delete recorded so
+            // far; none is recorded while this online import runs.
+            forgetOfflineDeletes(listOfflineDeletes());
+          }
           const chdata = getChangeData(importStatus.errMsg);
           setChangeData([...changeData].concat(chdata));
           const syncExtra = userVisibleImportErrMsg(importStatus.errMsg);
