@@ -1,5 +1,3 @@
-import Axios, { AxiosError } from 'axios';
-import { API_CONFIG } from '../../../api-variable';
 import {
   UPLOAD_LIST,
   UPLOAD_ITEM_PENDING,
@@ -8,51 +6,42 @@ import {
   UPLOAD_ITEM_FAILED,
   UPLOAD_COMPLETE,
   UploadMsgs,
-  MediaUpload,
 } from './types';
-import {
-  dataPath,
-  infoMsg,
-  logError,
-  PathType,
-  Severity,
-  createPathFolder,
-  removeExtension,
-} from '../../utils';
+import { infoMsg, logError, Severity } from '../../utils';
 import { DateTime } from 'luxon';
-import _ from 'lodash';
+import type { NextUploadProps } from './nextUploadProps';
 import { typeLimit } from '../../utils/typeLimit';
 import { UploadType } from '../../components/UploadType';
-import path from 'path-browserify';
-import bugsnagClient from '../../auth/bugsnagClient';
 import { Dispatch } from 'redux';
 import { MediaFileAttributes } from '../../model';
-import { MainAPI } from '../../model/main-api';
 import {
   sleepMs,
-  uploadPutTimeoutMs,
   uploadRetryDelayMs,
   UPLOAD_MAX_ATTEMPTS,
   waitForImportExportIdle,
-  isRetryableUploadStatus,
 } from './uploadRetry';
 import {
-  appendPendingMediaUpload,
-  findPendingUploadIdForIdentity,
-  PendingUploadRecord,
+  PendingUploadIdentity,
   PendingUploadMediaRecord,
-  PendingUploadRestore,
-  removeMatchingPendingUploads,
-  removePendingMediaUpload,
-  updatePendingMediaUpload,
 } from './pendingMediaUploads';
+import { flushKeptRowDeletes } from './flushKeptRowDeletes';
+import { toVnd, withOfflineId } from './mediaUploadVnd';
+import { postMediafileWithRetries } from './postMediafile';
+import {
+  deleteMediaAfterFailedUploadWithRetries,
+  uploadFile,
+  UploadFileReject,
+} from './uploadFile';
+import { stageFileForOnlineUpload, writeFileLocal } from './writeFileLocal';
+import { desktopTake } from './desktopUploadTake';
+import type { UploadTake } from './uploadTake';
 
-const ipc = window?.api as MainAPI;
-
-export interface WriteFileLocalResult {
-  relativeMediaPath: string;
-  absolutePath: string;
-}
+export {
+  deleteMediaAfterFailedUploadWithRetries,
+  uploadFile,
+  UploadFileReject,
+} from './uploadFile';
+export { writeFileLocal, type WriteFileLocalResult } from './writeFileLocal';
 
 export const uploadFiles = (files: File[]) => (dispatch: Dispatch) => {
   dispatch({
@@ -60,229 +49,13 @@ export const uploadFiles = (files: File[]) => (dispatch: Dispatch) => {
     type: UPLOAD_LIST,
   });
 };
-const nextVersion = (fileName: string): string => {
-  const { name, ext } = removeExtension(fileName);
-  const { name: origName, ext: version } = removeExtension(name);
-  if (version && version.length > 3 && version.startsWith('ver')) {
-    const ver = Number(version.substring(3)) + 1;
-    return `${origName}.ver${ver.toString().padStart(2, '0')}.${ext}`;
-  }
-  return `${name}.ver02.${ext}`;
-};
-
-let writeName = ''; // used for message if copy fails
-
-export const writeFileLocal = async (
-  file: File,
-  remoteName?: string
-): Promise<WriteFileLocalResult> => {
-  const local = { localname: '' };
-  const filePath = (file as any)?.path || '';
-  await dataPath(
-    remoteName ? remoteName : `http://${filePath}`,
-    PathType.MEDIA,
-    local
-  );
-  writeName = local.localname;
-  if (!remoteName && filePath === '') writeName += path.sep + file.name;
-  await createPathFolder(writeName);
-  while (await ipc?.exists(writeName)) {
-    writeName = nextVersion(writeName);
-  }
-  if (filePath) {
-    await ipc?.copyFile(filePath, writeName);
-  } else {
-    // Modern replacement for deprecated readAsBinaryString
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-    await ipc?.write(writeName, bytes, {
-      encoding: 'binary',
-      flag: 'wx', // write - fail if file exists
-    });
-  }
-  const outName = writeName.split(path.sep).pop() || writeName;
-  return {
-    relativeMediaPath: path.join(PathType.MEDIA, outName),
-    absolutePath: writeName,
-  };
-};
 const isNotDownloadable = (content: string): boolean => /^text/.test(content); //Links also start with text/
 
-export const deleteMediaAfterFailedUploadWithRetries = async (
-  id: number,
-  token: string,
-  errorReporter: typeof bugsnagClient
-): Promise<boolean> => {
-  for (let attempt = 0; attempt < UPLOAD_MAX_ATTEMPTS; attempt++) {
-    try {
-      await Axios.delete(API_CONFIG.host + '/api/mediafiles/' + id, {
-        headers: {
-          Authorization: 'Bearer ' + token,
-        },
-      });
-      return true;
-    } catch (err) {
-      logError(
-        Severity.error,
-        errorReporter,
-        infoMsg(err as Error, `delete mediafile ${id} attempt ${attempt + 1}`)
-      );
-      if (attempt < UPLOAD_MAX_ATTEMPTS - 1) {
-        await sleepMs(uploadRetryDelayMs(attempt));
-      }
-    }
-  }
-  return false;
-};
+export type {
+  NextUploadProps,
+  UploadTerminalFailureInfo,
+} from './nextUploadProps';
 
-export class UploadFileReject extends Error {
-  statusNum: number;
-  statusText: string;
-  httpStatus?: number;
-
-  constructor(statusNum: number, statusText: string, httpStatus?: number) {
-    super(statusText);
-    this.name = 'UploadFileReject';
-    this.statusNum = statusNum;
-    this.statusText = statusText;
-    this.httpStatus = httpStatus;
-  }
-}
-
-export const uploadFile = (
-  data: MediaFileAttributes,
-  file: File,
-  errorReporter: typeof bugsnagClient
-): Promise<{ statusNum: number; statusText: string }> => {
-  return new Promise((resolve, reject) => {
-    let xhr = new XMLHttpRequest();
-    const cleanup = (): void => {
-      xhr.onload = null;
-      xhr.onerror = null;
-      xhr.onabort = null;
-      xhr.ontimeout = null;
-      // @ts-ignore allow memory to be released
-      xhr = null;
-    };
-    xhr.open('PUT', data.audioUrl, true);
-    xhr.setRequestHeader('Content-Type', data.contentType);
-    xhr.timeout = uploadPutTimeoutMs(file.size);
-
-    xhr.onload = () => {
-      if (xhr.status < 300) {
-        cleanup();
-        resolve({ statusNum: 0, statusText: '' });
-      } else {
-        logError(
-          Severity.error,
-          errorReporter,
-          `upload ${file.name}: (${xhr.status}) ${xhr.responseText}`
-        );
-        const rej = new UploadFileReject(
-          xhr.status,
-          xhr.responseText || 'upload failed',
-          xhr.status
-        );
-        // cleanup removes the xhr values loaded into UploadFileReject (above)
-        cleanup();
-        reject(rej);
-      }
-    };
-    xhr.onerror = () => {
-      const httpStatus = xhr.status;
-      const host = (() => {
-        try {
-          return new URL(data.audioUrl).host;
-        } catch {
-          return 'unknown';
-        }
-      })();
-      const statusText = [
-        'upload failed',
-        httpStatus === 0 ? 'network error' : `HTTP ${httpStatus}`,
-        typeof navigator !== 'undefined' && !navigator.onLine
-          ? 'offline'
-          : undefined,
-        `${file.name} (${file.size} bytes)`,
-        host,
-      ]
-        .filter(Boolean)
-        .join('; ');
-      logError(
-        Severity.error,
-        errorReporter,
-        `upload ${file.name}: ${statusText}`
-      );
-      cleanup();
-      const rej = new UploadFileReject(
-        httpStatus || 500,
-        statusText,
-        httpStatus || undefined
-      );
-      reject(rej);
-    };
-    xhr.onabort = () => {
-      cleanup();
-      const rej = new UploadFileReject(499, 'upload aborted', 499);
-      reject(rej);
-    };
-    xhr.ontimeout = () => {
-      const timeoutMs = xhr.timeout;
-      cleanup();
-      const rej = new UploadFileReject(
-        408,
-        `upload timed out after ${timeoutMs}ms`,
-        408
-      );
-      reject(rej);
-    };
-    xhr.send(file.slice());
-  });
-};
-
-export interface UploadTerminalFailureInfo {
-  localAbsolutePath: string;
-  originalFileName: string;
-  pendingRecord: PendingUploadRecord;
-  cloudRowDeleted: boolean;
-  /** Set when POST succeeded but DELETE of the cloud row failed after PUT exhaustion. */
-  failedRemoteMediaId?: number;
-}
-
-export interface NextUploadProps {
-  record: MediaFileAttributes;
-  files: File[];
-  n: number;
-  token: string;
-  offline: boolean;
-  errorReporter: typeof bugsnagClient;
-  uploadType: UploadType;
-  /**
-   * Called once per file. On failure, errorMessage carries the raw error code
-   * (unsupported type, too big, local write, or network) for the caller to
-   * surface.
-   */
-  cb?: (
-    n: number,
-    success: boolean,
-    data?: MediaFileAttributes,
-    errorMessage?: string
-  ) => void;
-  onTerminalFailure?: (info: UploadTerminalFailureInfo) => void;
-  /** When retrying from the pending queue, pass the entry id to remove after a successful upload. */
-  pendingUploadIdToClearOnSuccess?: string;
-  /**
-   * Domain restore metadata persisted on the pending row so Retry can recreate
-   * secondary Orbit links after re-upload (TT-7363).
-   */
-  pendingRestore?: PendingUploadRestore;
-  /**
-   * When set, online uploads wait until this is false before staging/POST so first-login
-   * ImportTab sync (`importexportBusy`) can finish first.
-   */
-  getImportExportBusy?: () => boolean;
-  // TODO cleanup: see if we can consolidate the props above, especially the error handling and end behavior ones
-}
 export const nextUpload =
   ({
     record,
@@ -297,6 +70,7 @@ export const nextUpload =
     pendingUploadIdToClearOnSuccess,
     pendingRestore,
     getImportExportBusy,
+    projectId = '',
   }: NextUploadProps) =>
   (dispatch: Dispatch) => {
     dispatch({ payload: n, type: UPLOAD_ITEM_PENDING });
@@ -304,23 +78,9 @@ export const nextUpload =
     const queueForRetry =
       uploadType !== UploadType.ProjectResource ||
       Boolean(pendingUploadIdToClearOnSuccess);
-    // TT-7365: a retried Save (e.g. re-clicked after an offline failure) may
-    // not carry pendingUploadIdToClearOnSuccess (that's only wired from the
-    // Pending Media Uploads dialog's Retry button). Reuse any pending row
-    // already staged for this section/artifact/file so repeated Save clicks
-    // update one row instead of appending a new one each time
-    // writeFileLocal stages the same recording under a new versioned path.
-    let pendingIdToClear = queueForRetry
-      ? (pendingUploadIdToClearOnSuccess ??
-        findPendingUploadIdForIdentity(record as PendingUploadMediaRecord))
-      : undefined;
-    const sendError = (n: number, message: string, mediaid?: number): void => {
+    const sendError = (n: number, message: string) => {
       dispatch({
-        payload: {
-          current: n,
-          error: message,
-          mediaid,
-        },
+        payload: { current: n, error: message },
         type: UPLOAD_ITEM_FAILED,
       });
       if (cb) cb(n, false, undefined, message);
@@ -361,138 +121,96 @@ export const nextUpload =
       }
       return;
     }
-    const completeCB = (
+    const pendingIdentity = (): PendingUploadIdentity => {
+      const pendingRec = record as PendingUploadMediaRecord;
+      return {
+        planId: pendingRec.planId,
+        passageId: pendingRec.passageId,
+        artifactTypeId: pendingRec.artifactTypeId,
+        originalFile: pendingRec.originalFile,
+      };
+    };
+
+    const completeCB = async (
       success: boolean,
       data: MediaFileAttributes | undefined,
       statusNum: number | undefined,
       statusText: string
-    ): void => {
-      void (async () => {
-        if (success) {
-          dispatch({ payload: n, type: UPLOAD_ITEM_SUCCEEDED });
-          // Await secondary restore / afterUpload before dropping the pending
-          // row so a restore failure leaves Retry available (TT-7363 / PR #565).
-          try {
-            if (cb) await Promise.resolve(cb(n, true, data));
-          } catch {
-            return;
-          }
-          if (pendingIdToClear) {
-            removePendingMediaUpload(pendingIdToClear);
-          }
-          const pendingRec = record as PendingUploadMediaRecord;
-          removeMatchingPendingUploads({
-            planId: pendingRec.planId,
-            passageId: pendingRec.passageId,
-            artifactTypeId: pendingRec.artifactTypeId,
-            originalFile: pendingRec.originalFile,
-          });
-        } else {
-          // statusNum is undefined when the request never reached the server,
-          // so don't render a literal "(undefined)" at the user (TT-7583).
-          const message = `upload ${name}: (${statusNum ?? 'no response'}) ${statusText}`;
-          dispatch({
-            payload: { current: n, error: message },
-            type: UPLOAD_ITEM_FAILED,
-          });
-          if (cb) cb(n, false, data, message);
+    ): Promise<void> => {
+      if (success) {
+        dispatch({ payload: n, type: UPLOAD_ITEM_SUCCEEDED });
+        // Online now: send kept-row deletes an earlier Dismiss couldn't
+        // (TT-7907). Not awaited; it reports its own failures and never rejects.
+        void flushKeptRowDeletes(token);
+        // Await secondary restore / afterUpload before dropping the pending
+        // row so a restore failure leaves Retry available (TT-7363 / PR #565).
+        try {
+          if (cb) await Promise.resolve(cb(n, true, data));
+        } catch (err: unknown) {
+          // The take stays Upload Pending for the next sync, which gets the
+          // same row back and, its audio already sent, skips the PUT.
+          logError(
+            Severity.error,
+            errorReporter,
+            infoMsg(err as Error, `after upload failed: ${name}`)
+          );
+          return;
         }
-      })();
+        await take.succeeded(
+          (data as { stringId?: string } | undefined)?.stringId
+        );
+      } else {
+        // statusNum is undefined when the request never reached the server,
+        // so don't render a literal "(undefined)" at the user (TT-7583).
+        const message = `upload ${name}: (${statusNum ?? 'no response'}) ${statusText}`;
+        dispatch({
+          payload: { current: n, error: message },
+          type: UPLOAD_ITEM_FAILED,
+        });
+        if (cb) cb(n, false, data, message);
+      }
     };
 
-    const toVnd = (record: unknown): MediaUpload => {
-      const mediaA = record as MediaFileAttributes;
-      const mediaRel = record as { [string: string]: string };
-      const vnd: MediaUpload = {
-        data: {
-          type: 'mediafiles',
-          attributes: {
-            'version-number': mediaA.versionNumber,
-            'original-file': mediaA.originalFile,
-            'content-type': mediaA.contentType,
-            'eaf-url': mediaA.eafUrl,
-            // Using ISO 8601 UTC timestamp via luxon
-            'date-created': DateTime.utc().toISO(),
-            'source-segments': mediaA.sourceSegments,
-            'performed-by': mediaA.performedBy,
-            topic: mediaA.topic,
-            transcription: mediaA.transcription,
-            languagebcp47: mediaA.languagebcp47,
-          },
-          relationships: {
-            'last-modified-by-user': {
-              data: {
-                type: 'users',
-                id: mediaRel.userId?.toString() || null,
-              },
-            },
-          },
-        },
-      };
-      if (mediaRel.passageId)
-        vnd.data.relationships.passage = {
-          data: { type: 'passages', id: mediaRel.passageId.toString() },
-        };
-      if (mediaRel.planId)
-        vnd.data.relationships.plan = {
-          data: { type: 'plans', id: mediaRel.planId.toString() },
-        };
-      if (mediaRel.artifactTypeId)
-        vnd.data.relationships['artifact-type'] = {
-          data: {
-            type: 'artifacttypes',
-            id: mediaRel.artifactTypeId.toString(),
-          },
-        };
-      if (mediaRel.sourceMediaId)
-        vnd.data.relationships['source-media'] = {
-          data: { type: 'mediafiles', id: mediaRel.sourceMediaId.toString() },
-        };
-      if (mediaRel.recordedbyUserId)
-        vnd.data.relationships['recordedby-user'] = {
-          data: { type: 'users', id: mediaRel.recordedbyUserId.toString() },
-        };
-      return vnd;
+    // TT-7922: keep the first attempt's ISO 8601 UTC date-created. A drain or
+    // Retry passes the Upload Pending snapshot back in, which carries it.
+    const stamped: MediaFileAttributes = {
+      ...record,
+      dateCreated: record.dateCreated || (DateTime.utc().toISO() as string),
     };
-    const fromVnd = (data: MediaUpload): unknown => {
-      const json = _.mapKeys(data.data.attributes, (v, k) => _.camelCase(k));
-      json.id = data.data.id as number;
-      json.stringId = json.id.toString();
-      return json;
-    };
-
-    const vndRecord = toVnd(record);
+    const vndRecord = toVnd(stamped);
     const ct = record.contentType as string;
     const skipUpload = isNotDownloadable(ct) || ct.includes('s3link');
 
     const snapshotForPending = (): PendingUploadMediaRecord => {
-      const r = record as MediaFileAttributes & Record<string, string>;
+      const r = stamped as MediaFileAttributes & Record<string, string>;
       return JSON.parse(JSON.stringify(r)) as PendingUploadMediaRecord;
     };
 
-    const stageFileForOnlineUpload = async (
-      file: File
-    ): Promise<{ absolutePath: string; fileForUpload: File }> => {
-      const fromDisk = (file as File & { path?: string }).path;
-      if (fromDisk && ipc && (await ipc.exists(fromDisk))) {
-        return { absolutePath: fromDisk, fileForUpload: file };
-      }
-      if (!ipc?.read || !ipc?.write) {
-        return { absolutePath: fromDisk || '', fileForUpload: file };
-      }
-      const w = await writeFileLocal(file);
-      const buf = await ipc.read(w.absolutePath);
-      if (!(buf instanceof Uint8Array)) {
-        throw new Error('Could not read staged media file');
-      }
-      const bytes = Uint8Array.from(buf);
-      return {
-        absolutePath: w.absolutePath,
-        fileForUpload: new File([bytes], file.name, { type: file.type }),
-      };
-    };
+    // Where the take is kept while it is sent: a Pending Uploads row.
+    const take: UploadTake = desktopTake({
+      file: files[n] as File,
+      uploadType,
+      snapshot: snapshotForPending,
+      identity: pendingIdentity(),
+      restore: pendingRestore,
+      retryId: pendingUploadIdToClearOnSuccess,
+      queueForRetry,
+      projectId,
+      name,
+      errorReporter,
+    });
 
+    // Every failure inside reports through sendError / completeCB, so the
+    // promise is not awaited by the thunk's caller.
     void (async () => {
+      try {
+        await uploadWithLocalCopy();
+      } finally {
+        take.release();
+      }
+    })();
+
+    async function uploadWithLocalCopy(): Promise<void> {
       if (getImportExportBusy) {
         await waitForImportExportIdle(getImportExportBusy);
       }
@@ -516,20 +234,13 @@ export const nextUpload =
         }
       }
 
-      if (localAbsolutePath && queueForRetry) {
-        const queuePatch = {
-          localAbsolutePath,
-          fileSize: size,
-          uploadType,
-          record: snapshotForPending(),
-          ...(pendingRestore ? { restore: pendingRestore } : {}),
-        };
-        const pendingRecord = pendingIdToClear
-          ? (updatePendingMediaUpload(pendingIdToClear, queuePatch) ??
-            appendPendingMediaUpload(queuePatch))
-          : appendPendingMediaUpload(queuePatch);
-        pendingIdToClear = pendingRecord.id;
-      }
+      // A project resource is never kept for a retry (queueForRetry): its
+      // section resources come later, so a re-upload would be an orphan.
+      // The offline id lets the server answer a retried POST with its row.
+      const offlineId =
+        queueForRetry && !skipUpload && isDownloadable
+          ? await take.protect(localAbsolutePath)
+          : undefined;
 
       const finalizeTerminalFailure = async (
         remoteId: number | undefined,
@@ -539,11 +250,13 @@ export const nextUpload =
       ): Promise<void> => {
         let cloudRowDeleted = !postSucceeded || remoteId === undefined;
         let failedRemoteMediaId: number | undefined;
-        if (
-          postSucceeded &&
-          remoteId !== undefined &&
-          !Number.isNaN(remoteId)
-        ) {
+        const madeRow =
+          postSucceeded && remoteId !== undefined && !Number.isNaN(remoteId);
+        // TT-7907: with an offline id the retry PUTs to this row, so keep it
+        // (deleting it made the retry resend the audio). It is recorded with
+        // the take, so dropping the take deletes it.
+        const keptRow = madeRow && offlineId ? String(remoteId) : undefined;
+        if (madeRow && !offlineId) {
           cloudRowDeleted = await deleteMediaAfterFailedUploadWithRetries(
             remoteId,
             token,
@@ -561,11 +274,9 @@ export const nextUpload =
             uploadType,
             record: snapshotForPending(),
             ...(pendingRestore ? { restore: pendingRestore } : {}),
+            ...(keptRow ? { keptMediafileId: keptRow } : {}),
           };
-          const pendingRecord = pendingIdToClear
-            ? (updatePendingMediaUpload(pendingIdToClear, queuePatch) ??
-              appendPendingMediaUpload(queuePatch))
-            : appendPendingMediaUpload(queuePatch);
+          const pendingRecord = await take.terminalFailure(queuePatch, keptRow);
           onTerminalFailure?.({
             localAbsolutePath: pathForQueue || pendingRecord.localAbsolutePath,
             originalFileName: name,
@@ -574,70 +285,43 @@ export const nextUpload =
             failedRemoteMediaId,
           });
         }
-        completeCB(false, undefined, statusNum, statusText);
+        // Web: a take safe on this device goes back as local-only media.
+        const savedOnDevice = take.savedOnDevice(
+          record,
+          statusNum,
+          cloudRowDeleted
+        );
+        await completeCB(false, savedOnDevice, statusNum, statusText);
       };
 
-      let json: unknown;
-      for (let attempt = 0; attempt < UPLOAD_MAX_ATTEMPTS; attempt++) {
-        try {
-          const response = await Axios.post(
-            API_CONFIG.host + '/api/mediafiles',
-            vndRecord,
-            {
-              headers: {
-                'Content-Type': 'application/vnd.api+json',
-                Authorization: 'Bearer ' + token,
-              },
-            }
-          );
-          dispatch({ payload: n, type: UPLOAD_ITEM_CREATED });
-          json = fromVnd(response.data);
-          break;
-        } catch (err) {
-          const ax = err as AxiosError;
-          const st = ax.response?.status;
-          if (!isRetryableUploadStatus(st)) {
-            await finalizeTerminalFailure(
-              undefined,
-              false,
-              st!,
-              `Upload ${name} failed: ${ax.message}`
-            );
-            return;
-          }
-          if (attempt < UPLOAD_MAX_ATTEMPTS - 1) {
-            await sleepMs(uploadRetryDelayMs(attempt));
-            continue;
-          }
-          // we get here after the 5 tries. Undefined status means we never reached the
-          // server
-          await finalizeTerminalFailure(
-            undefined,
-            false,
-            st,
-            st
-              ? `Upload ${name} failed.`
-              : `Upload ${name} failed: network error`
-          );
-          return;
-        }
-      }
-
-      if (!json) {
+      const postBody = withOfflineId(vndRecord, offlineId);
+      const posted = await postMediafileWithRetries(postBody, token, name);
+      // `=== false`: the non-strict build typecheck does not narrow `!posted.ok`.
+      if (posted.ok === false) {
         await finalizeTerminalFailure(
           undefined,
           false,
-          500,
-          `Upload ${name} failed.`
+          posted.statusNum,
+          posted.statusText
         );
         return;
       }
+      dispatch({ payload: n, type: UPLOAD_ITEM_CREATED });
+      const json = posted.json;
 
       const mediaA = json as MediaFileAttributes;
       const mediaId = (json as { id?: number }).id;
 
       if (skipUpload) {
-        completeCB(true, mediaA, 0, '');
+        await completeCB(true, mediaA, 0, '');
+        return;
+      }
+      // TT-7909 / TT-7904: an earlier attempt may have sent the audio to this
+      // row; the server can't tell us, so the take remembers (desktop pending
+      // row, web blob) and the audio isn't sent again.
+      const audioSentTo = await take.audioSentTo();
+      if (audioSentTo !== undefined && audioSentTo === String(mediaId)) {
+        await completeCB(true, mediaA, 0, '');
         return;
       }
 
@@ -647,7 +331,10 @@ export const nextUpload =
         try {
           const status = await uploadFile(mediaA, fileForPut, errorReporter);
           if (status.statusNum === 0) {
-            completeCB(true, mediaA, 0, '');
+            await take.markAudioSent(
+              mediaId === undefined ? undefined : String(mediaId)
+            );
+            await completeCB(true, mediaA, 0, '');
             return;
           }
           lastNum = status.statusNum;
@@ -670,7 +357,7 @@ export const nextUpload =
         }
       }
       await finalizeTerminalFailure(mediaId, true, lastNum, lastTxt);
-    })();
+    }
   };
 export const uploadComplete = (): UploadMsgs => {
   return { type: UPLOAD_COMPLETE };
