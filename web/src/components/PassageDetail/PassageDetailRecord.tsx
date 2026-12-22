@@ -41,6 +41,7 @@ import {
 } from '../../selector';
 import { loadBlobAsync } from '../../utils';
 import { toError } from '../../utils/toError';
+import { mediaErrorMessage } from '../../utils/mediaErrorMessage';
 import { RecordKeyMap, RecordTransformBuilder } from '@orbit/records';
 import { useStepPermissions } from '../../utils/useStepPermission';
 import { isLinkedNote } from '../../crud/isLinkedNote';
@@ -223,7 +224,7 @@ export function PassageDetailRecord() {
   useEffect(() => {
     if (mediaState.status === MediaSt.ERROR) {
       setBigBusy(false);
-      showMessage(mediaState.error || ts.mediaError);
+      showMessage(mediaErrorMessage(mediaState.error, ts));
       return;
     }
     if (mediaState.status !== MediaSt.FETCHED || !mediaState.url) return;

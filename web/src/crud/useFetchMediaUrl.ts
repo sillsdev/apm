@@ -6,6 +6,8 @@ import { dataPath, PathType } from '../utils/dataPath';
 import { mediaLocalUrl } from './mediaLocalUrl';
 import { ISharedStrings, MediaFileD } from '../model';
 import { infoMsg, logError, Severity } from '../utils';
+import { NoOfflineFile } from '../utils/mediaErrorMessage';
+import { toError } from '../utils/toError';
 import { useFetchUrlNow } from './useFetchUrlNow';
 import { RecordKeyMap } from '@orbit/records';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -38,13 +40,18 @@ export const mediaClean: IMediaState = {
   cancelled: false,
 };
 
+/** `retries` changes when a failed media is requested again, to refetch it. */
+interface IFetchState extends IMediaState {
+  retries: number;
+}
+
 type Action =
   | { type: MediaSt.PENDING; payload: IMediaState } // mediaId
   | { type: MediaSt.FETCHED; payload: string } // temporary url
   | { type: MediaSt.ERROR; payload: string }
   | { type: MediaSt.IDLE; payload: undefined };
 
-const stateReducer = (state: IMediaState, action: Action): IMediaState => {
+const stateReducer = (state: IFetchState, action: Action): IFetchState => {
   switch (action?.type) {
     case MediaSt.PENDING:
       return {
@@ -52,6 +59,8 @@ const stateReducer = (state: IMediaState, action: Action): IMediaState => {
         ...action.payload,
         status: MediaSt.PENDING,
         error: '',
+        retries:
+          state.status === MediaSt.ERROR ? state.retries + 1 : state.retries,
       };
     case MediaSt.FETCHED:
       return {
@@ -66,7 +75,7 @@ const stateReducer = (state: IMediaState, action: Action): IMediaState => {
         error: action.payload + ' ' + state.id,
       };
     case MediaSt.IDLE:
-      return { ...mediaClean, status: MediaSt.IDLE };
+      return { ...mediaClean, status: MediaSt.IDLE, retries: state.retries };
 
     default:
       return state;
@@ -78,7 +87,10 @@ export interface IFetchMediaProps {
 }
 
 export const useFetchMediaUrl = (reporter?: any) => {
-  const [state, dispatch] = useReducer(stateReducer, mediaClean);
+  const [state, dispatch] = useReducer(stateReducer, {
+    ...mediaClean,
+    retries: 0,
+  });
   const [memory] = useGlobal('memory');
 
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
@@ -138,65 +150,58 @@ export const useFetchMediaUrl = (reporter?: any) => {
           ) as MediaFileD;
           if (mediarec && mediarec.attributes) {
             if (cancelled()) return;
-            const local = { localname: '' };
             const path = await dataPath(
               mediaLocalUrl(mediarec, memory),
-              PathType.MEDIA,
-              local
+              PathType.MEDIA
             );
-            const foundLocal = local.localname === path;
-            if (foundLocal || getGlobal('offline')) {
-              if (!path.startsWith('http')) {
-                if (cancelled()) return;
-                dispatch({
-                  payload: await safeURL(path),
-                  type: MediaSt.FETCHED,
-                });
-                return;
-              } else if (getGlobal('offline')) {
-                dispatch({
-                  payload: 'no offline file',
-                  type: MediaSt.ERROR,
-                });
-                return;
-              }
+            // dataPath returns a path for a local url even if the file is gone
+            const foundLocal =
+              !path.startsWith('http') && (await ipc?.exists(path));
+            if (cancelled()) return;
+            if (foundLocal) {
+              const payload = await safeURL(path);
+              if (cancelled()) return;
+              dispatch({ payload, type: MediaSt.FETCHED });
+              return;
+            }
+            // Without a remote id, the server has no copy to fall back to
+            if (getGlobal('offline') || !state.remoteId) {
+              dispatch({ payload: NoOfflineFile, type: MediaSt.ERROR });
+              return;
             }
           }
-        } catch (e: any) {
+        } catch (e: unknown) {
           if (cancelled()) return;
-          // we don't have it in our keymap?
-          logError(Severity.error, reporter, infoMsg(e, ''));
-          dispatch({ payload: e.message, type: MediaSt.ERROR });
+          // Not an error yet: the server copy may still be there
+          logError(
+            Severity.error,
+            reporter,
+            infoMsg(toError(e), 'local media lookup failure')
+          );
         }
       }
       if (cancelled()) return;
       try {
-        fetchUrl({ id: state.remoteId, cancelled }).then((url) => {
-          if (url === ts.expiredToken) {
-            dispatch({
-              payload: ts.expiredToken,
-              type: MediaSt.ERROR,
-            });
-            return;
-          }
-          if (url)
-            safeURL(url).then((path) => {
-              dispatch({
-                payload: path,
-                type: MediaSt.FETCHED,
-              });
-            });
-          else if (cancelled()) return;
-          else
-            dispatch({
-              payload: 'no url',
-              type: MediaSt.ERROR,
-            });
-        });
-      } catch (e: any) {
+        const url = await fetchUrl({ id: state.remoteId, cancelled });
+        if (url === ts.expiredToken) {
+          dispatch({ payload: ts.expiredToken, type: MediaSt.ERROR });
+          return;
+        }
+        if (url) {
+          dispatch({ payload: await safeURL(url), type: MediaSt.FETCHED });
+          return;
+        }
         if (cancelled()) return;
-        logError(Severity.error, reporter, infoMsg(e, 'media fetch failure'));
-        dispatch({ payload: e.message, type: MediaSt.ERROR });
+        dispatch({ payload: 'no url', type: MediaSt.ERROR });
+      } catch (e: unknown) {
+        if (cancelled()) return;
+        const error = toError(e);
+        logError(
+          Severity.error,
+          reporter,
+          infoMsg(error, 'media fetch failure')
+        );
+        dispatch({ payload: error.message, type: MediaSt.ERROR });
       }
     };
 
@@ -206,7 +211,7 @@ export const useFetchMediaUrl = (reporter?: any) => {
       cancelRequest = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.id]);
+  }, [state.id, state.retries]);
 
   const fetchMediaUrl = (props: IFetchMediaProps) => {
     let { id } = props;

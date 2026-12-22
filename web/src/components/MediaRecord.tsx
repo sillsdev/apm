@@ -31,6 +31,7 @@ import { JSONParse } from '../utils';
 import { UploadType } from './UploadType';
 import { mb } from '../utils/mb';
 import { toError } from '../utils/toError';
+import { mediaErrorMessage } from '../utils/mediaErrorMessage';
 import { useSizeLimit } from './useSizeLimit';
 import { useRecordSave } from './useRecordSave';
 import { shallowEqual, useSelector } from 'react-redux';
@@ -730,7 +731,10 @@ function MediaRecord(props: IProps) {
       () =>
         mediaStateRef.current.status === MediaSt.FETCHED &&
         mediaStateRef.current.id === mediaId,
-      () => mediaStateRef.current.status === MediaSt.ERROR,
+      // a previous media's error must not cancel this one's load
+      () =>
+        mediaStateRef.current.status === MediaSt.ERROR &&
+        mediaStateRef.current.id === mediaId,
       500
     );
     if (
@@ -760,7 +764,7 @@ function MediaRecord(props: IProps) {
         return;
       }
       if (!url) {
-        blobError(mediaStateRef.current.error || ts.mediaError);
+        blobError(mediaErrorMessage(mediaStateRef.current.error, ts));
         return;
       }
       const blob = await loadBlobAsync(url);
