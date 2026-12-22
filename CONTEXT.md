@@ -362,8 +362,16 @@ _Avoid_: Assignment; Publish permission
 Keeping APM project data consistent with the cloud API (and local storage on desktop). Background coordination of teams, projects, passages, media metadata, and related records. Distinct from Paratext Sync and from Akuo publishing.
 _Avoid_: Sync (unqualified); Paratext Sync; Data Sync (prefer Cloud Sync)
 
+**ITF**:
+One file holding a device's offline changes — new, changed and deleted records of any kind the user can edit, and new **Audio Files** with their audio — sent to the cloud in a single upload. The cloud applies it as if each change were saved online, the device's change winning, and answers with a report of the newer online changes it overwrote. After a lost connection it holds exactly the edits made since; after desktop offline mode, every record changed since the last snapshot of each **Offline Available** project.
+_Avoid_: Export (unqualified); backup; Project Download; zip
+
+**Catch-up path**:
+Sending a backlog of offline work as one **ITF**, on web or desktop, once queued edits plus **Upload Pending** takes reach a set threshold (20), when the connection returns or when the app starts online. Below it, the per-item path sends each edit and take on its own as soon as the connection returns. Once the cloud confirms the ITF, the queued edits it carried are done and nothing is replayed.
+_Avoid_: ITF sync (when meaning the choice of path, not the file); offline sync (unqualified); Cloud Sync (the broader background sync)
+
 **Offline-id**:
-The device's id for a record created offline, stored on the matching cloud record. The one way a local record is matched to its cloud record: when the cloud record arrives, the local copy with that id is replaced. Sending a record whose offline-id the cloud already has does not create a second one.
+The device's id for a record created offline, stored on the matching cloud record. The one way a local record is matched to its cloud record, for any record type: other records in an **ITF** may point at it by that id, and when the cloud record arrives, the local copy with that id is replaced. Sending a record whose offline-id the cloud already has does not create a second one.
 _Avoid_: Linking local-only media; temp id or blob key (the device id itself, not the match); id mapping (unqualified)
 
 **Paratext Sync**:
@@ -409,7 +417,7 @@ Durable bytes of an **Audio File** kept on the device for local-first playback a
 _Avoid_: Cache (unqualified); synced file; Audio File (when meaning only the record); IndexedDB / filesystem path (implementation)
 
 **Upload Pending**:
-A **Local Media Blob** whose Audio File is not yet confirmed in the cloud. At risk of loss if the device copy is cleared or discarded on project switch.
+A **Local Media Blob** whose Audio File is not yet confirmed in the cloud. Sent on its own or inside an **ITF** on the **catch-up path**; it stays Upload Pending until the cloud confirms it (for an ITF, until the import succeeds). At risk of loss if the device copy is cleared or discarded on project switch.
 _Avoid_: Pending (unqualified); Cloud-backed; unsynced; “pending data that has been synced” (that means Cloud-backed)
 
 **Cloud-backed**:

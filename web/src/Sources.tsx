@@ -3,7 +3,6 @@ import {
   Plan,
   OfflineProject,
   VProject,
-  ExportType,
   UserD,
   IMainStrings,
 } from './model';
@@ -30,8 +29,9 @@ import {
   resetUnauthorizedRetry,
   skipRemoteQueue,
   needItfSync,
-  shouldRunItfSync,
+  needSnapshotItf,
   clearNeedItfSync,
+  mayRunStartupItf,
   recoverBackupSyncFail,
 } from './utils';
 import { isUnauthorized } from './utils/httpError';
@@ -46,27 +46,42 @@ import {
   detachOrbitRemote,
   withCoordinatorLock,
 } from './utils/removeOrbitRemote';
-import { electronExport } from './store/importexport/electronExport';
-// TT-7904 interim: removed by the catch-up PR
-import { desktopExportBackend } from './store/importexport/exportBackend';
-// TT-7904 interim: removed by the catch-up PR
-import { offlineDeletesFor } from './utils/offlineDeletes';
+import {
+  localTakeCount,
+  queuedTaskCount,
+} from './store/importexport/exportReconnectItf';
+import {
+  sendStartupItfs,
+  startupItfSteps,
+  webStartupItfSteps,
+  type StartupItfSteps,
+} from './store/importexport/startupItf';
 import { restoreBackup } from './crud/restoreBackup';
 import { AlertSeverity } from './hoc/SnackBar';
 import { updateBackTranslationType } from './crud/updateBackTranslationType';
 import { updateConsultantWorkflowStep } from './crud/updateConsultantWorkflowStep';
 import { serializersSettings } from './serializers/serializersFor';
 import { splitLocalOnlyOps } from './crud/localOnlyMedia';
-import { discardUploadPendingBlob } from './store/upload/uploadPendingBlobs';
+import {
+  discardUploadPendingBlob,
+  settleUploadPendingFromItf,
+} from './store/upload/uploadPendingBlobs';
+import { serverMediafileId } from './context/webCatchUpRunner';
 import { holdUploadPendingOps } from './store/upload/uploadPendingHeldOps';
 import bugsnagClient from './auth/bugsnagClient';
 import { requestedSchema } from './schema';
 import { logLoginAnalytics } from './crud/logLoginAnalytics';
 import { orbitReset } from './crud/orbitReset';
-import { replayQueueToEmpty } from './utils/remoteQueueHold';
 import { findRecords } from './crud/tryFindRecord';
 import { RecordOperation, RecordTransform } from '@orbit/records';
 import { remoteSyncOperations } from './utils/remoteSyncOperations';
+import {
+  gateRemoteQueue,
+  hasInterruptedQueueRewrite,
+  ignoreRemovedFromQueue,
+  recoverItfQueueRewrite,
+  replayQueueToEmpty,
+} from './utils/remoteQueueHold';
 type StategyError = (...args: unknown[]) => unknown;
 
 /** TT-7904: a desktop start is replaying the queue before it sends a due
@@ -128,6 +143,8 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
           if (!toSend) return;
           return (this.target as JSONAPISource).update(toSend, ...(rest as []));
         } as unknown as 'update',
+        // TT-7913: a task removed when a confirmed ITF carried it is no error.
+        catch: ignoreRemovedFromQueue,
         blocking: false,
       })
     );
@@ -162,8 +179,8 @@ const addRemoteLinkStrategies = (coordinator: Coordinator) => {
 };
 
 interface SourcesReturn {
-  syncBuffer: Buffer | undefined;
-  syncFile: string;
+  /** TT-7913: change report of the startup queue ITF, when it lists changes. */
+  syncReport?: string;
   goRemote: boolean;
 }
 
@@ -230,6 +247,10 @@ const sourcesImpl = async (
   let datachangeremote: JSONAPISource = {} as JSONAPISource;
 
   const offline = !tokenState.accessToken;
+  /** The startup ITF step runs (and holds the queue until it decides): on
+   *  desktop after an offline session, on web at every online start. */
+  const startupItfMayRun = () =>
+    mayRunStartupItf({ isElectron, offline, needItf: needItfSync() });
   // A fresh coordinator has no remote yet. Until this login installs one,
   // cancel only when logout has cleared the session. After that, also require
   // the remote sync strategies — the local `remote` object can still answer
@@ -267,7 +288,19 @@ const sourcesImpl = async (
       if (coordinator.activated) {
         await coordinator.deactivate();
       }
+      // TT-7913: the app closed while a confirmed ITF's tasks were being
+      // removed. The queue must not send until that is finished below, or it
+      // would send tasks the ITF already carried.
+      const rewriteCutShort = await hasInterruptedQueueRewrite(
+        bucket,
+        'remote-requests'
+      );
       remote = new JSONAPISource({
+        // TT-7913: a desktop start that may send a queue-built ITF keeps the
+        // persisted queue from sending until that is done (see below).
+        requestQueueSettings: {
+          autoProcess: !startupItfMayRun() && !rewriteCutShort,
+        },
         schema: memory?.schema,
         keyMap: memory?.keyMap,
         // Persist the request queue on web too, so edits held while offline
@@ -288,12 +321,18 @@ const sourcesImpl = async (
           useRemoteId: true,
         },
       });
+      // TT-7904: a hold also stops a replay already running.
+      gateRemoteQueue(remote.requestQueue);
       try {
         await remote.activated;
       } catch (ex) {
         if (isUnauthorized(ex)) {
           await skipRemoteQueue(remote);
         }
+      }
+      if (rewriteCutShort) {
+        await recoverItfQueueRewrite(remote);
+        remote.requestQueue.autoProcess = !startupItfMayRun();
       }
       if (!coordinator.sourceNames.includes('remote')) {
         coordinator.addSource(remote);
@@ -423,55 +462,29 @@ const sourcesImpl = async (
 
   console.log('Coordinator will log warnings');
 
-  let syncBuffer: Buffer | undefined = undefined;
-  let syncFile = '';
-  // TT-7904 interim: removed by the catch-up PR (sendStartupItfs orders the
-  // queue and the snapshot there).
-  /** Builds the offline-mode snapshot ITF, which ImportTab sends. */
-  const buildSnapshotItf = async () => {
-    const fr = await electronExport(
-      ExportType.ITFSYNC,
-      undefined, //all artifact types
+  let syncReport: string | undefined;
+  let pullAfterItf = false;
+  /** Upload Pending takes a confirmed startup ITF carried (web). */
+  let itfTakes: string[] = [];
+  /** TT-7904: a due snapshot waits for queued edits no ITF could carry. */
+  let snapshotDeferred = false;
+  /** Sends the startup ITFs the steps name; see sendStartupItfs. */
+  const sendStartupSteps = async (steps: StartupItfSteps) => {
+    const sent = await sendStartupItfs({
+      remote,
       memory,
       backup,
-      0,
-      0,
-      '',
-      '',
       getOfflineProject,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      // TT-7904 interim: removed by the catch-up PR
-      // (exportItfSync passes the same backend there).
-      { ...desktopExportBackend(), offlineDeletes: offlineDeletesFor }
-    ).catch((err: Error) => {
-      console.log(
-        'ITFSYNC export failed: ',
-        err.message,
-        err.name,
-        err.cause,
-        err.stack
-      );
-      logError(
-        Severity.error,
-        errorReporter,
-        infoMsg(err, 'ITFSYNC export failed: ')
-      );
-      throw err;
+      token: tokenState.accessToken,
+      errorReporter,
+      steps,
     });
-    if (fr && fr.changes > 0) {
-      syncBuffer = fr.buffer;
-      syncFile = fr.message;
-    } else {
-      // Nothing to send — don't keep retrying an empty export.
-      clearNeedItfSync();
-    }
+    syncReport = sent.report ?? syncReport;
+    pullAfterItf = pullAfterItf || sent.sent;
+    itfTakes = [...itfTakes, ...(sent.uploadPendingKeys ?? [])];
+    snapshotDeferred = sent.snapshotDeferred ?? false;
+    if (snapshotDeferred) snapshotWaitsForReplay = true;
   };
-  /** The snapshot waits for the queued edits' replay (see below). */
-  let snapshotDeferred = false;
   if (!offline && isElectron) {
     // Go Online clears authId so goRemote is usually true; that skips the
     // !goRemote restore path, while RestoreBackupOnMount is still racing.
@@ -482,29 +495,37 @@ const sourcesImpl = async (
     // Electron start used to run ITFSYNC whenever restore found
     // offlineAvailable projects with dateUpdated > snapshotDate (including
     // ordinary online edits since the last data-changes poll).
-    if (
-      shouldRunItfSync({
-        isElectron,
-        offline,
-        needItf: needItfSync(),
-      })
-    ) {
-      // The snapshot also holds the edits still queued from a lost
-      // connection. Their replay after it would send a create twice and an
-      // older edit last, so they go first (offline-sync-rules C1, C3).
-      await remote.requestQueue?.reified;
-      if ((remote.requestQueue?.length ?? 0) > 0) {
-        snapshotDeferred = true;
-        snapshotWaitsForReplay = true;
-      } else await buildSnapshotItf();
+    if (startupItfMayRun()) {
+      // TT-7913: N+ queued edits go in a queue ITF, offline mode's in the
+      // snapshot ITF, as one run; each clears only once the server confirms
+      // it. Below N the queue replays per item. See docs/offline-sync.md.
+      const steps = startupItfSteps({
+        queued: await queuedTaskCount(remote),
+        takes: await localTakeCount(memory),
+        snapshotDue: needSnapshotItf(),
+      });
+      if (!steps.queue && !steps.snapshot) clearNeedItfSync();
+      await sendStartupSteps(steps);
     }
+  } else if (!offline && !goRemote && startupItfMayRun()) {
+    // TT-7904: a backlog (queued edits plus local takes) of N or more goes in
+    // the catch-up ITF before the queue sends; below N it replays per item.
+    // goRemote skipped the backup restore, so it has no memory for an ITF.
+    await sendStartupSteps(
+      webStartupItfSteps({
+        queued: await queuedTaskCount(remote),
+        takes: await localTakeCount(memory),
+      })
+    );
   }
   ensureOnline();
   /* set the user from the token - must be done after the backup is loaded and after changes to offline are recorded */
   if (!offline) {
     console.log(`Activating remote for user: ${tokData.sub}`);
     // The saved queue holds offline edits that must be sent, in order; never
-    // skip a task here (TT-7905). orbitReset replays it.
+    // skip a task here (TT-7905). The startup ITF above already cleared the
+    // tasks it carried (TT-7913 / TT-7904).
+    if (remote.requestQueue) remote.requestQueue.autoProcess = true;
     await remote.activated;
     console.log(`Activated remote for user: ${tokData.sub}`);
     let uRecs = (await remote.query((q) =>
@@ -525,11 +546,12 @@ const sourcesImpl = async (
       );
       await orbitReset(remote, setOrbitRetries);
     }
-    // TT-7904 interim: removed by the catch-up PR
-    // A replay that stops leaves the snapshot due for the next start.
+    // TT-7904: the snapshot also holds the edits just replayed per item, so
+    // it goes only once they are all on the server (offline-sync-rules C1,
+    // C3); a replay that stops leaves it due for the next start.
     if (snapshotDeferred) {
       if (await replayQueueToEmpty(remote.requestQueue)) {
-        await buildSnapshotItf();
+        await sendStartupSteps({ queue: false, snapshot: true });
         snapshotWaitsForReplay = false;
       } else
         logError(
@@ -538,10 +560,31 @@ const sourcesImpl = async (
           'startup snapshot ITF waits: the queue replay stopped'
         );
     }
-    if (Date.now() - new Date(user.attributes.dateUpdated).getTime() <= 60000) {
+    // TT-7913: the startup ITF's rows come down now, so a record made
+    // offline takes over its server copy before the user sees it.
+    if (
+      pullAfterItf ||
+      Date.now() - new Date(user.attributes.dateUpdated).getTime() <= 60000
+    ) {
       console.log(`Forcing data changes`);
       await forceDataChanges();
       console.log(`Forcing complete`);
+    }
+    // TT-7904: the pull brought the rows of the takes the web ITF carried, so
+    // they settle Cloud-backed now, before a project opens and its Upload
+    // Pending drain could send them a second time.
+    if (itfTakes.length > 0) {
+      try {
+        await settleUploadPendingFromItf(itfTakes, (key) =>
+          serverMediafileId(memory, key)
+        );
+      } catch (err: unknown) {
+        logError(
+          Severity.error,
+          errorReporter,
+          infoMsg(err as Error, 'Settle startup ITF takes failed: ')
+        );
+      }
     }
     await logLoginAnalytics(tokenState.accessToken, errorReporter);
   }
@@ -573,7 +616,8 @@ const sourcesImpl = async (
     setUser('');
     throw new BootstrapCancelled();
   }
-  return { syncBuffer, syncFile, goRemote };
+  // TT-7913: the startup ITFs go from here now; ImportTab shows the report.
+  return { syncReport, goRemote };
 };
 
 export const Sources = (

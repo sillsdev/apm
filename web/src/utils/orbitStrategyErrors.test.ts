@@ -27,6 +27,7 @@ import { updateError } from './orbitStrategyErrors';
 import { OrbitNetworkErrorRetries } from '../../api-variable';
 import { Severity } from './logErrorService';
 import type { IApiError } from '../model';
+import { holdRemoteQueue } from './remoteQueueHold';
 
 const deleteOps = (): RecordOperation[] => [
   { op: 'removeRecord', record: { type: 'plan', id: 'p1' } },
@@ -210,6 +211,26 @@ describe('updateError — held while the browser is offline', () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
+  it('a retry timer set while online does not fire once the browser is offline', () => {
+    // TT-7904: the reconnect edge replays (or sends the ITF); a retry fired
+    // in between could be mid-replay when the catch-up ITF is built.
+    onLine.mockReturnValue(true);
+    const { retry, skip, handler } = setup();
+    const tx = makeTransform('tx-drop');
+    handler(tx, new Error('Failed to fetch'));
+    onLine.mockReturnValue(false);
+    jest.runOnlyPendingTimers();
+    expect(retry).not.toHaveBeenCalled();
+
+    // Back online, that attempt did not count: the full budget remains.
+    onLine.mockReturnValue(true);
+    for (let i = 0; i < OrbitNetworkErrorRetries; i += 1) {
+      handler(tx, new Error('Failed to fetch'));
+      jest.runOnlyPendingTimers();
+    }
+    expect(skip).not.toHaveBeenCalled();
+  });
+
   it('tells the user once that changes are waiting', () => {
     const { retryToasts, failTimes } = setup();
 
@@ -230,5 +251,74 @@ describe('updateError — held while the browser is offline', () => {
 
     expect(retry).toHaveBeenCalledTimes(1);
     expect(skip).not.toHaveBeenCalled();
+  });
+});
+
+// TT-7911: a retry timer started before the reconnect must not replay the
+// queue while a reconnect ITF holds it; the ITF settles the queue.
+describe('updateError — held by a reconnect ITF', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('does not fire a pending retry while the queue is held', () => {
+    const { retry, handler } = setup();
+
+    handler(makeTransform('tx-itf'), new Error('Failed to fetch'));
+    const release = holdRemoteQueue(undefined);
+    try {
+      jest.runOnlyPendingTimers();
+      expect(retry).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
+  });
+
+  it('waits instead of giving up while held (no skip, rollback or retry)', () => {
+    const { retry, skip, memory, orbitError, failTimes } = setup();
+    const release = holdRemoteQueue(undefined);
+    try {
+      failTimes(makeTransform('tx-held'), OrbitNetworkErrorRetries * 3);
+    } finally {
+      release();
+    }
+
+    expect(retry).not.toHaveBeenCalled();
+    expect(skip).not.toHaveBeenCalled();
+    expect(memory.rollback).not.toHaveBeenCalled();
+    const fatal = orbitError.mock.calls.filter(
+      (c) => (c[0] as IApiError)?.response?.status !== Severity.retry
+    );
+    expect(fatal).toHaveLength(0);
+  });
+
+  it('attempts before and during a hold do not count toward giving up', () => {
+    const { retry, skip, handler, failTimes } = setup();
+    const tx = makeTransform('tx-held');
+    failTimes(tx, OrbitNetworkErrorRetries - 1);
+    // The last allowed attempt's timer is pending when the disconnect holds.
+    handler(tx, new Error('Failed to fetch'));
+    const release = holdRemoteQueue(undefined);
+    jest.runOnlyPendingTimers();
+    release();
+    retry.mockClear();
+
+    // The release replays the queue; a flaky link gets the full budget again.
+    failTimes(tx, OrbitNetworkErrorRetries);
+
+    expect(skip).not.toHaveBeenCalled();
+    expect(retry).toHaveBeenCalledTimes(OrbitNetworkErrorRetries);
+  });
+
+  it('a retry timer from before a hold does not fire after its release', () => {
+    const { retry, handler } = setup();
+
+    handler(makeTransform('tx-held'), new Error('Failed to fetch'));
+    const release = holdRemoteQueue(undefined);
+    release();
+    // The release's own replay sends the queue; a second retry() could
+    // resend an in-flight request.
+    jest.runOnlyPendingTimers();
+
+    expect(retry).not.toHaveBeenCalled();
   });
 });

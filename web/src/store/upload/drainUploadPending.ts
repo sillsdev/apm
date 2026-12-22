@@ -6,20 +6,24 @@ import type { UploadPendingResult } from './uploadPendingResult';
 
 /** How a drain pass ended. */
 export interface UploadPendingDrainPass {
-  /** Ended early: a take failed transiently (network likely down again). */
+  /** Ended early: a take failed transiently (network likely down again), or
+   *  a catch-up ITF held the drain. */
   stopped: boolean;
   /** Takes left for a later pass because they were not ready. */
   notReady: ReadonlySet<string>;
 }
 
 /** Not-ready or refused takes don't block those behind (TT-7904); a transient
- *  failure stops, as the next `online` resumes. */
+ *  failure stops, as the next `online` resumes. TT-7913: `held` (a catch-up
+ *  ITF is running) stops before a take; the run's end requests the next. */
 export const drainUploadPending = async (
   entries: UploadPendingEntry[],
-  upload: (entry: UploadPendingEntry) => Promise<UploadPendingResult>
+  upload: (entry: UploadPendingEntry) => Promise<UploadPendingResult>,
+  held: () => boolean = () => false
 ): Promise<UploadPendingDrainPass> => {
   const notReady = new Set<string>();
   for (const entry of entries) {
+    if (held()) return { stopped: true, notReady };
     if (isUploadPendingInFlight(entry.key)) continue;
     const result = await upload(entry);
     if (result === 'transient') return { stopped: true, notReady };

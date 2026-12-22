@@ -1,3 +1,4 @@
+import { isItfReconnectBusy } from '../utils/itfReconnectRun';
 import {
   createContext,
   useCallback,
@@ -29,6 +30,7 @@ import { infoMsg } from '../utils/infoMsg';
 import { LocalKey, localUserKey } from '../utils/localUserKey';
 import { logError, Severity } from '../utils/logErrorService';
 import { useGlobal } from './useGlobal';
+import { useItfReconnectLeave } from './itfReconnectLeave';
 
 export interface GuardLeaveArgs {
   /** The project being opened; omit when logging out. */
@@ -87,6 +89,7 @@ export function UploadPendingLeaveProvider({
   const [connected] = useGlobal('connected');
   const [offline] = useGlobal('offline');
   const uploadOne = useUploadPendingBlobUpload();
+  const guardItfLeave = useItfReconnectLeave();
   const [gate, setGate] = useState<GateState>(CLOSED);
 
   const logGateError = useCallback(
@@ -170,6 +173,14 @@ export function UploadPendingLeaveProvider({
     [project, countPending, logGateError]
   );
 
+  // TT-7911: a reconnect ITF still sending offline changes holds the leave
+  // first; the Upload Pending prompt (web) follows once it has finished.
+  const guardLeave = useCallback(
+    (args: GuardLeaveArgs) =>
+      guardItfLeave(() => guardUploadPendingLeave(args)),
+    [guardItfLeave, guardUploadPendingLeave]
+  );
+
   /** Settles the request: closes the dialog, then lets the user leave. */
   const finish = (request: LeaveRequest) => {
     setGate(CLOSED);
@@ -191,11 +202,16 @@ export function UploadPendingLeaveProvider({
     waitForProjectDrainLock(leaving, async () => {
       const entries = await listUploadPendingEntries(leaving);
       let done = 0;
-      const pass = await drainUploadPending(entries, async (e) => {
-        const result = await uploadOne(e);
-        if (result === 'done') done += 1;
-        return result;
-      });
+      const pass = await drainUploadPending(
+        entries,
+        async (e) => {
+          const result = await uploadOne(e);
+          if (result === 'done') done += 1;
+          return result;
+        },
+        // TT-7913: not a take a catch-up ITF is carrying.
+        isItfReconnectBusy
+      );
       // Judged by what each upload returned, not by counting the store: a
       // take is marked Cloud-backed only after its upload has reported done,
       // so the store still lists it here (TT-7904).
@@ -231,7 +247,7 @@ export function UploadPendingLeaveProvider({
   const handleCancel = () => setGate(CLOSED);
 
   return (
-    <UploadPendingLeaveContext.Provider value={guardUploadPendingLeave}>
+    <UploadPendingLeaveContext.Provider value={guardLeave}>
       {children}
       {gate.phase !== 'closed' && (
         <UploadPendingLeaveDialog

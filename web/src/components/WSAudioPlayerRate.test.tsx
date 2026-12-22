@@ -7,6 +7,12 @@ jest.mock('react-redux', () => ({
   shallowEqual: jest.fn(),
 }));
 
+// The real module loads the whole catch-up path; no run is active here.
+jest.mock('../utils/itfReconnectRun', () => ({
+  getItfReconnectStatus: () => undefined,
+  isItfRunning: () => false,
+}));
+
 const button = (id: string) => document.getElementById(id) as HTMLElement;
 
 const renderRate = (playbackRate: number) => {

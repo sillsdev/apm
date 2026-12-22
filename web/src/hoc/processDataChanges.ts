@@ -5,7 +5,6 @@ import {
   UpdateRecordOperation,
   RecordIdentity,
   RecordKeyMap,
-  InitializedRecord,
 } from '@orbit/records';
 import Coordinator from '@orbit/coordinator';
 import Memory from '@orbit/memory';
@@ -28,12 +27,14 @@ import IndexedDBSource from '@orbit/indexeddb';
 import * as actions from '../store';
 import { ReplaceRelatedRecord } from '../model/baseModel';
 import { pullRemoteToMemory } from '../crud/syncToMemory';
-import { localCopyRemoval } from '../crud/offlineIdCopy';
+import { adoptServerCopy, offlineIdOf } from '../crud/offlineIdCopy';
+import { replayUploadPendingHeldOps } from '../store/upload/uploadPendingHeldOps';
 import {
   offlineProjectIdsForDeleted,
   offlineProjectsFor,
 } from '../crud/offlineProjectDelete';
 import { axiosGet } from '../utils/axios';
+import { withoutPendingFields } from '../utils/remoteSyncOperations';
 
 /** Returned when axios retries are exhausted — callers must stop the sync pass */
 export const DATA_CHANGES_NETWORK_ABORT = -3;
@@ -143,6 +144,31 @@ export const processDataChanges = async (pdc: {
       return false;
     }
   };
+  /** Pulled rows that carry an offline-id (see adoptServerCopy). */
+  const pulledCopies: RecordIdentity[] = [];
+  /** After every table is in, so a link to another pulled copy is pointed at
+   * the local record whatever the table order. One at a time: each reads
+   * what the ones before it changed. */
+  const adoptPulledCopies = async () => {
+    for (const pulled of pulledCopies.splice(0)) {
+      const adoption = adoptServerCopy(
+        memory,
+        pulled,
+        new RecordTransformBuilder()
+      );
+      if (!adoption) continue;
+      const { operations, local } = adoption;
+      await backup.sync(() => operations);
+      await memory.sync(() => operations);
+      // The server id now names the local record.
+      memory.keyMap?.pushRecord(local);
+      // A take sent by the drain: edits made to it while it was local-only
+      // were overwritten by the server's attributes, and links to it never
+      // reached the server.
+      if (local.type === 'mediafile')
+        await replayUploadPendingHeldOps(memory, local.id, local.id);
+    }
+  };
   const processTableChanges = async (
     transforms: RecordTransform[],
     isUser: boolean,
@@ -175,15 +201,6 @@ export const processDataChanges = async (pdc: {
       setRelated(newOps, tb, relationship, record, '');
     };
 
-    const DeleteLocalCopy = (
-      record: InitializedRecord,
-      tb: RecordTransformBuilder,
-      localOps: RecordOperation[]
-    ) => {
-      const op = localCopyRemoval(memory, record, tb);
-      if (op) localOps.push(op);
-    };
-
     for (const tr of transforms) {
       const tb = new RecordTransformBuilder();
       const localOps: RecordOperation[] = [];
@@ -191,11 +208,18 @@ export const processDataChanges = async (pdc: {
 
       let myOps = tr.operations;
       if (!Array.isArray(myOps)) myOps = [myOps];
-      const ops = myOps.filter(
-        (o) =>
-          o.op !== 'updateRecord' ||
-          Boolean((o as UpdateRecordOperation).record.relationships) ||
-          ((o as UpdateRecordOperation).record.type === 'user' && isUser) //user doesn't have any
+      // TT-7904: not over edits still waiting in the remote queue.
+      const live = coordinator?.sourceNames?.includes('remote')
+        ? (coordinator.getSource('remote') as JSONAPISource)
+        : undefined;
+      const ops = withoutPendingFields(
+        myOps.filter(
+          (o) =>
+            o.op !== 'updateRecord' ||
+            Boolean((o as UpdateRecordOperation).record.relationships) ||
+            ((o as UpdateRecordOperation).record.type === 'user' && isUser) //user doesn't have any
+        ),
+        live?.requestQueue.entries ?? []
       );
       await backup.sync(() => ops);
       await memory.sync(() => ops);
@@ -206,6 +230,10 @@ export const processDataChanges = async (pdc: {
       for (const o of myOps) {
         if (o.op === 'updateRecord') {
           upRec = o as UpdateRecordOperation;
+          // TT-7913: a row created from this device's local record (ITF or
+          // drain); the local record takes it over once all tables are in.
+          if (offlineIdOf(upRec.record))
+            pulledCopies.push({ type: upRec.record.type, id: upRec.record.id });
           if (
             !upRec.record.relationships &&
             !(isUser && upRec.record.type !== 'user')
@@ -222,7 +250,6 @@ export const processDataChanges = async (pdc: {
 
             case 'mediafile':
               //await CheckUploadLocal(upRec);
-              DeleteLocalCopy(upRec.record, tb, localOps);
               if (upRec.record.relationships?.passage === undefined)
                 resetRelated(localOps, tb, 'passage', upRec.record);
               const localId = remoteIdGuid(
@@ -255,14 +282,6 @@ export const processDataChanges = async (pdc: {
 
             case 'user':
               SetUserLanguage(memory, user, setLanguage);
-              break;
-
-            case 'discussion':
-            case 'comment':
-            case 'intellectualproperty':
-            case 'orgkeytermtarget':
-            case 'passagestatechange':
-              DeleteLocalCopy(upRec.record, tb, localOps);
               break;
 
             case 'invitation':
@@ -332,6 +351,7 @@ export const processDataChanges = async (pdc: {
           );
       }
     }
+    await adoptPulledCopies();
     setDataChangeCount(deletes.length);
     const tb: RecordTransformBuilder = new RecordTransformBuilder();
     const removedOfflineIds = new Set<string>();

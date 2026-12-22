@@ -253,7 +253,7 @@ export function Loading() {
       //set user language
       SetUserLanguage(memory, user, setLanguage);
 
-      if (orbitFetchResults?.syncBuffer) {
+      if (orbitFetchResults?.syncReport) {
         setImportOpen(true);
         setDoSync(true);
       } else {
@@ -521,10 +521,10 @@ export function Loading() {
                   </Button>
                 </Box>
               )}
-              {isElectron && importOpen && (
+              {importOpen && (
                 <ImportTab
-                  syncBuffer={orbitFetchResults?.syncBuffer}
-                  syncFile={orbitFetchResults?.syncFile}
+                  // TT-7913: the startup ITFs' change report (web and desktop).
+                  report={orbitFetchResults?.syncReport}
                   isOpen={importOpen}
                   onOpen={setImportOpen}
                   offerPtf={false}
