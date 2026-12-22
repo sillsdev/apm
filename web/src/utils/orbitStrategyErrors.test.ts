@@ -152,11 +152,14 @@ describe('updateError — non-network failures are unchanged', () => {
   it('skips and rolls back immediately on a server error', () => {
     const { skip, memory, orbitError, handler } = setup();
 
-    handler(makeTransform('tx-500'), {
+    const serverError = {
       response: { status: 500, url: 'https://api/plans/9' },
-    });
+    };
+    handler(makeTransform('tx-500'), serverError);
 
     expect(skip).toHaveBeenCalledTimes(1);
+    // or the caller only sees "Processing cancelled via `TaskQueue#skip`"
+    expect(skip).toHaveBeenCalledWith(serverError);
     expect(memory.rollback).toHaveBeenCalledWith('tx-500', -1);
     expect(orbitError).toHaveBeenCalledTimes(1);
   });
