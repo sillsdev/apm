@@ -1066,7 +1066,9 @@ export function ReplaceAudio({
               <Switch
                 size="small"
                 checked
-                sx={{ verticalAlign: 'middle', pointerEvents: 'auto' }}
+                aria-hidden
+                slotProps={{ input: { tabIndex: -1 } }}
+                sx={{ verticalAlign: 'middle', pointerEvents: 'none' }}
               />
               {t.toggleToEdit.split('{0}')[1]}
             </Typography>
