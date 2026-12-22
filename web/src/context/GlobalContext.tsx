@@ -34,6 +34,7 @@ export interface GlobalState {
   enableOffsite: boolean; //verified
   home: boolean; //verified //TeamScreen, useHome
   importexportBusy: boolean; //verified
+  busyMessage?: string; // shown under the busy spinner while importexportBusy is set
   orbitRetries: number; //verified
   orgRole: RoleNames | undefined; //verified //useRole, useTeamCreate, useHome
   plan: string; //verified

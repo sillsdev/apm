@@ -24,6 +24,8 @@ export const useSaveRendering = (passageId: string) => {
 
   const upload = useMediaUpload({
     fields: { artifactId: null },
+    noBusy: true,
+    skipImportExportWait: true,
     afterUploadCb: async (uploadedId) => {
       if (!uploadedId) return; // The upload failed and has already said so.
       // Online this is the server id, so look up the local one.

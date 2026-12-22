@@ -3,7 +3,6 @@ import { shallowEqual, useSelector } from 'react-redux';
 import type Memory from '@orbit/memory';
 import { RecordKeyMap } from '@orbit/records';
 import {
-  Backdrop,
   Box,
   Button,
   Checkbox,
@@ -171,6 +170,8 @@ export function ReplaceAudio({
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const { setHideOverlay: setHideMobileHeader } = usePassageDetailContext();
   const [memory] = useGlobal('memory');
+  const [globalBusy, setGlobalBusy] = useGlobal('importexportBusy');
+  const [, setBusyMessage] = useGlobal('busyMessage');
   const passageAudio = getVernacularMediaRec(passageId, memory) as MediaFileD;
   const renderSourceId = related(passageAudio, 'renderSourceMedia') as
     string | null;
@@ -214,9 +215,6 @@ export function ReplaceAudio({
   const [activeReplacements, setActiveReplacements] = useState<Replacement[]>(
     []
   );
-  // null: not busy; '': spinner only; otherwise the message shown under the spinner
-  const [isBusy, setIsBusy] = useState<string | null>('');
-
   const [versionNote, setVersionNote] = useState('');
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
 
@@ -239,6 +237,18 @@ export function ReplaceAudio({
     return () => setHideMobileHeader(false);
   }, [setHideMobileHeader]);
 
+  const setBusy = (message: string | null) => {
+    if (pageClosedRef.current) return;
+    setGlobalBusy(message !== null);
+    setBusyMessage(message ?? '');
+  };
+
+  const leave = () => {
+    setBusy(null);
+    pageClosedRef.current = true;
+    onExit();
+  };
+
   const haveReplacementsChanged = useMemo(() => {
     if (replacements.length !== activeReplacements.length) return true;
     return replacements.some(
@@ -250,11 +260,11 @@ export function ReplaceAudio({
   // exit and return to a rendered audio that doesn't match the set of replacements, especially if the rendering is unversioned.
   // If you have unversioned replacements and an unversioned rendering, where DB changes happen immediately, if you edit the replacements, you can't Reset
   const shouldGuardNavigation =
-    !!renderedBlob && haveReplacementsChanged && isBusy === null;
+    !!renderedBlob && haveReplacementsChanged && !globalBusy;
 
   // Load passage audio, rendered audio, and existing replacements
   const loadInitial = async (cancelled: () => boolean) => {
-    setIsBusy('');
+    setBusy('');
 
     // The file url comes from the server, so it needs the server id.
     const activeServerId = remoteId(
@@ -379,7 +389,7 @@ export function ReplaceAudio({
           ...currentJobExists,
         })
       );
-    } else setIsBusy(null);
+    } else setBusy(null);
   };
 
   useEffect(() => {
@@ -388,6 +398,7 @@ export function ReplaceAudio({
     loadInitial(() => cancelled);
     return () => {
       cancelled = true;
+      setBusy(null);
       pageClosedRef.current = true;
     };
   }, []);
@@ -426,7 +437,7 @@ export function ReplaceAudio({
     } else {
       deleteUnversionedReplacements(passageId);
     }
-    onExit();
+    leave();
   };
 
   const cancelExit = () => {
@@ -447,7 +458,7 @@ export function ReplaceAudio({
   // Exit, header Back and browser Back all go back in the browser history
   const handleBack = useEffectEvent(() => {
     if (shouldGuardNavigation) setConfirmExitOpen(true);
-    else onExit();
+    else leave();
   });
 
   useEffect(() => {
@@ -652,7 +663,7 @@ export function ReplaceAudio({
     replacements: Replacement[],
     start: (cb: IRequestAudio['cb']) => Promise<void>
   ) => {
-    setIsBusy(t.renderWait);
+    setBusy(t.renderWait);
     try {
       const renderedBlob = await new Promise<File>((resolve, reject) =>
         start((result) =>
@@ -671,7 +682,7 @@ export function ReplaceAudio({
         return; // The page closed.
       console.error('renderReplacements error:', toError(err));
     }
-    setIsBusy(null);
+    setBusy(null);
     await saveInfillingTask(passageAudio.id, undefined);
   };
 
@@ -705,7 +716,7 @@ export function ReplaceAudio({
   };
 
   const handleUseThisVersion = async () => {
-    setIsBusy('');
+    setBusy('');
     try {
       const versionId = await attachRendering(
         renderSourceId ?? passageAudio.id,
@@ -717,7 +728,7 @@ export function ReplaceAudio({
     } catch (err) {
       console.error('use this version error:', toError(err));
     } finally {
-      setIsBusy(null);
+      setBusy(null);
     }
   };
 
@@ -729,13 +740,13 @@ export function ReplaceAudio({
   const discardAndExit = async () => {
     setConfirmDiscardExitOpen(false);
     setRenderedBlob(null);
-    setIsBusy('');
+    setBusy('');
     try {
       await deleteUnversionedReplacements(passageId, keepReplacements);
       await discardUnversionedRendering(passageId);
       navigate(-1);
     } finally {
-      setIsBusy(null);
+      setBusy(null);
     }
   };
 
@@ -766,7 +777,7 @@ export function ReplaceAudio({
       : selection;
 
   const handleReset = async () => {
-    setIsBusy('');
+    setBusy('');
     try {
       await deleteUnversionedReplacements(passageId);
       const resaved: Replacement[] = [];
@@ -784,7 +795,7 @@ export function ReplaceAudio({
       playerRef.current?.setTime(0);
       playerRef.current?.updateSelection(null);
     } finally {
-      setIsBusy(null);
+      setBusy(null);
     }
   };
 
@@ -834,30 +845,6 @@ export function ReplaceAudio({
         flexDirection: 'column',
       }}
     >
-      <Backdrop
-        open={isBusy !== null}
-        sx={{
-          zIndex: (theme) => theme.zIndex.modal + 1,
-          flexDirection: 'column',
-          gap: 4,
-        }}
-      >
-        <CircularProgress color="inherit" />
-        {isBusy && (
-          <Typography
-            sx={{
-              bgcolor: 'custom.black',
-              color: 'white',
-              px: 2,
-              py: 1,
-              borderRadius: 2,
-            }}
-          >
-            {isBusy}
-          </Typography>
-        )}
-      </Backdrop>
-
       {/* ─── Header ───────────────────────────────────────────── */}
       <Box
         sx={{

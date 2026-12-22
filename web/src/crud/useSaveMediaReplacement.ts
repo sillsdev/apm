@@ -34,6 +34,8 @@ export const useSaveReplacement = (passageId: string) => {
   const upload = useMediaUpload({
     // addMediaReplacement puts the title and speaker on the audio afterwards.
     fields: { artifactId, passageId },
+    noBusy: true,
+    skipImportExportWait: true,
     // Lets a Retry of a failed upload add the replacement record.
     pendingRestore: () => saving?.restore,
     afterUploadCb: async (uploadedId) => {
@@ -81,11 +83,14 @@ export const useSaveReplacement = (passageId: string) => {
     };
     saving = current;
     const ext = extensionFromAudioContentType(audio.type) ?? 'wav';
-    await upload([
-      new File([audio], `replacement-${crypto.randomUUID()}.${ext}`, {
-        type: audio.type,
-      }),
-    ]);
+    await upload(
+      [
+        new File([audio], `replacement-${crypto.randomUUID()}.${ext}`, {
+          type: audio.type,
+        }),
+      ],
+      true
+    );
     return current.id;
   };
 };

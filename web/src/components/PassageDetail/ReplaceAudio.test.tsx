@@ -115,9 +115,18 @@ jest.mock('../../context/usePassageDetailContext', () => {
   return () => context;
 });
 
+// The app's busy screen and its message are globals the page sets.
+let mockGlobals: Record<string, unknown>;
 jest.mock('../../context/useGlobal', () => {
   const memory = { keyMap: {} };
-  return { useGlobal: () => [memory] };
+  return {
+    useGlobal: (key: string) => [
+      key === 'memory' ? memory : mockGlobals[key],
+      (value: unknown) => {
+        mockGlobals[key] = value;
+      },
+    ],
+  };
 });
 
 jest.mock('../../hoc/SnackBar', () => ({
@@ -294,6 +303,7 @@ beforeEach(() => {
   mockPlayerProps = null;
   mockDialogProps = null;
   mockStoredTask = undefined;
+  mockGlobals = {};
   mockSaveInfillingTask.mockResolvedValue(undefined);
   // Going back makes the browser send popstate, which the page handles.
   mockNavigate.mockReset().mockImplementation((to: unknown) => {
@@ -663,11 +673,12 @@ describe('ReplaceAudio rendering', () => {
     const view = await renderPage();
     await user.click(button('renderReplacements'));
     await waitFor(() => expect(request).toBeDefined());
-    expect(screen.getByText('renderWait')).toBeInTheDocument();
+    expect(mockGlobals.busyMessage).toBe('renderWait');
 
     view.unmount();
 
     expect(request!.cancelRef.current).toBe(true);
+    expect(mockGlobals.importexportBusy).toBe(false);
     // useAudioAi reports the stop on its next check.
     await act(async () =>
       request!.cb(new AudioAiError(AudioAiErrorCode.canceled))
@@ -687,7 +698,8 @@ describe('ReplaceAudio rendering started before the page opened', () => {
   it('waits for that job again, then shows the rendering and clears the job', async () => {
     await renderPage();
 
-    expect(await screen.findByText('renderWait')).toBeInTheDocument();
+    await waitFor(() => expect(mockGlobals.busyMessage).toBe('renderWait'));
+    expect(mockGlobals.importexportBusy).toBe(true);
     expect(resumed()).toMatchObject({
       func: 'infilling',
       taskId: 'task1',
@@ -701,7 +713,8 @@ describe('ReplaceAudio rendering started before the page opened', () => {
     );
     expect(mockSaveRendering).toHaveBeenCalledWith(RENDERED_FILE);
     expect(mockSaveInfillingTask).toHaveBeenCalledWith('mf1', undefined);
-    expect(screen.queryByText('renderWait')).not.toBeInTheDocument();
+    expect(mockGlobals.importexportBusy).toBe(false);
+    expect(mockGlobals.busyMessage).toBe('');
     expect(button('useThisVersion')).toBeEnabled();
   });
 
@@ -709,13 +722,11 @@ describe('ReplaceAudio rendering started before the page opened', () => {
     // The page logs the failure.
     const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
     await renderPage();
-    await screen.findByText('renderWait');
+    await waitFor(() => expect(mockGlobals.busyMessage).toBe('renderWait'));
 
     await act(async () => resumed().cb(new Error('AI result timed out')));
 
-    await waitFor(() =>
-      expect(screen.queryByText('renderWait')).not.toBeInTheDocument()
-    );
+    await waitFor(() => expect(mockGlobals.importexportBusy).toBe(false));
     expect(mockSaveInfillingTask).toHaveBeenCalledWith('mf1', undefined);
     expect(mockSaveRendering).not.toHaveBeenCalled();
     expect(screen.getByText('Intro')).toBeInTheDocument();
