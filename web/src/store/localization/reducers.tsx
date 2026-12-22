@@ -431,6 +431,7 @@ const initialState = {
 			"language": "Language",
 			"noMedia": "No Media Available",
 			"noTranscription": "No Transcription Available",
+			"priorVersion": "This back translation was made from version {0} of the recording, but the current version is {1}. Add a back translation of the current version before marking this as checked.",
 			"transcription": "Transcription",
 		}
 	}),

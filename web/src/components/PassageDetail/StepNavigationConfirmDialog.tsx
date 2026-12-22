@@ -12,6 +12,8 @@ import { Button } from '../../control/Button';
 
 interface IProps {
   open: boolean;
+  /** The step can't be marked complete, so only leaving it is offered. */
+  completeBlocked?: boolean;
   message: string;
   onCancel: () => void;
   onComplete: () => void;
@@ -20,6 +22,7 @@ interface IProps {
 
 export default function StepNavigationConfirmDialog({
   open,
+  completeBlocked = false,
   message,
   onCancel,
   onComplete,
@@ -51,7 +54,7 @@ export default function StepNavigationConfirmDialog({
       </DialogContent>
       <DialogActions>
         <Button onClick={onCancel}>{sharedStrings.cancel}</Button>
-        <Button onClick={onComplete} color="primary">
+        <Button onClick={onComplete} color="primary" disabled={completeBlocked}>
           {workflowStrings.incompleteStepComplete}
         </Button>
         <Button onClick={onContinue} color="primary" variant="contained">

@@ -23,15 +23,24 @@ export function applyStepComplete(
   return [...completed, { stepid: remoteStepId, complete, name }];
 }
 
+/** Steps that "complete through" must leave as they are. */
+export interface BlockedSteps {
+  isBlocked: (stepId: string) => boolean;
+  /** The passage's saved list, whose entry a blocked step keeps. */
+  base: StepComplete[];
+}
+
 /**
- * Mark every org workflow step through `stepId` (inclusive) complete.
+ * Mark every org workflow step through `stepId` (inclusive) complete, except
+ * blocked steps, which keep their saved entry or stay absent.
  * Returns undefined when `stepId` is not one of `steps`, so the caller skips
  * the write instead of saving an empty list that clears every step.
  */
 export function stepsCompleteThrough(
   steps: StepCompleteSource[],
   stepId: string,
-  remoteStepIdOf: (id: string) => string
+  remoteStepIdOf: (id: string) => string,
+  blocked?: BlockedSteps
 ): StepComplete[] | undefined {
   if (!steps.some((s) => s.id === stepId)) return undefined;
   const sorted = [...steps].sort(
@@ -39,11 +48,13 @@ export function stepsCompleteThrough(
   );
   const completed: StepComplete[] = [];
   for (const step of sorted) {
-    completed.push({
-      stepid: remoteStepIdOf(step.id),
-      complete: true,
-      name: step.attributes.name,
-    });
+    const stepid = remoteStepIdOf(step.id);
+    if (blocked?.isBlocked(step.id)) {
+      const saved = blocked.base.find((s) => s.stepid === stepid);
+      if (saved) completed.push(saved);
+    } else {
+      completed.push({ stepid, complete: true, name: step.attributes.name });
+    }
     if (step.id === stepId) break;
   }
   return completed;

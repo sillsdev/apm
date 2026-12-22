@@ -7,7 +7,10 @@ import ChecklistIcon from '@mui/icons-material/Checklist';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { IPassageDetailStepCompleteStrings } from '../../model';
 import { usePassageNavigate } from './usePassageNavigate';
-import { passageDetailStepCompleteSelector } from '../../selector';
+import {
+  consultantSelector,
+  passageDetailStepCompleteSelector,
+} from '../../selector';
 import { shallowEqual, useSelector } from 'react-redux';
 import { useLocation } from 'react-router-dom';
 import { useStepPermissions } from '../../utils/useStepPermission';
@@ -23,6 +26,12 @@ import { UnsavedContext } from '../../context/UnsavedContext';
 import { useToggleStepComplete } from './useToggleStepComplete';
 import { showsBoldDesktopStepComplete } from './boldDesktopStepComplete';
 import { RecordKeyMap } from '@orbit/records';
+import { useSnackBar } from '../../hoc/SnackBar';
+import {
+  completeThroughBlockedStep,
+  priorVersionCheckItem,
+  priorVersionMessage,
+} from './consultantCheckSource';
 
 export const PassageDetailStepComplete = () => {
   const {
@@ -35,6 +44,8 @@ export const PassageDetailStepComplete = () => {
     isNavigationBlocked,
     passage,
     sharedResource,
+    orgWorkflowSteps,
+    rowData,
   } = usePassageDetailContext();
   const { tool, settings } = useStepTool(currentstep);
   const { isMobile } = useMobile();
@@ -49,17 +60,27 @@ export const PassageDetailStepComplete = () => {
     passageDetailStepCompleteSelector,
     shallowEqual
   );
+  const tc = useSelector(consultantSelector, shallowEqual);
+  const { showMessage } = useSnackBar();
   const passageNavigate = usePassageNavigate(() => {
     setView('');
   }, isNavigationBlocked);
   const { isChanged } = useContext(UnsavedContext).state;
-  const { complete, toggleComplete } = useToggleStepComplete();
+  const { blocked, complete, toggleComplete } = useToggleStepComplete();
 
   const hasPermission =
     canDoSectionStep(currentstep, section) &&
     !isLinkedNote(passage, sharedResource);
 
+  const warnCheckLeftOpen = () => {
+    const item = priorVersionCheckItem(orgWorkflowSteps, rowData);
+    if (item) showMessage(priorVersionMessage(tc.priorVersion, rowData, item));
+  };
+
   const handleSetCompleteTo = () => {
+    // The writer leaves a blocked Consultant Check open; say why.
+    if (completeThroughBlockedStep(currentstep, orgWorkflowSteps, rowData))
+      warnCheckLeftOpen();
     setStepCompleteTo(currentstep).catch(() => {
       // setStepComplete already logged and showed the failure
     });
@@ -129,6 +150,7 @@ export const PassageDetailStepComplete = () => {
           !hasPermission ||
           view !== '' ||
           recording ||
+          (blocked && !complete) ||
           boldRecordCheckboxDisabled
         }
       />
@@ -137,7 +159,7 @@ export const PassageDetailStepComplete = () => {
         sx={{ color: 'primary.light', flexShrink: 0 }}
         title={t.setNext}
         onClick={handleSetCompleteTo}
-        disabled={!canAlwaysDoStep() || view !== ''}
+        disabled={!canAlwaysDoStep() || view !== '' || blocked}
       >
         <ChecklistIcon id="step-next" />
       </IconButton>
