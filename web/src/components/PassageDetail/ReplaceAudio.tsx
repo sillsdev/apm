@@ -65,6 +65,10 @@ import {
   useUpdateReplacement,
 } from '../../crud';
 import { findRecord } from '../../crud/tryFindRecord';
+import {
+  storedInfillingTask,
+  useInfillingTaskSave,
+} from '../../crud/infillingTask';
 import { blobToBase64, loadBlobAsync, useMyNavigate } from '../../utils';
 import { toError } from '../../utils/toError';
 import { AudioPlayer, type AudioPlayerHandle } from '../AudioPlayer';
@@ -72,7 +76,12 @@ import AddReplacementDialog from './AddReplacementDialog';
 import { formatTime } from '../../control/formatTime';
 import { extensionFromAudioContentType } from '../../utils/mimeTypes';
 import { composeReplacements } from '../../utils/audioUtils';
-import { AudioAiFunc, useAudioAi } from '../../utils/useAudioAi';
+import {
+  AudioAiFunc,
+  type IRequestAudio,
+  useAudioAi,
+} from '../../utils/useAudioAi';
+import { AudioAiError, AudioAiErrorCode } from '../../utils/audioAiError';
 
 interface IProps {
   passageId: string;
@@ -131,6 +140,21 @@ function originalToComposedTime(t: number, offsetMap: OffsetEntry[]): number {
   return t + prevOffset;
 }
 
+/** The replacements as the rendering job takes them. */
+const buildReplacementPayloads = (reps: Replacement[]) =>
+  Promise.all(
+    reps.map(async (r) => {
+      const format = extensionFromAudioContentType(r.audio.type) ?? 'wav';
+      const dataUrl = (await blobToBase64(r.audio)) as string;
+      return {
+        start: r.selection.start,
+        end: r.selection.end,
+        audio_format: format,
+        audio_base64: dataUrl.split(',')[1],
+      };
+    })
+  );
+
 export function ReplaceAudio({
   passageId,
   speaker,
@@ -163,10 +187,13 @@ export function ReplaceAudio({
   const attachRendering = useAttachRendering(passageId);
   const fetchUrl = useFetchUrlNow();
   const loadUnversionedRendering = useUnversionedRenderingBlob(passageId);
-  const { requestAudioAi } = useAudioAi();
+  const { requestAudioAi, resumeAudioAi } = useAudioAi();
+  const saveInfillingTask = useInfillingTaskSave();
 
   const { showMessage } = useSnackBar();
   const playerRef = useRef<AudioPlayerHandle>(null);
+  // Set when the page closes, so a running rendering stops being polled; the job keeps running on the server.
+  const pageClosedRef = useRef(false);
   // This is the renderSource version, if present; otherwise, the passage version
   const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
   const [menuAnchorEl, setMenuAnchorEl] = useState<null | HTMLElement>(null);
@@ -217,12 +244,13 @@ export function ReplaceAudio({
     return replacements.some(
       (r) => !activeReplacements.find((s) => sameReplacementContent(r, s))
     );
-  }, [renderedBlob, replacements, activeReplacements]);
+  }, [replacements, activeReplacements]);
 
   // If they have rendered but unversioned audio, but the replacements have changed since that rendering, it would be very strange to
   // exit and return to a rendered audio that doesn't match the set of replacements, especially if the rendering is unversioned.
   // If you have unversioned replacements and an unversioned rendering, where DB changes happen immediately, if you edit the replacements, you can't Reset
-  const shouldGuardNavigation = !!renderedBlob && haveReplacementsChanged;
+  const shouldGuardNavigation =
+    !!renderedBlob && haveReplacementsChanged && isBusy === null;
 
   // Load passage audio, rendered audio, and existing replacements
   const loadInitial = async (cancelled: () => boolean) => {
@@ -340,14 +368,27 @@ export function ReplaceAudio({
     offsetMapRef.current = composed.offsetMap;
     // Set last: the page counts as loading until sourceBlob is set.
     setSourceBlob(source);
-    setIsBusy(null);
+
+    const currentJobExists = storedInfillingTask(passageAudio);
+    if (currentJobExists) {
+      waitForRendering(replacements, async (cb) =>
+        resumeAudioAi({
+          func: AudioAiFunc.infillingReplace,
+          cancelRef: pageClosedRef,
+          cb,
+          ...currentJobExists,
+        })
+      );
+    } else setIsBusy(null);
   };
 
   useEffect(() => {
     let cancelled = false;
+    pageClosedRef.current = false;
     loadInitial(() => cancelled);
     return () => {
       cancelled = true;
+      pageClosedRef.current = true;
     };
   }, []);
 
@@ -587,21 +628,6 @@ export function ReplaceAudio({
     }
   };
 
-  const buildReplacementPayloads = async (reps: Replacement[]) => {
-    return Promise.all(
-      reps.map(async (r) => {
-        const format = extensionFromAudioContentType(r.audio.type) ?? 'wav';
-        const dataUrl = (await blobToBase64(r.audio)) as string;
-        return {
-          start: r.selection.start,
-          end: r.selection.end,
-          audio_format: format,
-          audio_base64: dataUrl.split(',')[1],
-        };
-      })
-    );
-  };
-
   const [keepReplacements, setKeepReplacements] = useState(true);
 
   const [confirmRenderOpen, setConfirmRenderOpen] = useState(false);
@@ -617,28 +643,21 @@ export function ReplaceAudio({
     }
   };
 
-  const renderReplacements = async () => {
-    setConfirmRenderOpen(false);
-    const format = extensionFromAudioContentType(sourceBlob!.type) ?? 'wav';
-    // Uploads share one S3 folder, so a fixed name would collide across users.
-    const file = new File([sourceBlob!], `${crypto.randomUUID()}.${format}`, {
-      type: sourceBlob!.type,
-    });
+  /**
+   * Waits for the rendering of `replacements`, shows it, and clears the job
+   * saved on the passage audio. If the page closed first, the job is kept, so
+   * the page waits for it again when it opens.
+   */
+  const waitForRendering = async (
+    replacements: Replacement[],
+    start: (cb: IRequestAudio['cb']) => Promise<void>
+  ) => {
     setIsBusy(t.renderWait);
     try {
-      const replacementPayloads = await buildReplacementPayloads(replacements);
       const renderedBlob = await new Promise<File>((resolve, reject) =>
-        requestAudioAi({
-          func: AudioAiFunc.infillingReplace,
-          cancelRef: { current: false },
-          file,
-          payload: {
-            fileUrl: file.name,
-            replacements: JSON.stringify(replacementPayloads),
-          },
-          cb: (result) =>
-            result instanceof File ? resolve(result) : reject(result),
-        }).catch(reject)
+        start((result) =>
+          result instanceof File ? resolve(result) : reject(result)
+        ).catch(reject)
       );
       await saveRendering(renderedBlob);
       setActiveReplacements([...replacements]);
@@ -648,10 +667,41 @@ export function ReplaceAudio({
       setShowRendered(true);
       setVersionNote('');
     } catch (err) {
+      if (err instanceof AudioAiError && err.code === AudioAiErrorCode.canceled)
+        return; // The page closed.
       console.error('renderReplacements error:', toError(err));
-    } finally {
-      setIsBusy(null);
     }
+    setIsBusy(null);
+    await saveInfillingTask(passageAudio.id, undefined);
+  };
+
+  const renderReplacements = async () => {
+    setConfirmRenderOpen(false);
+    const format = extensionFromAudioContentType(sourceBlob!.type) ?? 'wav';
+    // Uploads share one S3 folder, so a fixed name would collide across users.
+    const file = new File([sourceBlob!], `${crypto.randomUUID()}.${format}`, {
+      type: sourceBlob!.type,
+    });
+    await waitForRendering(replacements, async (cb) =>
+      requestAudioAi({
+        func: AudioAiFunc.infillingReplace,
+        cancelRef: pageClosedRef,
+        file,
+        payload: {
+          fileUrl: file.name,
+          replacements: JSON.stringify(
+            await buildReplacementPayloads(replacements)
+          ),
+        },
+        cb,
+        // Saved so the page can wait for this job again if it closes first.
+        onStarted: (taskId) =>
+          void saveInfillingTask(passageAudio.id, {
+            taskId,
+            startedAt: Date.now(),
+          }),
+      })
+    );
   };
 
   const handleUseThisVersion = async () => {

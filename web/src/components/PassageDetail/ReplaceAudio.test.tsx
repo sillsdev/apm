@@ -5,6 +5,12 @@ import userEvent from '@testing-library/user-event';
 import type { AudioPlayerProps } from '../AudioPlayer';
 import type AddReplacementDialog from './AddReplacementDialog';
 import type { Replacement } from '../../model';
+import type {
+  AiTask,
+  IRequestAudio,
+  IResumeAudio,
+} from '../../utils/useAudioAi';
+import { AudioAiError, AudioAiErrorCode } from '../../utils/audioAiError';
 
 type DialogProps = ComponentProps<typeof AddReplacementDialog>;
 type DialogResult = Parameters<DialogProps['onContinue']>[0];
@@ -36,6 +42,8 @@ const mockAssociate = jest.fn();
 const mockAttachRendering = jest.fn();
 const mockSaveRendering = jest.fn();
 const mockRequestAudioAi = jest.fn();
+const mockResumeAudioAi = jest.fn();
+const mockSaveInfillingTask = jest.fn();
 const mockPlayer = {
   updateSelection: jest.fn(),
   setTime: jest.fn(),
@@ -50,6 +58,7 @@ let mockUnversioned: Replacement[];
 let mockVersioned: Record<string, any>[];
 let mockPlayerProps: AudioPlayerProps | null;
 let mockDialogProps: DialogProps | null;
+let mockStoredTask: AiTask | undefined;
 
 // Each replacement clip runs one second longer than the span it replaces.
 const mockCompose = async (_source: Blob, replacements: Replacement[]) => {
@@ -145,6 +154,11 @@ jest.mock('../../crud/tryFindRecord', () => ({
     mockRecords[`${table}:${id}`],
 }));
 
+jest.mock('../../crud/infillingTask', () => ({
+  storedInfillingTask: () => mockStoredTask,
+  useInfillingTaskSave: () => mockSaveInfillingTask,
+}));
+
 jest.mock('../../utils', () => ({
   blobToBase64: async () => 'data:audio/wav;base64,QUJD',
   loadBlobAsync: async (url: string) => mockFiles.get(url),
@@ -158,7 +172,10 @@ jest.mock('../../utils/audioUtils', () => ({
 
 jest.mock('../../utils/useAudioAi', () => ({
   AudioAiFunc: { infillingReplace: 'infilling' },
-  useAudioAi: () => ({ requestAudioAi: mockRequestAudioAi }),
+  useAudioAi: () => ({
+    requestAudioAi: mockRequestAudioAi,
+    resumeAudioAi: mockResumeAudioAi,
+  }),
 }));
 
 import { ReplaceAudio } from './ReplaceAudio';
@@ -215,7 +232,7 @@ const withUnsavedRendering = () => {
 const renderPage = async (
   initialSelection: { start: number; end: number } | null = null
 ) => {
-  render(
+  const view = render(
     <ReplaceAudio
       passageId={PASSAGE_ID}
       speaker={SPEAKER}
@@ -225,6 +242,7 @@ const renderPage = async (
     />
   );
   await waitFor(() => expect(mockPlayerProps?.audioSource).toBeDefined());
+  return view;
 };
 
 const selectRange = (start: number, end: number) =>
@@ -275,6 +293,8 @@ beforeEach(() => {
   mockVersioned = [];
   mockPlayerProps = null;
   mockDialogProps = null;
+  mockStoredTask = undefined;
+  mockSaveInfillingTask.mockResolvedValue(undefined);
   // Going back makes the browser send popstate, which the page handles.
   mockNavigate.mockReset().mockImplementation((to: unknown) => {
     if (to === -1) window.dispatchEvent(new PopStateEvent('popstate'));
@@ -608,6 +628,98 @@ describe('ReplaceAudio rendering', () => {
     await user.click(await dialogButton('confirm'));
 
     await waitFor(() => expect(mockSaveRendering).toHaveBeenCalled());
+  });
+
+  it('saves the job when the server accepts it, and clears it when the rendering arrives', async () => {
+    const user = userEvent.setup();
+    mockRequestAudioAi.mockImplementationOnce(
+      async ({ cb, onStarted }: IRequestAudio) => {
+        onStarted?.('task1');
+        cb(RENDERED_FILE);
+      }
+    );
+    mockUnversioned = [INTRO];
+    await renderPage();
+
+    await user.click(button('renderReplacements'));
+
+    await waitFor(() =>
+      expect(mockSaveInfillingTask).toHaveBeenLastCalledWith('mf1', undefined)
+    );
+    expect(mockSaveInfillingTask).toHaveBeenCalledWith('mf1', {
+      taskId: 'task1',
+      startedAt: expect.any(Number),
+    });
+  });
+
+  it('stops waiting when the page closes during a rendering, and keeps the job', async () => {
+    const user = userEvent.setup();
+    let request: IRequestAudio | undefined;
+    mockRequestAudioAi.mockImplementationOnce(async (r: IRequestAudio) => {
+      request = r;
+      r.onStarted?.('task1');
+    });
+    mockUnversioned = [INTRO];
+    const view = await renderPage();
+    await user.click(button('renderReplacements'));
+    await waitFor(() => expect(request).toBeDefined());
+    expect(screen.getByText('renderWait')).toBeInTheDocument();
+
+    view.unmount();
+
+    expect(request!.cancelRef.current).toBe(true);
+    // useAudioAi reports the stop on its next check.
+    await act(async () =>
+      request!.cb(new AudioAiError(AudioAiErrorCode.canceled))
+    );
+    expect(mockSaveInfillingTask).not.toHaveBeenCalledWith('mf1', undefined);
+  });
+});
+
+describe('ReplaceAudio rendering started before the page opened', () => {
+  const resumed = () => mockResumeAudioAi.mock.calls[0][0] as IResumeAudio;
+
+  beforeEach(() => {
+    mockStoredTask = { taskId: 'task1', startedAt: 5 };
+    mockUnversioned = [INTRO];
+  });
+
+  it('waits for that job again, then shows the rendering and clears the job', async () => {
+    await renderPage();
+
+    expect(await screen.findByText('renderWait')).toBeInTheDocument();
+    expect(resumed()).toMatchObject({
+      func: 'infilling',
+      taskId: 'task1',
+      startedAt: 5,
+    });
+
+    await act(async () => resumed().cb(RENDERED_FILE));
+
+    await waitFor(() =>
+      expect(mockPlayerProps?.audioSource).toBe(RENDERED_FILE)
+    );
+    expect(mockSaveRendering).toHaveBeenCalledWith(RENDERED_FILE);
+    expect(mockSaveInfillingTask).toHaveBeenCalledWith('mf1', undefined);
+    expect(screen.queryByText('renderWait')).not.toBeInTheDocument();
+    expect(button('useThisVersion')).toBeEnabled();
+  });
+
+  it('clears a job that failed and shows the replacements again', async () => {
+    // The page logs the failure.
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => {});
+    await renderPage();
+    await screen.findByText('renderWait');
+
+    await act(async () => resumed().cb(new Error('AI result timed out')));
+
+    await waitFor(() =>
+      expect(screen.queryByText('renderWait')).not.toBeInTheDocument()
+    );
+    expect(mockSaveInfillingTask).toHaveBeenCalledWith('mf1', undefined);
+    expect(mockSaveRendering).not.toHaveBeenCalled();
+    expect(screen.getByText('Intro')).toBeInTheDocument();
+    logged.mockRestore();
   });
 });
 
