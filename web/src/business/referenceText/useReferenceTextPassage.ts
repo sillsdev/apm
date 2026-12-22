@@ -23,12 +23,16 @@ export type ReferenceTextPassage =
       status: 'error';
       referenceText: ReferenceText;
       error: ReferenceTextError;
-      /** Fetches again; only for `fetchFailed`, the one error a new attempt can fix. */
+      /** Fetches again; only for `fetchFailed` and `offline`, which a new attempt can fix. */
       retry?: () => void;
     };
 
-/** 401 means the login needs renewing; 403 means renewing will not help. */
-const fetchError = (err: unknown): ReferenceTextError => {
+/**
+ * 401 means the login needs renewing; 403 means renewing will not help.
+ * Offline mode has no login to renew, so there any failure is `offline`.
+ */
+const fetchError = (err: unknown, offline: boolean): ReferenceTextError => {
+  if (offline) return 'offline';
   const status = (err as { status?: number }).status;
   if (status === 401) return 'unauthorized';
   if (status === 403) return 'forbidden';
@@ -59,7 +63,8 @@ export const useReferenceTextPassage = (
   referenceText: ReferenceText | undefined
 ): ReferenceTextPassage => {
   const [errorReporter] = useGlobal('errorReporter');
-  const token = useContext(TokenContext).state.accessToken as string;
+  const [offline] = useGlobal('offline');
+  const token = useContext(TokenContext).state.accessToken;
   const plan = planPassage(passage, referenceText);
   const key =
     plan.status === 'fetch'
@@ -94,7 +99,8 @@ export const useReferenceTextPassage = (
           });
       } catch (err) {
         logError(Severity.error, errorReporter, err as Error);
-        if (!cancelled) setResult({ key: fetchKey, error: fetchError(err) });
+        if (!cancelled)
+          setResult({ key: fetchKey, error: fetchError(err, offline) });
       }
     };
     void load(); // load reports its own errors
@@ -105,7 +111,7 @@ export const useReferenceTextPassage = (
     // errorReporter are new objects each render. A new token (after Renew
     // login) fetches again; chapters already loaded come from the cache.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchKey, token]);
+  }, [fetchKey, token, offline]);
 
   if (plan.status !== 'fetch') return plan;
   const fetched = plan.referenceText;
@@ -117,7 +123,7 @@ export const useReferenceTextPassage = (
       referenceText: fetched,
       error: result.error,
       retry:
-        result.error === 'fetchFailed'
+        result.error === 'fetchFailed' || result.error === 'offline'
           ? () => setAttempt((a) => a + 1)
           : undefined,
     };

@@ -15,6 +15,7 @@ const errorText = (
     bookNotInText: t.referenceTextBookMissing,
     noRange: t.referenceTextNoRange,
     fetchFailed: t.referenceTextFetchFailed,
+    offline: t.referenceTextOffline,
     unauthorized: t.referenceTextUnauthorized,
     forbidden: t.referenceTextForbidden,
     empty: t.referenceTextEmpty,

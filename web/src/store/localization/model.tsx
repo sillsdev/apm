@@ -1147,6 +1147,7 @@ export interface IPassageDetailArtifactsStrings extends Localize.LocalizedString
     "referenceTextNoRange": string;
     "referenceTextNoVoice": string;
     "referenceTextNoVoiceOffline": string;
+    "referenceTextOffline": string;
     "referenceTextRenewLogin": string;
     "referenceTextRetry": string;
     "referenceTextSpeakFailed": string;
@@ -1413,6 +1414,7 @@ export interface IProjectDownloadStrings extends Localize.LocalizedStringsMethod
     "projects": string;
     "project": string;
     "projectDetails": string;
+    "savingReferenceTexts": string;
     "team": string;
     "total": string;
 };

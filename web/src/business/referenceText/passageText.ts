@@ -20,6 +20,7 @@ export type ReferenceTextError =
   | 'bookNotInText'
   | 'noRange'
   | 'fetchFailed'
+  | 'offline'
   | 'unauthorized'
   | 'forbidden'
   | 'empty';

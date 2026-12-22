@@ -25,6 +25,10 @@ export interface SpeakTextOptions {
   chooseVoice: (
     voices: SpeechSynthesisVoice[]
   ) => SpeechSynthesisVoice | undefined;
+  /** A local voice to carry on with when an online one fails. */
+  localFallback?: (
+    voices: SpeechSynthesisVoice[]
+  ) => SpeechSynthesisVoice | undefined;
   /** Why no voice was chosen; `noVoice` when not given. */
   noVoice?: (voices: SpeechSynthesisVoice[]) => 'noVoice' | 'noVoiceOffline';
   /** Gets the percent of the text spoken so far. */
@@ -36,7 +40,8 @@ export interface SpeakTextOptions {
  * this one, so a voice sample and a passage never talk over each other.
  */
 export const speakText = (options: SpeakTextOptions): Speaking => {
-  const { text, lang, chooseVoice, noVoice, onProgress } = options;
+  const { text, lang, chooseVoice, localFallback, noVoice, onProgress } =
+    options;
   current?.stop();
 
   let finish: (outcome: SpeakOutcome) => void = () => undefined;
@@ -61,8 +66,9 @@ export const speakText = (options: SpeakTextOptions): Speaking => {
   // deviceVoices never rejects; it resolves an empty list when speech is missing.
   void deviceVoices(lang).then((voices) => {
     if (finished) return;
-    const voice = chooseVoice(voices);
-    if (!voice) return finish(noVoice?.(voices) ?? 'noVoice');
+    const chosen = chooseVoice(voices);
+    if (!chosen) return finish(noVoice?.(voices) ?? 'noVoice');
+    let voice = chosen;
     const chunks = speechChunks(text, lang);
     let offset = 0;
     const report = (spoken: number) =>
@@ -84,7 +90,16 @@ export const speakText = (options: SpeakTextOptions): Speaking => {
         report(offset);
         speak(index + 1);
       };
-      utterance.onerror = () => finish('error');
+      // Chrome reports a lost connection only as a generic synthesis failure,
+      // so a failing online voice is taken to need the internet
+      utterance.onerror = () => {
+        if (finished) return;
+        if (voice.localService) return finish('error');
+        const local = localFallback?.(voices);
+        if (!local) return finish('noVoiceOffline');
+        voice = local;
+        speak(index);
+      };
       globalThis.speechSynthesis.speak(utterance);
     };
     speak(0);
@@ -111,6 +126,8 @@ export const speakReferenceText = (
     lang: canonicalLanguage(referenceText.language),
     chooseVoice: (voices) =>
       pickVoice(voices, referenceText.language, ranking, isOnline()),
+    localFallback: (voices) =>
+      pickVoice(voices, referenceText.language, ranking, false),
     noVoice: (voices) =>
       needsInternet(voices, referenceText.language, isOnline())
         ? 'noVoiceOffline'
