@@ -15,6 +15,8 @@ jest.mock('./exportTableRecs', () => ({
 let mockStore: Record<string, InitializedRecord[]> = {};
 jest.mock('../../crud/tryFindRecord', () => ({
   findRecords: (_m: unknown, type: string) => mockStore[type] ?? [],
+  findRecord: (_m: unknown, type: string, id: string) =>
+    (mockStore[type] ?? []).find((r) => r.id === id),
 }));
 jest.mock('../../crud/syncToMemory', () => ({
   backupToMemory: jest.fn(),
