@@ -8,6 +8,7 @@ import { orbitErr } from '../utils/infoMsg';
 import { extensionFromAudioContentType } from '../utils/mimeTypes';
 import { remoteIdGuid } from './remoteId';
 import { findRecord } from './tryFindRecord';
+import { audioUrlWithoutSignature } from './unversionedRendering';
 import { useMediaUpload } from './useMediaUpload';
 import { usePassageUpdate } from './usePassageUpdate';
 
@@ -38,7 +39,7 @@ export const useSaveRendering = (passageId: string) => {
         ...passage,
         attributes: {
           ...passage.attributes,
-          unversionedRenderingUrl: media?.attributes?.audioUrl ?? null,
+          unversionedRenderingUrl: audioUrlWithoutSignature(media),
         },
       }).catch((err: Error) => {
         dispatch(actions.doOrbitError(orbitErr(err, 'save rendering')) as any);

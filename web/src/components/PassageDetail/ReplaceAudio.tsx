@@ -33,7 +33,6 @@ import {
   IAudioReplaceStrings,
   IMainStrings,
   ISharedStrings,
-  PassageD,
   Replacement,
 } from '../../model';
 import { MediaFileD } from '../../model/mediafile';
@@ -62,6 +61,7 @@ import {
   useFetchUrlNow,
   useSaveRendering,
   useSaveReplacement,
+  useUnversionedRenderingBlob,
   useUpdateReplacement,
 } from '../../crud';
 import { findRecord } from '../../crud/tryFindRecord';
@@ -162,6 +162,7 @@ export function ReplaceAudio({
   const saveRendering = useSaveRendering(passageId);
   const attachRendering = useAttachRendering(passageId);
   const fetchUrl = useFetchUrlNow();
+  const loadUnversionedRendering = useUnversionedRenderingBlob(passageId);
   const { requestAudioAi } = useAudioAi();
 
   const { showMessage } = useSnackBar();
@@ -267,11 +268,7 @@ export function ReplaceAudio({
     setVersionNote(passageAudio?.attributes?.note ?? '');
 
     // If there's an unversioned blob, that's the latest; otherwise, if the active version is AI-rendered, use that
-    const passage = findRecord(memory, 'passage', passageId) as
-      PassageD | undefined;
-    const unversionedBlob = await loadBlobAsync(
-      passage?.attributes?.unversionedRenderingUrl ?? ''
-    );
+    const unversionedBlob = await loadUnversionedRendering();
     const renderedBlob =
       unversionedBlob ?? (renderSourceId ? activeAudio : null);
     setRenderedBlob(renderedBlob);

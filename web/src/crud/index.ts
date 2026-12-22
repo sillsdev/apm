@@ -111,6 +111,7 @@ export * from './useDeleteUnversionedReplacements';
 export * from './useDiscardUnversionedRendering';
 export * from './useAssociateReplacementsWithVersion';
 export * from './unversionedReplacements';
+export * from './unversionedRendering';
 export * from './originalReplacements';
 export * from './pullTableList';
 export * from './useSharedResCreate';

@@ -3,7 +3,8 @@ import { RecordTransformBuilder } from '@orbit/records';
 import { useGlobal } from '../context/useGlobal';
 import { recordRef, UpdateRelatedRecord } from '../model/baseModel';
 import { related } from './related';
-import { findRecord, findRecords } from './tryFindRecord';
+import { findRecord } from './tryFindRecord';
+import { unversionedRenderingMedia } from './unversionedRendering';
 import { useMediaAttach } from './useMediaAttach';
 
 /**
@@ -18,11 +19,7 @@ export const useAttachRendering = (passageId: string) => {
 
   return async (renderSourceId: string, note: string, speaker: string) => {
     const passage = findRecord(memory, 'passage', passageId);
-    // The passage stores only the rendering's url. Its query string can change.
-    const url = passage?.attributes.unversionedRenderingUrl?.split('?')[0];
-    const rendering = findRecords(memory, 'mediafile').find(
-      (m) => url && m.attributes?.audioUrl?.split('?')[0] === url
-    );
+    const rendering = unversionedRenderingMedia(memory, passageId);
     if (!rendering) throw new Error('rendering not found');
 
     const t = new RecordTransformBuilder();

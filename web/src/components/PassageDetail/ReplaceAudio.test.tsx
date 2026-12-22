@@ -24,6 +24,8 @@ const mockComposedAudio = clip('composed');
 // Each string is its own key, so the tests find text by key.
 const mockStrings = new Proxy({}, { get: (_target, key) => String(key) });
 const mockOnExit = jest.fn();
+const mockOnExitCanceled = jest.fn();
+const mockNavigate = jest.fn();
 const mockShowMessage = jest.fn();
 const mockSaveReplacement = jest.fn();
 const mockUpdateReplacement = jest.fn();
@@ -42,6 +44,7 @@ const mockPlayer = {
 
 let mockPassageAudio: Record<string, any>;
 let mockRecords: Record<string, any>;
+let mockRendering: Blob | undefined;
 let mockFiles: Map<string, Blob>;
 let mockUnversioned: Replacement[];
 let mockVersioned: Record<string, any>[];
@@ -133,6 +136,7 @@ jest.mock('../../crud', () => ({
       id,
   useSaveRendering: () => mockSaveRendering,
   useSaveReplacement: () => mockSaveReplacement,
+  useUnversionedRenderingBlob: () => async () => mockRendering,
   useUpdateReplacement: () => mockUpdateReplacement,
 }));
 
@@ -144,6 +148,7 @@ jest.mock('../../crud/tryFindRecord', () => ({
 jest.mock('../../utils', () => ({
   blobToBase64: async () => 'data:audio/wav;base64,QUJD',
   loadBlobAsync: async (url: string) => mockFiles.get(url),
+  useMyNavigate: () => mockNavigate,
 }));
 
 jest.mock('../../utils/audioUtils', () => ({
@@ -204,10 +209,7 @@ const withAiVersion = () => {
 };
 
 const withUnsavedRendering = () => {
-  mockRecords[`passage:${PASSAGE_ID}`] = {
-    attributes: { unversionedRenderingUrl: 'rendering' },
-  };
-  mockFiles.set('rendering', UNSAVED_RENDERING);
+  mockRendering = UNSAVED_RENDERING;
 };
 
 const renderPage = async (
@@ -219,6 +221,7 @@ const renderPage = async (
       speaker={SPEAKER}
       initialSelection={initialSelection}
       onExit={mockOnExit}
+      onExitCanceled={mockOnExitCanceled}
     />
   );
   await waitFor(() => expect(mockPlayerProps?.audioSource).toBeDefined());
@@ -266,11 +269,16 @@ const deleteRow = async (
 beforeEach(() => {
   mockPassageAudio = { id: 'mf1', attributes: { note: '' } };
   mockRecords = {};
+  mockRendering = undefined;
   mockFiles = new Map([['mf1', PASSAGE_AUDIO]]);
   mockUnversioned = [];
   mockVersioned = [];
   mockPlayerProps = null;
   mockDialogProps = null;
+  // Going back makes the browser send popstate, which the page handles.
+  mockNavigate.mockReset().mockImplementation((to: unknown) => {
+    if (to === -1) window.dispatchEvent(new PopStateEvent('popstate'));
+  });
   let saved = 0;
   mockSaveReplacement.mockReset().mockImplementation(async () => `s${++saved}`);
   mockAttachRendering.mockResolvedValue('mf2');
@@ -339,7 +347,7 @@ describe('ReplaceAudio reviewing a rendering', () => {
     await user.type(screen.getByPlaceholderText('notePlaceholder'), 'New');
     await user.click(button('useThisVersion'));
 
-    await waitFor(() => expect(mockOnExit).toHaveBeenCalled());
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(-1));
     expect(mockAttachRendering).toHaveBeenCalledWith('mf1', 'New', SPEAKER);
     expect(mockAssociate).toHaveBeenCalledWith(PASSAGE_ID, 'mf2');
   });
@@ -669,6 +677,7 @@ describe('ReplaceAudio exit', () => {
     await user.click(await dialogButton('cancel'));
     await dialogClosed();
     expect(mockOnExit).not.toHaveBeenCalled();
+    expect(mockOnExitCanceled).toHaveBeenCalled();
 
     await user.click(button('exit'));
     await user.click(await dialogButton('confirm'));
@@ -742,7 +751,7 @@ describe('ReplaceAudio discard and exit', () => {
     await openDiscard(user);
     await user.click(await dialogButton('confirm'));
 
-    await waitFor(() => expect(mockOnExit).toHaveBeenCalled());
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(-1));
     expect(mockDeleteUnversioned).toHaveBeenCalledWith(PASSAGE_ID, true);
     expect(mockDiscardRendering).toHaveBeenCalledWith(PASSAGE_ID);
   });
@@ -770,6 +779,6 @@ describe('ReplaceAudio discard and exit', () => {
     await dialogClosed();
 
     expect(mockDeleteUnversioned).not.toHaveBeenCalled();
-    expect(mockOnExit).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
