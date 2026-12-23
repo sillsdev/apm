@@ -2,6 +2,8 @@
 // else the cloud url.
 const mockFindLocalMediaBlob = jest.fn();
 const mockFetchUrl = jest.fn();
+const mockSaveStreamedMedia = jest.fn();
+const mockStorableMediaTarget = jest.fn();
 
 jest.mock('../../api-variable', () => ({ isElectron: false }));
 jest.mock('./findLocalMediaBlob', () => ({
@@ -9,6 +11,12 @@ jest.mock('./findLocalMediaBlob', () => ({
 }));
 jest.mock('./useFetchUrlNow', () => ({
   useFetchUrlNow: () => mockFetchUrl,
+}));
+jest.mock('./saveStreamedMedia', () => ({
+  saveStreamedMedia: (...args: unknown[]) => mockSaveStreamedMedia(...args),
+}));
+jest.mock('./storableMediaTarget', () => ({
+  storableMediaTarget: (...args: unknown[]) => mockStorableMediaTarget(...args),
 }));
 jest.mock('../crud', () => ({
   remoteIdGuid: jest.fn(),
@@ -47,6 +55,14 @@ describe('useFetchMediaUrl (web)', () => {
   beforeEach(() => {
     mockFindLocalMediaBlob.mockReset();
     mockFetchUrl.mockReset();
+    mockSaveStreamedMedia.mockReset().mockResolvedValue({
+      ok: true,
+      path: `local-media:${MEDIA_ID}`,
+    });
+    mockStorableMediaTarget.mockReset().mockReturnValue({
+      mediafileId: MEDIA_ID,
+      projectId: 'proj-1',
+    });
     createObjectURL.mockReset().mockReturnValue('blob:local-1');
     revokeObjectURL.mockReset();
   });
@@ -97,6 +113,136 @@ describe('useFetchMediaUrl (web)', () => {
     );
     expect(result.current.mediaState.url).toBe('https://s3.example/a.mp3');
     expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  describe('stream', () => {
+    const signedUrl = 'https://s3.example/a.ogg?sig=1';
+
+    const streamed = async () => {
+      mockFindLocalMediaBlob.mockResolvedValue(undefined);
+      mockFetchUrl.mockResolvedValue(signedUrl);
+      const hook = renderHook(() => useFetchMediaUrl());
+      act(() =>
+        hook.result.current.fetchMediaUrl({ id: MEDIA_ID, stream: true })
+      );
+      await waitFor(() =>
+        expect(hook.result.current.mediaState.url).toBe(signedUrl)
+      );
+      return hook;
+    };
+
+    it('asks fetchUrl to stream and plays the signed url', async () => {
+      await streamed();
+
+      expect(mockFetchUrl).toHaveBeenCalledTimes(1);
+      expect(mockFetchUrl.mock.calls[0][0]).toMatchObject({ stream: true });
+      expect(mockSaveStreamedMedia).not.toHaveBeenCalled();
+    });
+
+    it('saves the streamed url into the project it was played in', async () => {
+      const { result } = await streamed();
+
+      await act(async () => result.current.saveStreamedCopy());
+
+      expect(mockSaveStreamedMedia).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mediafileId: MEDIA_ID,
+          projectId: 'proj-1',
+          audioUrl: signedUrl,
+        })
+      );
+    });
+
+    it('plays the saved device copy next', async () => {
+      const { result } = await streamed();
+      const blob = new Blob(['saved'], { type: 'audio/ogg' });
+      mockFindLocalMediaBlob.mockResolvedValue(blob);
+
+      await act(async () => result.current.saveStreamedCopy());
+
+      await waitFor(() =>
+        expect(result.current.mediaState.url).toBe('blob:local-1')
+      );
+      expect(createObjectURL).toHaveBeenCalledWith(blob);
+    });
+
+    it('keeps the stream when the save fails', async () => {
+      const { result } = await streamed();
+      mockSaveStreamedMedia.mockResolvedValue({ ok: false, path: signedUrl });
+
+      await act(async () => result.current.saveStreamedCopy());
+
+      expect(result.current.mediaState.url).toBe(signedUrl);
+      expect(mockFindLocalMediaBlob).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the current url when the save lands after the request changed', async () => {
+      const { result } = await streamed();
+      let finishSave: (r: { ok: boolean; path: string }) => void = () =>
+        undefined;
+      mockSaveStreamedMedia.mockReturnValueOnce(
+        new Promise((r) => {
+          finishSave = r;
+        })
+      );
+      act(() => result.current.saveStreamedCopy());
+      mockFetchUrl.mockResolvedValue('https://s3.example/b.ogg');
+      act(() => result.current.fetchMediaUrl({ id: 'other-id' }));
+      await waitFor(() =>
+        expect(result.current.mediaState.url).toBe('https://s3.example/b.ogg')
+      );
+      mockFindLocalMediaBlob.mockResolvedValue(new Blob(['late']));
+
+      await act(async () =>
+        finishSave({ ok: true, path: `local-media:${MEDIA_ID}` })
+      );
+
+      expect(result.current.mediaState.url).toBe('https://s3.example/b.ogg');
+      expect(createObjectURL).not.toHaveBeenCalled();
+    });
+
+    it('saves once, however often playback stops', async () => {
+      const { result } = await streamed();
+
+      await act(async () => {
+        result.current.saveStreamedCopy();
+        result.current.saveStreamedCopy();
+      });
+
+      expect(mockSaveStreamedMedia).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps saveStreamedCopy the same function across renders', async () => {
+      const { result, rerender } = await streamed();
+      const first = result.current.saveStreamedCopy;
+
+      rerender();
+
+      expect(result.current.saveStreamedCopy).toBe(first);
+    });
+
+    it('saves nothing for media this device does not keep', async () => {
+      mockStorableMediaTarget.mockReturnValue(undefined);
+      const { result } = await streamed();
+
+      await act(async () => result.current.saveStreamedCopy());
+
+      expect(mockSaveStreamedMedia).not.toHaveBeenCalled();
+    });
+
+    it('saves nothing when the url was not streamed', async () => {
+      mockFindLocalMediaBlob.mockResolvedValue(undefined);
+      mockFetchUrl.mockResolvedValue(signedUrl);
+      const { result } = renderHook(() => useFetchMediaUrl());
+      act(() => result.current.fetchMediaUrl({ id: MEDIA_ID }));
+      await waitFor(() =>
+        expect(result.current.mediaState.url).toBe(signedUrl)
+      );
+
+      await act(async () => result.current.saveStreamedCopy());
+
+      expect(mockSaveStreamedMedia).not.toHaveBeenCalled();
+    });
   });
 
   it('releases the local object url when the media is cleared', async () => {

@@ -51,6 +51,8 @@ let mockMediaState: IMediaState = { ...mediaClean };
 let mockBlobState: IBlobState = { ...mockBlobClean };
 const mockFetchBlob = jest.fn();
 const mockShowMessage = jest.fn();
+const mockFetchMediaUrlSpy = jest.fn();
+const mockSaveStreamedCopy = jest.fn();
 let mockShouldUseWaveSurfer = false;
 
 jest.mock('../utils/audioPlayback', () => ({
@@ -91,7 +93,10 @@ jest.mock('../crud', () => {
     useFetchMediaUrl: () => {
       return {
         mediaState: mockMediaState,
-        fetchMediaUrl: ({ id }: { id: string }) => {
+        saveStreamedCopy: mockSaveStreamedCopy,
+        fetchMediaUrl: (props: { id: string; stream?: boolean }) => {
+          mockFetchMediaUrlSpy(props);
+          const { id } = props;
           if (id === '1') {
             mockMediaState = {
               ...mockMediaState,
@@ -194,6 +199,8 @@ describe('<MediaPlayer />', () => {
     mockShouldUseWaveSurfer = false;
     mockFetchBlob.mockClear();
     mockShowMessage.mockClear();
+    mockFetchMediaUrlSpy.mockClear();
+    mockSaveStreamedCopy.mockClear();
     if (!URL.revokeObjectURL) {
       Object.defineProperty(URL, 'revokeObjectURL', {
         configurable: true,
@@ -418,6 +425,65 @@ describe('<MediaPlayer />', () => {
       container.querySelector('audio')?.dispatchEvent(new Event('ended'));
     });
     expect(props.onEnded).toHaveBeenCalled();
+  });
+
+  it('asks to stream the take', () => {
+    render(
+      <MediaPlayer srcMediaId="1" requestPlay={false} onEnded={jest.fn()} />
+    );
+
+    expect(mockFetchMediaUrlSpy).toHaveBeenCalledWith({
+      id: '1',
+      stream: true,
+    });
+  });
+
+  it('saves the device copy once native playback ends', async () => {
+    mockMediaState = {
+      status: MediaSt.FETCHED,
+      error: null,
+      url: 'https://localhost/media/1.mp3',
+      id: 'apcd-1',
+      remoteId: '1',
+      cancelled: false,
+    };
+    const { container } = render(
+      <MediaPlayer srcMediaId="1" requestPlay={false} onEnded={jest.fn()} />
+    );
+    await waitFor(() =>
+      expect(container.querySelector('audio')).not.toBe(null)
+    );
+    mockSaveStreamedCopy.mockClear();
+
+    act(() => {
+      container.querySelector('audio')?.dispatchEvent(new Event('ended'));
+    });
+
+    expect(mockSaveStreamedCopy).toHaveBeenCalled();
+  });
+
+  it('saves the device copy when the player goes away', () => {
+    const { unmount } = render(
+      <MediaPlayer srcMediaId="1" requestPlay={false} onEnded={jest.fn()} />
+    );
+    mockSaveStreamedCopy.mockClear();
+
+    unmount();
+
+    expect(mockSaveStreamedCopy).toHaveBeenCalled();
+  });
+
+  it('saves the last take’s device copy before switching to another', () => {
+    const { rerender } = render(
+      <MediaPlayer srcMediaId="1" requestPlay={false} onEnded={jest.fn()} />
+    );
+    mockSaveStreamedCopy.mockClear();
+
+    rerender(
+      <MediaPlayer srcMediaId="ogg-1" requestPlay={false} onEnded={jest.fn()} />
+    );
+
+    expect(mockSaveStreamedCopy).toHaveBeenCalled();
   });
 
   it('uses WaveSurfer proactively for unsupported formats', async () => {

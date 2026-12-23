@@ -129,6 +129,28 @@ describe('useFetchUrlNow (web)', () => {
     expect(mockDownloadCloudMediaToLocalBlob).not.toHaveBeenCalled();
   });
 
+  it('stream returns the cloud url without downloading first', async () => {
+    expect(await fetch({ stream: true })).toBe(audioUrl);
+    expect(mockDownloadCloudMediaToLocalBlob).not.toHaveBeenCalled();
+  });
+
+  it('stream still plays this device’s copy when it has one', async () => {
+    mockIsLocalMediaMissing.mockResolvedValue(false);
+
+    expect(await fetch({ stream: true })).toBe('local-media:mf-guid');
+    expect(mockAxiosGet).not.toHaveBeenCalled();
+  });
+
+  it('stream returns nothing when cancelled while asking for the url', async () => {
+    let cancel = false;
+    mockAxiosGet.mockImplementation(async () => {
+      cancel = true;
+      return { data: { attributes: { 'audio-url': audioUrl } } };
+    });
+
+    expect(await fetch({ stream: true, cancelled: () => cancel })).toBe('');
+  });
+
   it('returns the cloud url when the Local Media Blob download fails', async () => {
     mockDownloadCloudMediaToLocalBlob.mockResolvedValue({
       ok: false,
