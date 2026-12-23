@@ -19,7 +19,7 @@ import { sharedSelector } from '../selector';
 import { errStatus } from '../store/AxiosStatus';
 import { axiosGet } from '../utils/axios';
 import { AxiosError } from 'axios';
-import { resolveMediafileProject } from './mediafileProject';
+import { storableMediaTarget } from './storableMediaTarget';
 import { localMediaBlobIds } from './localMediaBlobIds';
 
 export interface IFetchNowProps {
@@ -29,6 +29,9 @@ export interface IFetchNowProps {
   /** Web background fill: returns '' without asking the server when the media
    *  wouldn't be stored (not in the open project). Desktop ignores it. */
   persistOnly?: boolean;
+  /** Web: when the device has no copy, return the cloud url to stream at once
+   *  instead of downloading first; useFetchMediaUrl saves it after playback. */
+  stream?: boolean;
 }
 export const useFetchUrlNow = () => {
   const accessToken = useContext(TokenContext)?.state?.accessToken ?? null;
@@ -47,15 +50,9 @@ export const useFetchUrlNow = () => {
     return response.data?.attributes?.['audio-url'];
   };
 
-  /** Web keeps Local Media Blobs for the open project only (ADR 0017). */
-  const storableTarget = (id: string) => {
-    const target = resolveMediafileProject(id, memory);
-    return target?.projectId === getGlobal('project') ? target : undefined;
-  };
-
   const fetchWebUrl = async (props: IFetchNowProps): Promise<string> => {
-    const { id, cancelled, persistOnly } = props;
-    const target = storableTarget(id);
+    const { id, cancelled, persistOnly, stream } = props;
+    const target = storableMediaTarget(id, memory, getGlobal('project'));
     if (!target) {
       if (persistOnly) return '';
       const audioUrl = await fetchCloudUrl(id);
@@ -67,6 +64,7 @@ export const useFetchUrlNow = () => {
       return localMediaPath(target.mediafileId);
     const audioUrl = await fetchCloudUrl(id);
     if (!audioUrl || cancelled()) return '';
+    if (stream) return audioUrl;
     const downloaded = await downloadCloudMediaToLocalBlob({
       ...target,
       audioUrl,

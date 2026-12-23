@@ -1,4 +1,4 @@
-import { useEffect, useReducer } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { useGlobal, useGetGlobal } from '../context/useGlobal';
 import { isElectron } from '../../api-variable';
 import { remoteIdGuid, remoteId } from '../crud';
@@ -7,6 +7,8 @@ import { mediaLocalUrl } from './mediaLocalUrl';
 import { ISharedStrings, MediaFileD } from '../model';
 import { infoMsg, logError, Severity } from '../utils';
 import { useFetchUrlNow } from './useFetchUrlNow';
+import { saveStreamedMedia } from './saveStreamedMedia';
+import { storableMediaTarget } from './storableMediaTarget';
 import { findLocalMediaBlob } from './findLocalMediaBlob';
 import { localMediaBlobIds } from './localMediaBlobIds';
 import { isLocalMediaPath } from '../utils/localMediaPath';
@@ -31,6 +33,8 @@ export interface IMediaState {
   id: string; // media id
   remoteId: string;
   cancelled: boolean;
+  /** Web: play the cloud url while it downloads; see saveStreamedCopy. */
+  stream?: boolean;
 }
 export const mediaClean: IMediaState = {
   status: MediaSt.IDLE,
@@ -78,6 +82,15 @@ const stateReducer = (state: IMediaState, action: Action): IMediaState => {
 
 export interface IFetchMediaProps {
   id: string;
+  stream?: boolean;
+}
+
+/** A streamed take whose device copy is not saved yet. */
+interface IStreamedTake {
+  id: string;
+  saveCopy: () => Promise<boolean>;
+  /** Plays the saved copy only while this take is still the request. */
+  playCopy: () => Promise<boolean>;
 }
 
 export const useFetchMediaUrl = (reporter?: any) => {
@@ -87,6 +100,8 @@ export const useFetchMediaUrl = (reporter?: any) => {
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const getGlobal = useGetGlobal();
   const fetchUrl = useFetchUrlNow();
+  // Not state: nothing renders from it, and saveStreamedCopy must stay stable.
+  const streamedTake = useRef<IStreamedTake | undefined>(undefined);
   const safeURL = async (path: string) => {
     if (!path.startsWith('http')) {
       // recommended for tighter security but doesn't work between web and electron
@@ -191,7 +206,11 @@ export const useFetchMediaUrl = (reporter?: any) => {
       }
       if (cancelled()) return;
       try {
-        const url = await fetchUrl({ id: state.remoteId, cancelled });
+        const url = await fetchUrl({
+          id: state.remoteId,
+          cancelled,
+          ...(state.stream && { stream: true }),
+        });
         if (url === ts.expiredToken) {
           dispatch({
             payload: ts.expiredToken,
@@ -210,6 +229,27 @@ export const useFetchMediaUrl = (reporter?: any) => {
         }
         const path = await safeURL(url);
         if (cancelled()) return;
+        // The target is fixed now: the user may have left the project by
+        // the time playback stops and the copy is saved.
+        const target =
+          state.stream && !isElectron
+            ? storableMediaTarget(state.id, memory, getGlobal('project'))
+            : undefined;
+        if (target) {
+          streamedTake.current = {
+            id: target.mediafileId,
+            saveCopy: async () =>
+              (
+                await saveStreamedMedia({
+                  ...target,
+                  audioUrl: url,
+                  blobIds: localMediaBlobIds(memory, target.mediafileId),
+                  reporter,
+                })
+              ).ok,
+            playCopy: playLocalBlob,
+          };
+        }
         dispatch({ payload: path, type: MediaSt.FETCHED });
       } catch (e: any) {
         if (cancelled()) return;
@@ -235,7 +275,27 @@ export const useFetchMediaUrl = (reporter?: any) => {
     return () => URL.revokeObjectURL(url);
   }, [state.url]);
 
+  /** Call once playback ends or stops (not on pause: the swap to the device
+   *  copy restarts the take). Saving during playback would share a slow link
+   *  with the stream. Later calls do nothing until the next stream. */
+  const saveStreamedCopy = useCallback(() => {
+    const take = streamedTake.current;
+    if (!take) return;
+    streamedTake.current = undefined;
+    take
+      .saveCopy()
+      .then((saved) => (saved ? take.playCopy() : false))
+      .catch((err: unknown) =>
+        logError(
+          Severity.error,
+          reporter,
+          `Streamed media save failed for ${take.id}: ${String(err)}`
+        )
+      );
+  }, [reporter]);
+
   const fetchMediaUrl = (props: IFetchMediaProps) => {
+    const { stream } = props;
     let { id } = props;
     if (!id) {
       dispatch({ payload: undefined, type: MediaSt.IDLE });
@@ -244,12 +304,12 @@ export const useFetchMediaUrl = (reporter?: any) => {
     const remoteId = remId(id);
     id = guidId(id);
     dispatch({
-      payload: { ...mediaClean, id, remoteId },
+      payload: { ...mediaClean, id, remoteId, ...(stream && { stream }) },
       type: MediaSt.PENDING,
     });
   };
 
-  return { fetchMediaUrl, safeURL, mediaState: state };
+  return { fetchMediaUrl, safeURL, saveStreamedCopy, mediaState: state };
 };
 
 export default useFetchMediaUrl;

@@ -11,7 +11,8 @@ let stopActive: (() => void) | undefined;
 
 export function usePassagePlayback(mediaId: string) {
   const [reporter] = useGlobal('errorReporter');
-  const { fetchMediaUrl, mediaState } = useFetchMediaUrl(reporter);
+  const { fetchMediaUrl, mediaState, saveStreamedCopy } =
+    useFetchMediaUrl(reporter);
   const { showMessage } = useSnackBar();
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -23,11 +24,12 @@ export function usePassagePlayback(mediaId: string) {
   const stop = useCallback(() => {
     setPlaying(false);
     setProgress(0);
+    saveStreamedCopy();
     const audio = audioRef.current;
     if (!audio) return;
     audio.pause();
     audio.currentTime = 0;
-  }, []);
+  }, [saveStreamedCopy]);
 
   useEffect(
     () => () => {
@@ -60,7 +62,7 @@ export function usePassagePlayback(mediaId: string) {
     // Fetch the url the first time this media is played
     if (fetchedId !== mediaId) {
       setFetchedId(mediaId);
-      fetchMediaUrl({ id: mediaId });
+      fetchMediaUrl({ id: mediaId, stream: true });
     }
   };
 
@@ -78,6 +80,7 @@ export function usePassagePlayback(mediaId: string) {
   const handleEnded = () => {
     setProgress(0);
     setPlaying(false);
+    saveStreamedCopy();
   };
 
   const loading = playing && mediaState.status === MediaSt.PENDING;

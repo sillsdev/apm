@@ -72,7 +72,8 @@ export function MediaPlayer(props: IProps) {
   } = props;
   const [reporter] = useGlobal('errorReporter');
   const [memory] = useGlobal('memory');
-  const { fetchMediaUrl, mediaState } = useFetchMediaUrl(reporter);
+  const { fetchMediaUrl, mediaState, saveStreamedCopy } =
+    useFetchMediaUrl(reporter);
   const [blobState, fetchBlob] = useFetchMediaBlob();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const wsControlsRef = useRef<WSAudioPlayerControls | null>(null);
@@ -150,12 +151,13 @@ export function MediaPlayer(props: IProps) {
       stopPlay();
     }
     if (srcMediaId !== playItem) {
+      saveStreamedCopy();
       durationSet.current = false;
       nativeErrorHandled.current = false;
       resetWaveSurferTiming();
       setPlaybackMode('pending');
       setReady(false);
-      fetchMediaUrl({ id: srcMediaId });
+      fetchMediaUrl({ id: srcMediaId, stream: true });
       setPlayItem(srcMediaId);
     } else if (playbackMode === 'native') {
       durationChangeNative();
@@ -218,6 +220,9 @@ export function MediaPlayer(props: IProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playItem]);
 
+  // Leaving the player stops playback, so the streamed take can be saved.
+  useEffect(() => saveStreamedCopy, [saveStreamedCopy]);
+
   useEffect(() => {
     if (!ready || playItem === '') return;
     if (playbackMode === 'native') {
@@ -250,6 +255,7 @@ export function MediaPlayer(props: IProps) {
   const ended = () => {
     if (playbackMode === 'native' && audioRef.current) {
       audioRef.current.currentTime = 0;
+      saveStreamedCopy();
     } else if (playbackMode === 'wavesurfer') {
       resetWaveSurferTiming();
     }
