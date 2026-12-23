@@ -1,24 +1,20 @@
 import type Memory from '@orbit/memory';
-import { RecordKeyMap } from '@orbit/records';
 
 import { MediaReplacementD } from '../model/mediareplacement';
 import { related } from './related';
-import { remoteIdNum } from './remoteId';
+import { isoToMillis } from './sanityCheck';
 import { findRecord, findRecords } from './tryFindRecord';
 
 /**
  * The ids of the passage's original replacements: for each title + note, the
- * one with the lowest id. Originals are never edited; edits go to copies.
+ * one created first. Originals are never edited; edits go to copies.
  */
 export const originalReplacementIds = (
   memory: Memory,
   passageId: string,
   replacements = findRecords(memory, 'mediareplacement')
 ) => {
-  const keyMap = memory.keyMap as RecordKeyMap;
-  // A replacement with no remote id yet is newer than any that has one.
-  const order = (r: MediaReplacementD) =>
-    remoteIdNum('mediareplacement', r.id, keyMap) || Infinity;
+  const order = (r: MediaReplacementD) => isoToMillis(r.attributes.dateCreated);
   const originals = new Map<string, MediaReplacementD>();
   for (const r of replacements) {
     if (related(r, 'passage') !== passageId) continue;
