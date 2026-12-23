@@ -7,7 +7,7 @@ import type {
   SectionResource,
   SectionResourceD,
 } from '../../../model';
-import type { IInfo } from './useFullReference';
+import type { IInfo } from './chunkRowInfo';
 
 /** Stable `type:id` key for comparing {@link RecordIdentity} values in a Set. */
 const identityKey = (identity: RecordIdentity) =>

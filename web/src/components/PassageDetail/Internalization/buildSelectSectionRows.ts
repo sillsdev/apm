@@ -2,7 +2,6 @@ import { BookName, PassageD, SectionD } from '../../../model';
 import { related } from '../../../crud/related';
 import { sectionCompare, sectionLabel } from '../../../crud/section';
 import { passageCompare, passageRefText } from '../../../crud/passage';
-import { flatSectionRefPassage } from '../../../crud/flatSectionReference';
 import { passageTypeFromRef } from '../../../control/passageTypeFromRef';
 import { PassageTypeEnum } from '../../../model/passageType';
 
@@ -32,28 +31,29 @@ export function buildSelectSectionRows(opts: {
     .filter((s) => related(s, 'plan') === planId && s.attributes)
     .sort(sectionCompare)
     .forEach((section) => {
+      // Only passages with a reference can be chunked, and a section is listed
+      // only when it has at least one.
       const sectionPassages = passages
         .filter((ps) => related(ps, 'section') === section.id)
         .filter(
           (ps) =>
-            passageTypeFromRef(ps.attributes?.reference, isFlat) ===
-            PassageTypeEnum.PASSAGE
+            Boolean(ps.attributes?.reference) &&
+            passageTypeFromRef(ps.attributes.reference, isFlat) ===
+              PassageTypeEnum.PASSAGE
         )
         .sort(passageCompare);
-      const passageCount = sectionPassages.length;
-      const refPassage = isFlat
-        ? flatSectionRefPassage(sectionPassages)
-        : undefined;
+      if (sectionPassages.length === 0) return;
       rowData.push({
         id: id++,
         // section/passage are InitializedRecords here, so `id` is always a
         // defined string — no `?? ''` fallback (which could seed duplicate
         // empty-string keys and break selection mapping).
         recId: section.id,
-        name: refPassage
-          ? passageRefText(refPassage, bookData)
+        // A flat section's book and reference live on its passage.
+        name: isFlat
+          ? passageRefText(sectionPassages[0], bookData)
           : sectionLabel(section, organizedBy),
-        passages: passageCount.toString(),
+        passages: sectionPassages.length.toString(),
         parentId: '',
         kind: 'section',
       });

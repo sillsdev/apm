@@ -1,4 +1,4 @@
-import { IInfo } from './useFullReference';
+import { IInfo } from './chunkRowInfo';
 
 /** Whether row `ix` of the chunk grid takes its own audio segment. A passage
  * row does. A section row does only when none of its passages are selected

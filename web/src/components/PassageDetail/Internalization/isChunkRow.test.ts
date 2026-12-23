@@ -1,6 +1,6 @@
 import { Passage, Section } from '../../../model';
 import { isChunkRow } from './isChunkRow';
-import { IInfo } from './useFullReference';
+import { IInfo } from './chunkRowInfo';
 
 const sec = (id: string) => ({ id }) as Section;
 const psg = (id: string) => ({ id }) as Passage;
