@@ -148,10 +148,8 @@ jest.mock('../../crud', () => ({
   useDeleteReplacement: () => mockDeleteReplacement,
   useDeleteUnversionedReplacements: () => mockDeleteUnversioned,
   useDiscardUnversionedRendering: () => mockDiscardRendering,
-  useFetchUrlNow:
-    () =>
-    async ({ id }: { id: string }) =>
-      id,
+  useLoadMediaBlob: () => async (serverId?: string) =>
+    serverId ? mockFiles.get(serverId) : undefined,
   useSaveRendering: () => mockSaveRendering,
   useSaveReplacement: () => mockSaveReplacement,
   useUnversionedRenderingBlob: () => async () => mockRendering,
@@ -170,7 +168,6 @@ jest.mock('../../crud/infillingTask', () => ({
 
 jest.mock('../../utils', () => ({
   blobToBase64: async () => 'data:audio/wav;base64,QUJD',
-  loadBlobAsync: async (url: string) => mockFiles.get(url),
   useMyNavigate: () => mockNavigate,
 }));
 

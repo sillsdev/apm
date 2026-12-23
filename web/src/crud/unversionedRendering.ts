@@ -3,10 +3,9 @@ import { RecordKeyMap } from '@orbit/records';
 
 import { useGlobal } from '../context/useGlobal';
 import { MediaFileD, PassageD } from '../model';
-import { loadBlobAsync } from '../utils/loadBlob';
 import { remoteId } from './remoteId';
 import { findRecord, findRecords } from './tryFindRecord';
-import { useFetchUrlNow } from './useFetchUrlNow';
+import { useLoadMediaBlob } from './useLoadMediaBlob';
 
 /**
  * A media file's audioUrl without the signature after '?', which changes.
@@ -34,7 +33,7 @@ export const unversionedRenderingMedia = (
  */
 export const useUnversionedRenderingBlob = (passageId: string) => {
   const [memory] = useGlobal('memory');
-  const fetchUrl = useFetchUrlNow();
+  const loadMediaBlob = useLoadMediaBlob();
 
   return async (): Promise<Blob | undefined> => {
     const rendering = unversionedRenderingMedia(memory, passageId);
@@ -42,8 +41,6 @@ export const useUnversionedRenderingBlob = (passageId: string) => {
     const serverId =
       rendering &&
       remoteId('mediafile', rendering.id, memory.keyMap as RecordKeyMap);
-    return loadBlobAsync(
-      serverId ? await fetchUrl({ id: serverId, cancelled: () => false }) : ''
-    );
+    return loadMediaBlob(serverId);
   };
 };

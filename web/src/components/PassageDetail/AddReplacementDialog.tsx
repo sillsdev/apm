@@ -23,7 +23,7 @@ import { ExpandMore, PriorityHigh } from '@mui/icons-material';
 import { AudioPlayer, type AudioPlayerHandle } from '../AudioPlayer';
 import { useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
-import { remoteId, useFetchUrlNow } from '../../crud';
+import { remoteId, useLoadMediaBlob } from '../../crud';
 import type {
   IAudioReplaceStrings,
   IMainStrings,
@@ -36,7 +36,6 @@ import {
   sharedSelector,
 } from '../../selector';
 import { PassagePlayButton } from '../Sheet/PassagePlayButton';
-import { loadBlobAsync } from '../../utils';
 import {
   mapPreviewTimeToOriginalTime,
   replaceAudioSegment,
@@ -94,7 +93,7 @@ export default function AddReplacementDialog({
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const [memory] = useGlobal('memory');
   const { recording } = usePassageDetailContext();
-  const fetchUrl = useFetchUrlNow();
+  const loadMediaBlob = useLoadMediaBlob();
   const passagePlayerRef = useRef<AudioPlayerHandle>(null);
   const replacementPlayerRef = useRef<AudioPlayerHandle>(null);
 
@@ -178,8 +177,7 @@ export default function AddReplacementDialog({
 
     setReplacing(true);
     try {
-      const url = await fetchUrl({ id: serverId, cancelled: () => false });
-      const audio = await loadBlobAsync(url);
+      const audio = await loadMediaBlob(serverId);
       // An expired login gives an empty blob.
       if (!audio?.size) return;
       setSelectedHistory({ id: media.id, audio });

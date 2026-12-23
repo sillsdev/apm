@@ -2,11 +2,9 @@ import type Memory from '@orbit/memory';
 import { RecordKeyMap } from '@orbit/records';
 
 import { Replacement } from '../model/replacement';
-import { loadBlobAsync } from '../utils/loadBlob';
 import { related } from './related';
 import { remoteId } from './remoteId';
 import { findRecord, findRecords } from './tryFindRecord';
-import { IFetchNowProps } from './useFetchUrlNow';
 
 /**
  * The passage's replacement records that don't belong to a version, excluding preserved replacements.
@@ -26,7 +24,7 @@ export const unversionedReplacementRecords = (
 export const unversionedReplacements = async (
   memory: Memory,
   passageId: string,
-  fetchUrl: (props: IFetchNowProps) => Promise<string>
+  loadMediaBlob: (serverId: string | undefined) => Promise<Blob | undefined>
 ): Promise<Replacement[]> => {
   const replacements = await Promise.all(
     unversionedReplacementRecords(memory, passageId).map(async (r) => {
@@ -38,9 +36,7 @@ export const unversionedReplacements = async (
         mediaId,
         memory.keyMap as RecordKeyMap
       );
-      const audio = await loadBlobAsync(
-        serverId ? await fetchUrl({ id: serverId, cancelled: () => false }) : ''
-      );
+      const audio = await loadMediaBlob(serverId);
       if (!audio) return undefined;
       return {
         id: r.id,
