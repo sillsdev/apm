@@ -4,19 +4,24 @@ import {
   insertAudio,
   insertSilenceAudio,
   normalizeAudio,
+  normalizeBuffer,
   replaceAudioSegment,
   spliceAudio,
 } from './audioUtils';
 
-// jsdom has no Web Audio. The fakes decode the float WAV that
+// jsdom has no Web Audio. The fakes decode the 16-bit WAV that
 // audioBufferToWavBlob writes, so each test round-trips real WAV bytes.
 
 const RATE = 10; // 1 sample = 0.1 s
 const WAV_HEADER_BYTES = 44;
 const WAV_CHANNELS_OFFSET = 22;
 const WAV_SAMPLE_RATE_OFFSET = 24;
+const WAV_FORMAT_OFFSET = 20;
+const FLOAT_FORMAT = 3;
 
-/** Samples in sixteenths, which float32 stores exactly. */
+const PCM16_SCALE = 0x8000;
+
+/** Samples in sixteenths, which 16-bit PCM stores exactly. */
 const s = (...ns: number[]) => ns.map((n) => n / 16);
 const ONE_SECOND = s(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
 
@@ -43,16 +48,32 @@ class FakeAudioBuffer {
 function decodeWav(bytes: ArrayBuffer): FakeAudioBuffer {
   const view = new DataView(bytes);
   const numChannels = view.getUint16(WAV_CHANNELS_OFFSET, true);
-  const interleaved = new Float32Array(bytes.slice(WAV_HEADER_BYTES));
+  const isFloat = view.getUint16(WAV_FORMAT_OFFSET, true) === FLOAT_FORMAT;
+  const data = bytes.slice(WAV_HEADER_BYTES);
+  const interleaved = isFloat ? new Float32Array(data) : new Int16Array(data);
+  const scale = isFloat ? 1 : PCM16_SCALE;
   const audio = new FakeAudioBuffer(
     numChannels,
     interleaved.length / numChannels,
     view.getUint32(WAV_SAMPLE_RATE_OFFSET, true)
   );
   interleaved.forEach((sample, i) => {
-    audio.getChannelData(i % numChannels)[Math.floor(i / numChannels)] = sample;
+    audio.getChannelData(i % numChannels)[Math.floor(i / numChannels)] =
+      sample / scale;
   });
   return audio;
+}
+
+/** A mono float WAV, as takes were saved before 16-bit: samples may exceed 1. */
+function floatWav(samples: number[], sampleRate: number): Blob {
+  const view = new DataView(
+    new ArrayBuffer(WAV_HEADER_BYTES + samples.length * 4)
+  );
+  view.setUint16(WAV_FORMAT_OFFSET, FLOAT_FORMAT, true);
+  view.setUint16(WAV_CHANNELS_OFFSET, 1, true);
+  view.setUint32(WAV_SAMPLE_RATE_OFFSET, sampleRate, true);
+  samples.forEach((s, i) => view.setFloat32(WAV_HEADER_BYTES + i * 4, s, true));
+  return new Blob([view.buffer]);
 }
 
 class FakeAudioContext {
@@ -266,6 +287,13 @@ const LOUD_RATE = 48000;
 // normalized to -23 LUFS its peak is -19.99 dB.
 const SINE_PEAK_DB = -23 + 3.01;
 
+/** -40 dBFS: quiet, but enough 16-bit steps that rounding doesn't move LUFS. */
+const QUIET = 0.01;
+
+/** A sample as it reads back from the 16-bit WAV, which has no -0. */
+const pcm16 = (sample: number) =>
+  (Math.round(sample * PCM16_SCALE) || 0) / PCM16_SCALE;
+
 /** A 1 kHz sine for `seconds`, then `silence` seconds of zeros. */
 function sine(amplitude: number, seconds: number, silence = 0): number[] {
   const tone = Math.round(seconds * LOUD_RATE);
@@ -294,12 +322,12 @@ async function normalized(
 
 describe('normalizeAudio', () => {
   it('brings a quiet sine to -23 LUFS', async () => {
-    const [ch] = (await normalized([sine(0.001, 3)]))!;
+    const [ch] = (await normalized([sine(QUIET, 3)]))!;
     expect(peakDb(ch)).toBeCloseTo(SINE_PEAK_DB, 1);
   });
 
   it('adds the loudness of both stereo channels', async () => {
-    const tone = sine(0.001, 3);
+    const tone = sine(QUIET, 3);
     const [left, right] = (await normalized([tone, tone]))!;
     // Two channels measure 3.01 dB louder than one, so each ends 3.01 dB lower.
     expect(peakDb(left)).toBeCloseTo(SINE_PEAK_DB - 3.01, 1);
@@ -307,19 +335,33 @@ describe('normalizeAudio', () => {
   });
 
   it('ignores silence when measuring', async () => {
-    const [short] = (await normalized([sine(0.001, 2, 1)]))!;
-    const [long] = (await normalized([sine(0.001, 2, 5)]))!;
+    const [short] = (await normalized([sine(QUIET, 2, 1)]))!;
+    const [long] = (await normalized([sine(QUIET, 2, 5)]))!;
     expect(peakDb(long)).toBeCloseTo(peakDb(short), 5);
   });
 
   it('measures audio shorter than 400 ms as one block', async () => {
-    const [ch] = (await normalized([sine(0.001, 0.2)]))!;
+    const [ch] = (await normalized([sine(QUIET, 0.2)]))!;
     expect(peakDb(ch)).toBeCloseTo(SINE_PEAK_DB, 0);
   });
 
   it('changes only the given range', async () => {
-    const [ch] = (await normalized([sine(0.001, 2)], 1, 2))!;
-    expect(ch.slice(0, LOUD_RATE)).toEqual(sine(0.001, 1).map(Math.fround));
+    const [ch] = (await normalized([sine(QUIET, 2)], 1, 2))!;
+    expect(ch.slice(0, LOUD_RATE)).toEqual(sine(QUIET, 1).map(pcm16));
+    expect(peakDb(ch.slice(LOUD_RATE))).toBeCloseTo(SINE_PEAK_DB, 1);
+  });
+
+  it('leaves audio outside the range alone in a float take that exceeds full scale', async () => {
+    const outside = new Array(LOUD_RATE).fill(0);
+    outside[10] = 2;
+    outside[20] = 0.4;
+    const out = await normalizeAudio(
+      floatWav([...outside, ...sine(QUIET, 1)], LOUD_RATE),
+      1,
+      2
+    );
+    const [ch] = (await read(out!)).channels;
+    expect(ch[20]).toBe(pcm16(0.4));
     expect(peakDb(ch.slice(LOUD_RATE))).toBeCloseTo(SINE_PEAK_DB, 1);
   });
 
@@ -334,5 +376,55 @@ describe('normalizeAudio', () => {
 
   it('is undefined for silence', async () => {
     expect(await normalized([new Array(LOUD_RATE).fill(0)])).toBeUndefined();
+  });
+});
+
+describe('normalizeBuffer', () => {
+  // TT-7805: beyond stereo only the loudest channel is saved.
+  it('sets the gain from the saved channel of a 4-channel take', () => {
+    const voice = sine(QUIET, 3);
+    const hiss = sine(QUIET / 2, 3);
+    const buffer = new FakeAudioBuffer(4, voice.length, LOUD_RATE);
+    [hiss, hiss, voice, hiss].forEach((ch, i) =>
+      buffer.getChannelData(i).set(ch)
+    );
+    expect(normalizeBuffer(buffer as unknown as AudioBuffer)).toBeDefined();
+    expect(peakDb(Array.from(buffer.getChannelData(2)))).toBeCloseTo(
+      SINE_PEAK_DB,
+      1
+    );
+  });
+
+  it('saves the channel it measured when gain on a range changes the loudest', async () => {
+    // Channel 0 is loudest overall; 10x gain on second 2 would make channel 1 win.
+    const measuredChannel = [...sine(0.12, 1), ...sine(QUIET, 1)];
+    const rival = [...new Array(LOUD_RATE).fill(0), ...sine(0.035, 1)];
+    const silent = new Array(2 * LOUD_RATE).fill(0);
+    const channels = [measuredChannel, rival, silent, silent];
+    const buffer = new FakeAudioBuffer(4, 2 * LOUD_RATE, LOUD_RATE);
+    channels.forEach((ch, i) => buffer.getChannelData(i).set(ch));
+    const audio = buffer as unknown as AudioBuffer;
+    const [ch] = (
+      await read(
+        await audioBufferToWavBlob(audio, {
+          channels: normalizeBuffer(audio, 1, 2),
+        })
+      )
+    ).channels;
+    expect(ch.slice(0, LOUD_RATE)).toEqual(sine(0.12, 1).map(pcm16));
+    expect(peakDb(ch.slice(LOUD_RATE))).toBeCloseTo(SINE_PEAK_DB, 1);
+  });
+
+  it('keeps samples above full scale distinct while lowering them', () => {
+    const tone = sine(1.2, 1);
+    const buffer = new FakeAudioBuffer(1, tone.length, LOUD_RATE);
+    buffer.getChannelData(0).set(tone);
+    expect(normalizeBuffer(buffer as unknown as AudioBuffer)).toBeDefined();
+    const out = buffer.getChannelData(0);
+    const loudest = tone.indexOf(Math.max(...tone));
+    const gain = out[loudest] / tone[loudest];
+    expect(gain).toBeLessThan(1);
+    // One gain for every sample: clipping first would flatten the peaks.
+    tone.forEach((sample, i) => expect(out[i]).toBeCloseTo(sample * gain, 6));
   });
 });

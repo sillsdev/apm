@@ -1,3 +1,4 @@
+import { audioBufferToWavBlob } from '../audioBufferToWavBlob';
 import {
   CHUNK_HEADER_BYTES,
   CHUNK_SIZE_OFFSET,
@@ -13,6 +14,17 @@ import {
 
 /** Big-endian JUNK chunk id, a padding chunk some tools write before fmt. */
 const JUNK_ID = 0x4a554e4b;
+
+/** The WAV the recorder and editor hand over: silence, as audioBufferToWavBlob writes it. */
+export function editorWav(channels: 1 | 2, sampleRate: number): Promise<Blob> {
+  const length = 8;
+  return audioBufferToWavBlob({
+    numberOfChannels: channels,
+    length,
+    sampleRate,
+    getChannelData: () => new Float32Array(length),
+  } as unknown as AudioBuffer);
+}
 
 /** Minimal RIFF/WAVE blob for tests. `size` is the file length; the header is written at the front. */
 export function wavBlob(options?: {

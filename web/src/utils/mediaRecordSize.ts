@@ -15,8 +15,8 @@ export const OPUS_STEREO_OVER_MONO = 96 / 64;
  */
 export const OPUS_ESTIMATE_HEADROOM = 1.15;
 
-/** Float32 mono at WavRecorder's preferred 48 kHz. Live estimate when saving as WAV. */
-export const RECORD_FLOAT32_BYTES_PER_SECOND = 48_000 * 4;
+/** 16-bit mono at WavRecorder's preferred 48 kHz. Live estimate when saving as WAV. */
+export const RECORD_PCM16_BYTES_PER_SECOND = 48_000 * 2;
 
 /** Big-endian RIFF fourcc. */
 export const RIFF_ID = 0x52494646;
@@ -47,14 +47,14 @@ export function estimatedOpusBytes(
   return Math.max(0, durationSeconds) * perSecond * OPUS_ESTIMATE_HEADROOM;
 }
 
-/** Float32 WAV size of a live take, before the recorder hands over the file. */
+/** WAV size of a live take, before the recorder hands over the file. */
 export function estimatedLiveWavBytes(
   durationSeconds: number,
   channels: number
 ): number {
   return (
     Math.max(0, durationSeconds) *
-    RECORD_FLOAT32_BYTES_PER_SECOND *
+    RECORD_PCM16_BYTES_PER_SECOND *
     (channels >= 2 ? 2 : 1)
   );
 }

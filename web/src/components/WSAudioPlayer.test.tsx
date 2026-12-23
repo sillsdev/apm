@@ -40,6 +40,7 @@ const waveSurferMock = {
   wsPlayRegion: jest.fn(),
   wsBlob: jest.fn(async () => undefined),
   wsRegionBlob: jest.fn(),
+  wsRegionBuffer: jest.fn(),
   wsRegionDuration: jest.fn(() => 0),
   wsPause: jest.fn(),
   wsDuration: jest.fn(() => 0),
