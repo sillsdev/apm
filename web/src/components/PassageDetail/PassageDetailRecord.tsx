@@ -78,13 +78,6 @@ import { isElectron } from '../../../api-variable';
 import { logError, Severity } from '../../utils/logErrorService';
 import { infoMsg } from '../../utils/infoMsg';
 import {
-  clearUploadPendingForPassage,
-  hasUploadPendingForPassage,
-} from '../../store/upload/uploadPendingBlobs';
-import { isElectron } from '../../../api-variable';
-import { logError, Severity } from '../../utils/logErrorService';
-import { infoMsg } from '../../utils/infoMsg';
-import {
   IAudioReplaceStrings,
   IMediaTabStrings,
   IPassageRecordStrings,

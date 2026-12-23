@@ -1,4 +1,5 @@
 import { audioBufferToWavBlob } from './audioBufferToWavBlob';
+import { extensionFromAudioContentType } from './mimeTypes';
 
 /**
  * Remove a time range from an audio Blob, returning a new WAV Blob with the
@@ -262,6 +263,18 @@ export async function insertAudio(
   return audio?.size
     ? (await replaceAudioSegment(audio, atSec, atSec, insert)).blob
     : insert;
+}
+
+/** The audio as WAV: unchanged if it already is WAV, otherwise decoded and re-encoded. */
+export async function toWav(blob: Blob): Promise<Blob> {
+  if (extensionFromAudioContentType(blob.type) === 'wav') return blob;
+  const audioCtx = new AudioContext();
+  try {
+    const decoded = await audioCtx.decodeAudioData(await blob.arrayBuffer());
+    return await audioBufferToWavBlob(decoded);
+  } finally {
+    await audioCtx.close();
+  }
 }
 
 /**

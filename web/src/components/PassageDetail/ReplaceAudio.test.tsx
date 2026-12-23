@@ -177,6 +177,7 @@ jest.mock('../../utils', () => ({
 jest.mock('../../utils/audioUtils', () => ({
   composeReplacements: (source: Blob, replacements: Replacement[]) =>
     mockCompose(source, replacements),
+  toWav: async (blob: Blob) => blob,
 }));
 
 jest.mock('../../utils/useAudioAi', () => ({
@@ -613,6 +614,7 @@ describe('ReplaceAudio rendering', () => {
     const [request] = mockRequestAudioAi.mock.calls[0];
     expect(request.func).toBe('infilling');
     expect(request.payload.fileUrl).toBe(request.file.name);
+    expect(request.file.type).toBe('audio/wav');
     expect(JSON.parse(request.payload.replacements)).toEqual([
       { start: 1, end: 2, audio_format: 'wav', audio_base64: 'QUJD' },
     ]);

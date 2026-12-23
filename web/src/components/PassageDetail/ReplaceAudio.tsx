@@ -74,7 +74,7 @@ import { AudioPlayer, type AudioPlayerHandle } from '../AudioPlayer';
 import AddReplacementDialog from './AddReplacementDialog';
 import { formatTime } from '../../control/formatTime';
 import { extensionFromAudioContentType } from '../../utils/mimeTypes';
-import { composeReplacements } from '../../utils/audioUtils';
+import { composeReplacements, toWav } from '../../utils/audioUtils';
 import {
   AudioAiFunc,
   type IRequestAudio,
@@ -688,13 +688,14 @@ export function ReplaceAudio({
 
   const renderReplacements = async () => {
     setConfirmRenderOpen(false);
-    const format = extensionFromAudioContentType(sourceBlob!.type) ?? 'wav';
-    // Uploads share one S3 folder, so a fixed name would collide across users.
-    const file = new File([sourceBlob!], `${crypto.randomUUID()}.${format}`, {
-      type: sourceBlob!.type,
-    });
-    await waitForRendering(replacements, async (cb) =>
-      requestAudioAi({
+    await waitForRendering(replacements, async (cb) => {
+      // The Aero tool doesn't seem to support Opus-encoded OGG, so it always gets WAV.
+      const wav = await toWav(sourceBlob!);
+      // Uploads share one S3 folder, so a fixed name would collide across users.
+      const file = new File([wav], `${crypto.randomUUID()}.wav`, {
+        type: 'audio/wav',
+      });
+      return requestAudioAi({
         func: AudioAiFunc.infillingReplace,
         cancelRef: pageClosedRef,
         file,
@@ -711,8 +712,8 @@ export function ReplaceAudio({
             taskId,
             startedAt: Date.now(),
           }),
-      })
-    );
+      });
+    });
   };
 
   const handleUseThisVersion = async () => {
