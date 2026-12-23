@@ -22,7 +22,7 @@ import {
   discardUploadPendingLocalMedia,
   estimateCloudBackedLocalMediaBytes,
   evictCloudBackedLocalMedia,
-  evictLocalMediaForProjectSwitch,
+  evictCloudBackedLocalMediaExcept,
 } from './evictLocalMediaBlobs';
 
 const audio = (text = 'abc') => new Blob([text], { type: 'audio/webm' });
@@ -91,18 +91,67 @@ describe('evictCloudBackedLocalMedia', () => {
   });
 });
 
-describe('evictLocalMediaForProjectSwitch', () => {
-  it('evicts only previous project cloudBacked (same as free-space for that id)', async () => {
+describe('evictCloudBackedLocalMediaExcept', () => {
+  it("evicts every other project's cloudBacked and keeps the open one's", async () => {
     await seedProject('prev');
-    await seedProject('next');
+    await seedProject('older');
+    await seedProject('open');
 
-    const deleted = await evictLocalMediaForProjectSwitch('prev');
+    const deleted = await evictCloudBackedLocalMediaExcept('open');
 
-    expect(deleted).toBe(1);
+    expect(deleted).toBe(2);
     expect(await getLocalMediaBlob('prev-cloud-1')).toBeUndefined();
+    expect(await getLocalMediaBlob('older-cloud-1')).toBeUndefined();
+    expect(await getLocalMediaBlob('open-cloud-1')).toBeDefined();
+  });
+
+  it("keeps every project's uploadPending", async () => {
+    await seedProject('prev');
+    await seedProject('open');
+
+    await evictCloudBackedLocalMediaExcept('open');
+
     expect(await getLocalMediaBlob('prev-pending-1')).toBeDefined();
-    expect(await getLocalMediaBlob('next-cloud-1')).toBeDefined();
-    expect(await getLocalMediaBlob('next-pending-1')).toBeDefined();
+    expect(await getLocalMediaBlob('open-pending-1')).toBeDefined();
+  });
+
+  it('evicts nothing for an empty open project id', async () => {
+    await seedProject('A');
+
+    expect(await evictCloudBackedLocalMediaExcept('')).toBe(0);
+    expect(await listLocalMediaBlobsByProject('A')).toHaveLength(2);
+  });
+
+  it('returns 0 when the device has no other project', async () => {
+    await seedProject('open');
+    expect(await evictCloudBackedLocalMediaExcept('open')).toBe(0);
+  });
+});
+
+describe('a cloudBacked row with no mediafile id', () => {
+  // TT-7904 risk #8: a take the server rejected inside a catch-up is marked
+  // Cloud-backed without a server row; it may be the only copy.
+  const seedUnproven = (projectId: string) =>
+    putLocalMediaBlob({
+      clientTempId: `${projectId}-unproven`,
+      projectId,
+      status: 'cloudBacked',
+      blob: audio('only-copy'),
+    });
+
+  it('is kept by project-switch eviction', async () => {
+    await seedUnproven('prev');
+
+    expect(await evictCloudBackedLocalMediaExcept('open')).toBe(0);
+    expect(await getLocalMediaBlob('prev-unproven')).toBeDefined();
+  });
+
+  it('is kept by evictCloudBackedLocalMedia and not counted as reclaimable', async () => {
+    await seedUnproven('A');
+
+    expect(await evictCloudBackedLocalMedia('A')).toBe(0);
+    expect(await getLocalMediaBlob('A-unproven')).toBeDefined();
+    expect(await estimateCloudBackedLocalMediaBytes('A')).toBe(0);
   });
 });
 
@@ -150,7 +199,7 @@ describe('discardUploadPendingLocalMedia', () => {
     await seedProject('A');
 
     await evictCloudBackedLocalMedia('A');
-    await evictLocalMediaForProjectSwitch('A');
+    await evictCloudBackedLocalMediaExcept('B');
 
     expect(await getLocalMediaBlob('A-pending-1')).toBeDefined();
   });
