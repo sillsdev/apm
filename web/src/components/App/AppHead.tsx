@@ -63,7 +63,7 @@ export function AppHead({
   position = 'fixed',
   onDownloadAlert,
 }: AppHeadProps) {
-  const { pathname } = useLocation();
+  const { pathname, state: locationState } = useLocation();
   const navigate = useMyNavigate();
 
   const tv: IViewModeStrings = useSelector(viewModeSelector, shallowEqual);
@@ -397,7 +397,9 @@ export function AppHead({
           ) : (
             <IconButton
               aria-label={'back'}
-              onClick={() => navigate(planUrl || '/team')}
+              onClick={() =>
+                navigate(locationState?.back || planUrl || '/team')
+              }
               sx={{ flexShrink: 0 }}
             >
               <ArrowBackIcon />

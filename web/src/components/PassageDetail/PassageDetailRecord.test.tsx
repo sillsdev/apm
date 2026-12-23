@@ -11,6 +11,7 @@ const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
+const mockNavigate = jest.fn();
 // Output artifact slugs linked to the take that survives a reset; null = none survives.
 const mockSurvivingOutputs = jest.fn(
   (_passageId: string, _removedId: string): ReadonlySet<string> | null => null
@@ -235,6 +236,7 @@ jest.mock('../../context/useGlobal', () => ({
     if (key === 'importexportBusy') return [false, jest.fn()];
     return [undefined, jest.fn()];
   },
+  useGetGlobal: () => () => undefined,
 }));
 
 jest.mock('../../context/UnsavedContext', () => {
@@ -273,6 +275,10 @@ jest.mock('../../crud', () => ({
     }
   ),
   remoteIdGuid: jest.fn((_t: string, id: string) => id),
+  unversionedReplacementRecords: jest.fn(() => []),
+  useDeleteUnversionedReplacements: () =>
+    jest.fn().mockResolvedValue(undefined),
+  useDiscardUnversionedRendering: () => jest.fn().mockResolvedValue(undefined),
   MediaSt: { FETCHED: 'FETCHED', ERROR: 'ERROR' },
   useFetchMediaUrl: () => ({
     fetchMediaUrl: jest.fn(),
@@ -313,6 +319,11 @@ jest.mock('../../utils/useStepPermission', () => ({
 
 jest.mock('../../utils', () => ({
   loadBlobAsync: jest.fn().mockResolvedValue(undefined),
+  useMyNavigate: () => mockNavigate,
+}));
+
+jest.mock('react-router-dom', () => ({
+  useLocation: () => ({ pathname: '/detail/prj1/p1', key: 'default' }),
 }));
 
 jest.mock('../../selector', () => ({
@@ -334,7 +345,20 @@ jest.mock('../../selector', () => ({
     toobig: 'Too big {0}MB/{1}MB',
     toobigwarn: 'Near {0}/{1}MB',
   })),
+  audioReplaceSelector: jest.fn(() => ({
+    replaceAi: 'Replace (AI)',
+    resumeReplaceAi: 'Resume Replace (AI)',
+    saveFirst: 'Save first?',
+  })),
 }));
+
+jest.mock('../../hoc/useOrbitData', () => {
+  const empty: unknown[] = [];
+  return { useOrbitData: () => empty };
+});
+
+// Replace (AI) pulls in the audio AI client; these tests never open it.
+jest.mock('./ReplaceAudio', () => () => null);
 
 jest.mock('react-redux', () => ({
   useSelector: jest.fn((sel: (s: unknown) => unknown) =>

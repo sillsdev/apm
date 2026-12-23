@@ -1964,7 +1964,11 @@ function WSAudioPlayer(props: IProps) {
     );
     return { display, logText };
   };
-  const applyAudioAi = (func: AudioAiFunc, targetVoice?: string) => {
+  const applyAudioAi = (
+    func: AudioAiFunc,
+    payload: (fileName: string) => Record<string, unknown>,
+    targetVoice?: string
+  ) => {
     checkOnline((online) => {
       if (!online) {
         showMessage(ts.mustBeOnline);
@@ -2007,7 +2011,7 @@ function WSAudioPlayer(props: IProps) {
                 func,
                 cancelRef: cancelAIRef,
                 file: new File([blob], filename, { type: 'audio/wav' }),
-                targetVoice,
+                payload: payload(filename),
                 cb: (file: File | Error) => {
                   if (file instanceof File) {
                     wsRegionReplace(new Blob([file], { type: file.type }))
@@ -2044,7 +2048,7 @@ function WSAudioPlayer(props: IProps) {
     });
   };
   const handleNoiseRemoval = () => {
-    applyAudioAi(AudioAiFunc.noiseRemoval);
+    applyAudioAi(AudioAiFunc.noiseRemoval, (fileUrl) => ({ fileUrl }));
   };
   const applyVoiceChange = () => {
     checkOnline(async (online) => {
@@ -2055,7 +2059,11 @@ function WSAudioPlayer(props: IProps) {
       if (!voice) return;
       const targetVoice = await voiceUrl(voice);
       if (targetVoice) {
-        applyAudioAi(AudioAiFunc.voiceConversion, targetVoice);
+        applyAudioAi(
+          AudioAiFunc.voiceConversion,
+          (sourceUrl) => ({ sourceUrl, targetUrl: targetVoice }),
+          targetVoice
+        );
         setVoiceVisible(false);
         showMessage(t.beginVoiceConvert);
       }

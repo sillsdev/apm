@@ -34,6 +34,7 @@ export default function DiscussionDrawer() {
     commentRecording,
     setDiscussOpen,
     setPlaying,
+    hideOverlay,
   } = ctx.state;
   const { toolsChanged, startClear } = useContext(UnsavedContext).state;
   const discussions = useOrbitData<DiscussionD[]>('discussion');
@@ -139,7 +140,8 @@ export default function DiscussionDrawer() {
   );
 
   return (
-    Boolean(mediafileId) && (
+    Boolean(mediafileId) &&
+    !hideOverlay && (
       <>
         {!discussOpen && (
           <Box
