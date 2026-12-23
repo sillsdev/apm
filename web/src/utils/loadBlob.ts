@@ -38,8 +38,17 @@ const isNonRetryableBlobFetchError = (message: string): boolean =>
   message.includes('404') ||
   message.includes('NoSuchKey');
 
+const isFetchableUrl = (url: string): boolean =>
+  /^(https?|blob|data):/.test(url);
+
 export const loadBlobAsync = async (url: string): Promise<Blob | undefined> => {
   if (!url) return;
+  // Only Electron can read a non-URL path. On web, ipc is undefined and the
+  // read would quietly yield a 0-byte Blob. A local-media: path from
+  // useFetchUrlNow must be resolved with useLoadMediaBlob instead.
+  if (!isFetchableUrl(url) && !ipc) {
+    throw new Error(`Cannot read "${url.split('?')[0]}" on web`);
+  }
   let iTries = 5;
   let lastErr = '';
   while (iTries) {
@@ -47,7 +56,7 @@ export const loadBlobAsync = async (url: string): Promise<Blob | undefined> => {
       // blob:/data: urls (web Local Media Blob playback) are fetchable; only
       // file paths go through Electron ipc. Sending a blob: url to ipc on web
       // yields an empty Blob and "EncodingError: Unable to decode audio data".
-      if (/^(https?|blob|data):/.test(url)) {
+      if (isFetchableUrl(url)) {
         const r = await fetch(url);
         if (!r.ok) {
           const safeUrl = url.split('?')[0];
