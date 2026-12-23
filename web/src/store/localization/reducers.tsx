@@ -170,6 +170,7 @@ const initialState = {
 			"note": "Note",
 			"notePlaceholder": "Add an optional note for this version...",
 			"previousReplacements": "Previous Replacements",
+			"renderFailed": "Rendering failed. Please try again.",
 			"renderOverwrite": "Rendering will overwrite your existing rendered audio.",
 			"renderReplacements": "Render Replacements",
 			"renderWait": "Rendering may take a couple minutes. Please stay on this page.",

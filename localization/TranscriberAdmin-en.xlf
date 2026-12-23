@@ -760,6 +760,12 @@
             <target/>
          </segment>
       </unit>
+      <unit id="audioReplace.renderFailed">
+         <segment>
+            <source>Rendering failed. Please try again.</source>
+            <target/>
+         </segment>
+      </unit>
       <unit id="audioReplace.renderOverwrite">
          <segment>
             <source>Rendering will overwrite your existing rendered audio.</source>

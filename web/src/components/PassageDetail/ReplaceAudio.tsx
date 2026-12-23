@@ -43,7 +43,7 @@ import {
 } from '../../selector';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
 import { useGlobal } from '../../context/useGlobal';
-import { useSnackBar } from '../../hoc/SnackBar';
+import { AlertSeverity, useSnackBar } from '../../hoc/SnackBar';
 import { useOrbitData } from '../../hoc/useOrbitData';
 import {
   getVernacularMediaRec,
@@ -680,7 +680,7 @@ export function ReplaceAudio({
     } catch (err) {
       if (err instanceof AudioAiError && err.code === AudioAiErrorCode.canceled)
         return; // The page closed.
-      console.error('renderReplacements error:', toError(err));
+      showMessage(t.renderFailed, AlertSeverity.Error);
     }
     setBusy(null);
     await saveInfillingTask(passageAudio.id, undefined);

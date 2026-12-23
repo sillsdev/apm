@@ -155,6 +155,7 @@ export interface IAudioReplaceStrings extends Localize.LocalizedStringsMethods {
     "note": string;
     "notePlaceholder": string;
     "previousReplacements": string;
+    "renderFailed": string;
     "renderOverwrite": string;
     "renderReplacements": string;
     "renderWait": string;
