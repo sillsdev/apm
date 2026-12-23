@@ -30,6 +30,7 @@
     "prods": "node env-config/changeEnv.cjs prod",
     "prodsl": "node env-config/changeEnvLocal.cjs prod",
     "test:e2e": "playwright test",
+    "test:e2e-web": "playwright test -c playwright.web.config.ts",
     "test:perf": "playwright test -c tests/perf/playwright.perf.config.ts",
     "test:jest": "npm --prefix web test",
     "test:all": "npm --prefix web test && npm --prefix web run cy:run-ct",
