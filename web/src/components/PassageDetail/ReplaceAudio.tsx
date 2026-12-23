@@ -1236,6 +1236,7 @@ export function ReplaceAudio({
           onContinue={handleDialogContinue}
           editData={editingReplacement ?? undefined}
           previousRecordings={previousRecordings}
+          saving={saving}
         />
       )}
     </Box>

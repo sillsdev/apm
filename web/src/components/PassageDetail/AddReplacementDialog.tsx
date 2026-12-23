@@ -70,6 +70,8 @@ interface AddReplacementDialogProps {
   };
   /** Media files of the original replacements available to load from history */
   previousRecordings?: MediaFileD[];
+  /** True while the replacement is being saved */
+  saving?: boolean;
 }
 
 export default function AddReplacementDialog({
@@ -82,6 +84,7 @@ export default function AddReplacementDialog({
   onContinue,
   editData,
   previousRecordings = [],
+  saving = false,
 }: AddReplacementDialogProps) {
   const t: IAudioReplaceStrings = useSelector(
     audioReplaceSelector,
@@ -503,7 +506,7 @@ export default function AddReplacementDialog({
         <Button
           type="submit"
           color={canContinue && !hasUnappliedChanges ? 'primary' : undefined}
-          disabled={!isAudioChanged || replacing || recording}
+          disabled={!isAudioChanged || replacing || recording || saving}
         >
           {tm.continue}
         </Button>
