@@ -200,7 +200,7 @@ describe('PassageDetailTranscribeMobile', () => {
       hasPermission = true,
       onSetStepComplete = cy.stub().as('setStepComplete'),
       onGotoNextStep = cy.stub().as('gotoNextStep'),
-      onHideHeader = cy.stub().as('setHideMobileHeader'),
+      onHideHeader = cy.stub().as('setHideOverlay'),
       onSetSelected = cy.stub().as('setSelected'),
       onSaveCompleted = cy.stub().as('saveCompleted'),
       waitForSave = (_cb: any, _ms?: number) => Promise.resolve(),
@@ -434,8 +434,8 @@ describe('PassageDetailTranscribeMobile', () => {
         gotoNextStep: onGotoNextStep,
         sharedResource: null,
         playing: false,
-        hideMobileHeader: false,
-        setHideMobileHeader: onHideHeader,
+        hideOverlay: false,
+        setHideOverlay: onHideHeader,
         allBookData: [],
         playerMediafile: playerMediafileToUse,
         setSelected: onSetSelected,
@@ -559,15 +559,15 @@ describe('PassageDetailTranscribeMobile', () => {
     cy.get('#transcriber\\.submit').should('be.visible');
   });
 
-  it('triggers hideMobileHeader on textarea focus and restores on blur', () => {
-    const onHideHeader = cy.stub().as('setHideMobileHeader');
+  it('triggers hideOverlay on textarea focus and restores on blur', () => {
+    const onHideHeader = cy.stub().as('setHideOverlay');
     mountTranscribeMobile({ onHideHeader });
 
     cy.get('#transcriptionText').focus();
-    cy.get('@setHideMobileHeader').should('have.been.calledWith', true);
+    cy.get('@setHideOverlay').should('have.been.calledWith', true);
 
     cy.get('#transcriptionText').blur();
-    cy.get('@setHideMobileHeader').should('have.been.calledWith', false);
+    cy.get('@setHideOverlay').should('have.been.calledWith', false);
   });
 
   it('submits transcription and triggers step complete', () => {
