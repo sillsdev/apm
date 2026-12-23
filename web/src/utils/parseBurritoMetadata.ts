@@ -13,7 +13,11 @@ import { sortChapters } from './sort';
 const ipc = window?.api as MainAPI;
 
 function getFlavorName(metadata: Burrito): string | null {
-  return metadata?.type?.flavorType?.flavor?.name ?? null;
+  const flavorType = metadata?.type?.flavorType;
+  // Older exports put the custom flavor in flavorType.name and left
+  // flavor.name as audioTranslation.
+  if (flavorType?.name?.startsWith('x-')) return flavorType.name;
+  return flavorType?.flavor?.name ?? null;
 }
 
 /** Extract chapter numbers from scope tokens (e.g. "1:1-2", "2", "3"). */

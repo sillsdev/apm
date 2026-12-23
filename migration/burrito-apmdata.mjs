@@ -7,6 +7,11 @@ const APM_DATA_TABLE_FILES = {
   passages: 'G_passages.json',
   orgWorkflowSteps: 'C_orgworkflowsteps.json',
   plans: 'E_plans.json',
+  projects: 'D_projects.json',
+  mediafiles: 'H_mediafiles.json',
+  sectionResources: 'I_sectionresources.json',
+  artifactTypes: 'C_artifacttypes.json',
+  artifactCategories: 'C_artifactcategorys.json',
 };
 
 /**
@@ -118,6 +123,24 @@ function readApmDataTable(entries, projectFolder, fileName) {
 }
 
 /**
+ * The export lists the steps of every team the exporting user belongs to.
+ * Importing them all gives the new project duplicate step names (TT-7277).
+ * @param {unknown[]} steps
+ * @param {unknown[]} projects
+ * @returns {unknown[]}
+ */
+export function projectTeamSteps(steps, projects) {
+  const teamIds = new Set(
+    projects.map((project) => relIdNamed(project, 'organization'))
+  );
+  const teamSteps = steps.filter((step) => {
+    const teamId = relIdNamed(step, 'organization');
+    return teamId !== null && teamIds.has(teamId);
+  });
+  return teamSteps.length > 0 ? teamSteps : steps;
+}
+
+/**
  * @param {import('./05-burrito-to-ptf.js').BurritoVirtualEntry[]} entries
  * @param {Record<string, unknown>} metadata
  * @param {string | null | undefined} bookCode
@@ -126,6 +149,10 @@ function readApmDataTable(entries, projectFolder, fileName) {
  *   sections: unknown[];
  *   passages: unknown[];
  *   orgWorkflowSteps: unknown[];
+ *   mediafiles: unknown[];
+ *   sectionResources: unknown[];
+ *   artifactTypes: unknown[];
+ *   artifactCategories: unknown[];
  * } | null}
  */
 export function loadApmDataSnapshot(entries, metadata, bookCode) {
@@ -133,20 +160,13 @@ export function loadApmDataSnapshot(entries, metadata, bookCode) {
   if (!projectFolder) {
     return null;
   }
-  const sections = readApmDataTable(
-    entries,
-    projectFolder,
-    APM_DATA_TABLE_FILES.sections
-  );
-  const passages = readApmDataTable(
-    entries,
-    projectFolder,
-    APM_DATA_TABLE_FILES.passages
-  );
-  const orgWorkflowSteps = readApmDataTable(
-    entries,
-    projectFolder,
-    APM_DATA_TABLE_FILES.orgWorkflowSteps
+  const readTable = (fileName) =>
+    readApmDataTable(entries, projectFolder, fileName);
+  const sections = readTable(APM_DATA_TABLE_FILES.sections);
+  const passages = readTable(APM_DATA_TABLE_FILES.passages);
+  const orgWorkflowSteps = projectTeamSteps(
+    readTable(APM_DATA_TABLE_FILES.orgWorkflowSteps),
+    readTable(APM_DATA_TABLE_FILES.projects)
   );
   if (
     sections.length === 0 &&
@@ -155,7 +175,16 @@ export function loadApmDataSnapshot(entries, metadata, bookCode) {
   ) {
     return null;
   }
-  return { projectFolder, sections, passages, orgWorkflowSteps };
+  return {
+    projectFolder,
+    sections,
+    passages,
+    orgWorkflowSteps,
+    mediafiles: readTable(APM_DATA_TABLE_FILES.mediafiles),
+    sectionResources: readTable(APM_DATA_TABLE_FILES.sectionResources),
+    artifactTypes: readTable(APM_DATA_TABLE_FILES.artifactTypes),
+    artifactCategories: readTable(APM_DATA_TABLE_FILES.artifactCategories),
+  };
 }
 
 function relNameVariants(relName) {
@@ -168,7 +197,7 @@ function relNameVariants(relName) {
  * @param {string} relName
  * @returns {string | null}
  */
-function relIdNamed(record, relName) {
+export function relIdNamed(record, relName) {
   const relationships = record?.relationships;
   if (!relationships) {
     return null;
@@ -187,7 +216,7 @@ function relIdNamed(record, relName) {
  * @param {string} relName
  * @param {{ type: string; id: string } | null} target
  */
-function setRel(record, relName, target) {
+export function setRel(record, relName, target) {
   if (!record || typeof record !== 'object') {
     return;
   }
@@ -207,6 +236,69 @@ function setRel(record, relName, target) {
 }
 
 /**
+ * Keeps only the sections of the chosen chapters, so only their resources are
+ * imported. Sections with no chapter (book title, movements) stay. A kept
+ * section loses its passages from other chapters.
+ * @template {{ sections: any[]; passages: any[] }} T
+ * @param {T} snapshot
+ * @param {(passage: any) => boolean | null} inChapters null: the passage has no chapter
+ * @returns {T & { excludedPassageIds: Set<string>; chapterSectionCount: number }}
+ */
+export function filterApmDataSnapshotByChapters(snapshot, inChapters) {
+  const sectionOf = (passage) => relIdNamed(passage, 'section');
+  const verdicts = new Map(
+    snapshot.passages.map((passage) => [passage.id, inChapters(passage)])
+  );
+  const withChapters = new Set();
+  const inScope = new Set();
+  for (const passage of snapshot.passages) {
+    const verdict = verdicts.get(passage.id);
+    if (verdict === null) {
+      continue;
+    }
+    withChapters.add(sectionOf(passage));
+    if (verdict) {
+      inScope.add(sectionOf(passage));
+    }
+  }
+  const keepSection = (id) => !withChapters.has(id) || inScope.has(id);
+  const keepPassage = (passage) =>
+    keepSection(sectionOf(passage)) && verdicts.get(passage.id) !== false;
+
+  const passages = snapshot.passages.filter(keepPassage);
+  const kept = new Set(passages.map((passage) => passage.id));
+  const sections = snapshot.sections
+    .filter((section) => keepSection(section.id))
+    .map((section) => {
+      const refs = section.relationships?.passages?.data;
+      if (!Array.isArray(refs)) {
+        return section;
+      }
+      return {
+        ...section,
+        relationships: {
+          ...section.relationships,
+          passages: {
+            ...section.relationships.passages,
+            data: refs.filter((ref) => verdicts.get(ref?.id) !== false),
+          },
+        },
+      };
+    });
+  return {
+    ...snapshot,
+    sections,
+    passages,
+    excludedPassageIds: new Set(
+      snapshot.passages
+        .filter((passage) => !kept.has(passage.id))
+        .map((passage) => passage.id)
+    ),
+    chapterSectionCount: inScope.size,
+  };
+}
+
+/**
  * @param {{
  *   sections: unknown[];
  *   passages: unknown[];
@@ -223,14 +315,19 @@ function setRel(record, relName, target) {
  *   sections: unknown[];
  *   passages: unknown[];
  *   orgWorkflowSteps: unknown[];
- * }}
+ *   idMaps: { section: Map<string, string>; passage: Map<string, string>; orgworkflowstep: Map<string, string> };
+ * }} `idMaps` maps each table's exported ids to new ids; online exports
+ *   number each table separately, so one map would mix them up (TT-7277).
  */
 export function remapApmDataSnapshot(snapshot, context) {
   const { generateId, createdAt, user, organization, plan } = context;
-  /** @type {Map<string, string>} */
-  const idMap = new Map();
+  const idMaps = {
+    section: new Map(),
+    passage: new Map(),
+    orgworkflowstep: new Map(),
+  };
 
-  const cloneWithNewIds = (records) =>
+  const cloneWithNewIds = (records, idMap) =>
     records.map((record) => {
       const source = /** @type {{ id?: string }} */ (record);
       const oldId = source.id;
@@ -252,18 +349,22 @@ export function remapApmDataSnapshot(snapshot, context) {
       };
     });
 
-  const orgWorkflowSteps = cloneWithNewIds(snapshot.orgWorkflowSteps).map(
-    (step) => {
-      setRel(step, 'lastModifiedByUser', { type: 'user', id: user.id });
-      setRel(step, 'organization', {
-        type: 'organization',
-        id: organization.id,
-      });
-      return step;
-    }
+  const orgWorkflowSteps = cloneWithNewIds(
+    snapshot.orgWorkflowSteps,
+    idMaps.orgworkflowstep
   );
+  const sections = cloneWithNewIds(snapshot.sections, idMaps.section);
+  const passages = cloneWithNewIds(snapshot.passages, idMaps.passage);
 
-  const sections = cloneWithNewIds(snapshot.sections).map((section) => {
+  orgWorkflowSteps.forEach((step) => {
+    setRel(step, 'lastModifiedByUser', { type: 'user', id: user.id });
+    setRel(step, 'organization', {
+      type: 'organization',
+      id: organization.id,
+    });
+  });
+
+  sections.forEach((section) => {
     setRel(section, 'lastModifiedByUser', { type: 'user', id: user.id });
     setRel(section, 'plan', { type: 'plan', id: plan.id });
     setRel(section, 'titleMediafile', null);
@@ -278,30 +379,25 @@ export function remapApmDataSnapshot(snapshot, context) {
     section.relationships.passages = {
       data: passageRels
         .map((item) => {
-          const mapped = item?.id ? idMap.get(item.id) : null;
+          const mapped = item?.id ? idMaps.passage.get(item.id) : null;
           return mapped ? { type: 'passage', id: mapped } : null;
         })
         .filter(Boolean),
     };
-    return section;
   });
 
-  const passages = cloneWithNewIds(snapshot.passages).map((passage) => {
+  passages.forEach((passage) => {
     setRel(passage, 'lastModifiedByUser', { type: 'user', id: user.id });
-    const sectionId = relIdNamed(passage, 'section');
-    if (sectionId && idMap.has(sectionId)) {
-      setRel(passage, 'section', {
-        type: 'section',
-        id: idMap.get(sectionId),
-      });
+    const sectionId = idMaps.section.get(relIdNamed(passage, 'section'));
+    if (sectionId) {
+      setRel(passage, 'section', { type: 'section', id: sectionId });
     }
     setRel(passage, 'sharedResource', null);
     setRel(passage, 'passagetype', null);
     passage.relationships.mediafiles = { data: [] };
-    return passage;
   });
 
-  return { sections, passages, orgWorkflowSteps };
+  return { sections, passages, orgWorkflowSteps, idMaps };
 }
 
 export { APM_DATA_TABLE_FILES };

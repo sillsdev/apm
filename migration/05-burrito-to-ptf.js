@@ -124,6 +124,31 @@ function passageMatchesChapterFilter(referenceStr, selectedChapters) {
   return false;
 }
 
+/**
+ * Whether an ApmData passage is in one of the chosen chapters, or null when it
+ * has no chapter (book title, movement, note).
+ */
+function passageInChapterFilter(passage, selectedChapters) {
+  const attributes = passage?.attributes ?? {};
+  const start = Number(attributes['start-chapter'] ?? attributes.startChapter);
+  const end = Number(attributes['end-chapter'] ?? attributes.endChapter);
+  let chapters = [];
+  if (Number.isFinite(start) && start > 0) {
+    const last = Number.isFinite(end) && end > start ? end : start;
+    for (let chapter = start; chapter <= last; chapter++) {
+      chapters.push(String(chapter));
+    }
+  } else {
+    chapters = extractChapterKeysFromReferenceString(
+      attributes.reference
+    ).numeric;
+  }
+  if (chapters.length === 0) {
+    return null;
+  }
+  return chapters.some((chapter) => selectedChapters.includes(chapter));
+}
+
 function parseBurritoOptionsJson(raw) {
   try {
     const parsed = JSON.parse(raw || '{}');
@@ -136,6 +161,10 @@ function parseBurritoOptionsJson(raw) {
         transcription:
           parsed.include?.transcription !== undefined
             ? Boolean(parsed.include.transcription)
+            : true,
+        resources:
+          parsed.include?.resources !== undefined
+            ? Boolean(parsed.include.resources)
             : true,
       },
       chapters:
@@ -151,7 +180,7 @@ function parseBurritoOptionsJson(raw) {
     };
   } catch {
     return {
-      include: { audio: true, transcription: true },
+      include: { audio: true, transcription: true, resources: true },
       chapters: null,
       sister: { transcriptionFlavorName: 'textTranslation' },
     };
@@ -185,18 +214,20 @@ const SCHEMA_VERSION = 10;
 /** Burrito types this script converts to PTF (see metadata.type.flavorType). */
 const BURRITO_PTF_FLAVOR_TYPE = 'scripture';
 const BURRITO_PTF_FLAVOR_NAME = 'audioTranslation';
+const BURRITO_RESOURCES_FLAVOR_NAME = 'x-resources';
 
 function getBurritoFlavor(metadata) {
   const ft = metadata?.type?.flavorType;
   const rawTypeName = ft?.name ?? null;
   const flavorName = ft?.flavor?.name ?? null;
-  // Legacy exports stored the custom flavor in flavorType.name instead of flavor.name.
+  // Legacy exports stored the custom flavor in flavorType.name and left
+  // flavor.name as audioTranslation, so the type name wins (TT-7277).
   const legacyFlavorInTypeName = rawTypeName?.startsWith('x-')
     ? rawTypeName
     : null;
   return {
     flavorTypeName: legacyFlavorInTypeName ? 'scripture' : rawTypeName,
-    flavorName: flavorName ?? legacyFlavorInTypeName,
+    flavorName: legacyFlavorInTypeName ?? flavorName,
   };
 }
 
@@ -1610,6 +1641,15 @@ async function transformBurritoToPTF(cli) {
   const apmDataHelpers = await import(
     pathToFileURL(path.join(__dirname, 'burrito-apmdata.mjs')).href
   );
+  const resourcesSister = burritoOptions.include.resources
+    ? await findBurritoPackageByFlavorName(
+        INPUT_DIR,
+        BURRITO_RESOURCES_FLAVOR_NAME
+      )
+    : null;
+  const { buildBurritoResources, uniqueMediaFilename } = await import(
+    pathToFileURL(path.join(__dirname, 'burrito-resources.mjs')).href
+  );
   if (apmdataSister) {
     console.log(`  Found ApmData burrito: ${apmdataSister.pkg.label}`);
   }
@@ -1795,7 +1835,29 @@ async function transformBurritoToPTF(cli) {
           passageMatchesChapterFilter(entry.reference?.reference, chapterFilter)
         );
       }
-      if (entriesForBook.length === 0) {
+      const fullSnapshot = apmdataSister
+        ? apmDataHelpers.loadApmDataSnapshot(
+            apmdataSister.pkg.entries,
+            apmdataSister.metadata,
+            bookGroupCode
+          )
+        : null;
+      const apmSnapshot =
+        fullSnapshot && Array.isArray(chapterFilter)
+          ? apmDataHelpers.filterApmDataSnapshotByChapters(
+              fullSnapshot,
+              (passage) => passageInChapterFilter(passage, chapterFilter)
+            )
+          : fullSnapshot;
+
+      // Resources hang on ApmData sections, so they need no passage audio,
+      // but they do need a section of a chosen chapter.
+      const wantsResources = Boolean(
+        apmSnapshot &&
+        resourcesSister &&
+        (!Array.isArray(chapterFilter) || apmSnapshot.chapterSectionCount > 0)
+      );
+      if (entriesForBook.length === 0 && !wantsResources) {
         console.warn(
           `  Skipping ${bookGroupCode} in ${packageLabel}: no passages match chapter filter`
         );
@@ -2019,6 +2081,24 @@ async function transformBurritoToPTF(cli) {
         return targetArtifactType.id;
       };
 
+      const findOrAddArtifactCategory = (category) => {
+        const { categoryname } = category.attributes;
+        let target = artifactCategories.find(
+          (item) =>
+            item.attributes.resource &&
+            item.attributes.categoryname === categoryname
+        );
+        if (!target) {
+          target = createJsonApiRecord(
+            'artifactcategories',
+            { ...category.attributes },
+            { organization: createRelationship('organization', organization) }
+          );
+          artifactCategories.push(target);
+        }
+        return target.id;
+      };
+
       const backtranslationArtifactType =
         findArtifactTypeByTypename('backtranslation');
       const wholebacktranslationArtifactType = findArtifactTypeByTypename(
@@ -2209,20 +2289,13 @@ async function transformBurritoToPTF(cli) {
         }
       });
 
-      const apmSnapshot = apmdataSister
-        ? apmDataHelpers.loadApmDataSnapshot(
-            apmdataSister.pkg.entries,
-            apmdataSister.metadata,
-            bookGroupCode
-          )
-        : null;
-
       let sections;
       let passages;
       const mediafiles = [];
       const sectionResources = [];
       const passageBySection = new Map();
       let passageSeq = 1;
+      let exportedIdMaps = null;
 
       if (apmSnapshot) {
         const remapped = apmDataHelpers.remapApmDataSnapshot(apmSnapshot, {
@@ -2235,6 +2308,7 @@ async function transformBurritoToPTF(cli) {
         orgWorkflowSteps = remapped.orgWorkflowSteps;
         sections = remapped.sections;
         passages = remapped.passages;
+        exportedIdMaps = remapped.idMaps;
         plan.attributes.sectionCount = sections.length;
         const passagesBySectionId = new Map();
         for (const passage of passages) {
@@ -2533,6 +2607,56 @@ async function transformBurritoToPTF(cli) {
           ptfZip.addFile(`media/${audioFilename}`, audioBuffer);
         }
       });
+
+      if (apmSnapshot && resourcesSister) {
+        const resourceFilenames = new Set();
+        const resources = buildBurritoResources({
+          snapshot: apmSnapshot,
+          idMaps: exportedIdMaps,
+          ingredients: resourcesSister.metadata.ingredients ?? {},
+          context: {
+            generateId,
+            createdAt,
+            user,
+            plan,
+            project,
+            defaultStepId:
+              findResourceWorkflowStep(orgWorkflowSteps)?.id ?? null,
+            artifactTypeId: findArtifactTypeByTypename,
+            artifactCategoryId: findOrAddArtifactCategory,
+            // Names in other scripts sanitize to the same name.
+            mediaFilename: (key) => {
+              const filename = uniqueMediaFilename(
+                burritoIngredientMediaFilename(`resources/${key}`),
+                (name) =>
+                  resourceFilenames.has(name) ||
+                  ptfZip.getEntry(`media/${name}`) !== null
+              );
+              resourceFilenames.add(filename);
+              return filename;
+            },
+            hasFile: (key) =>
+              Boolean(findBurritoEntry(resourcesSister.pkg.entries, key)),
+          },
+        });
+        for (const [filename, key] of resources.files) {
+          const entry = findBurritoEntry(resourcesSister.pkg.entries, key);
+          ptfZip.addFile(`media/${filename}`, entry.getData());
+        }
+        resources.missing.forEach((name) =>
+          console.warn(`  No file for resource "${name}"; skipping`)
+        );
+        mediafiles.push(...resources.mediafiles);
+        sectionResources.push(...resources.sectionResources);
+        plan.relationships.mediafiles.data.push(
+          ...resources.mediafiles.map((mediafile) =>
+            relationshipIdentifier('mediafile', mediafile)
+          )
+        );
+        console.log(
+          `  Imported ${resources.sectionResources.length} section resource(s)`
+        );
+      }
 
       const dataFiles = {
         A_users: { data: [user] },
