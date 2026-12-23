@@ -68,12 +68,10 @@ jest.mock('../../context/useGlobal', () => {
 
 jest.mock('../../crud', () => ({
   remoteId: (_table: string, id: string) => `server-${id}`,
-  useFetchUrlNow: () => mockFetchUrl,
-}));
-
-jest.mock('../../utils', () => ({
-  loadBlobAsync: async (url: string) =>
-    url === 'url-server-m1' ? HISTORY_AUDIO : undefined,
+  useLoadMediaBlob: () => async (serverId: string) =>
+    (await mockFetchUrl({ id: serverId })) === 'url-server-m1'
+      ? HISTORY_AUDIO
+      : undefined,
 }));
 
 jest.mock('../../utils/audioUtils', () => ({

@@ -57,7 +57,7 @@ import {
   useDeleteReplacement,
   useDeleteUnversionedReplacements,
   useDiscardUnversionedRendering,
-  useFetchUrlNow,
+  useLoadMediaBlob,
   useSaveRendering,
   useSaveReplacement,
   useUnversionedRenderingBlob,
@@ -68,7 +68,7 @@ import {
   storedInfillingTask,
   useInfillingTaskSave,
 } from '../../crud/infillingTask';
-import { blobToBase64, loadBlobAsync, useMyNavigate } from '../../utils';
+import { blobToBase64, useMyNavigate } from '../../utils';
 import { toError } from '../../utils/toError';
 import { AudioPlayer, type AudioPlayerHandle } from '../AudioPlayer';
 import AddReplacementDialog from './AddReplacementDialog';
@@ -186,7 +186,7 @@ export function ReplaceAudio({
   const saveReplacement = useSaveReplacement(passageId);
   const saveRendering = useSaveRendering(passageId);
   const attachRendering = useAttachRendering(passageId);
-  const fetchUrl = useFetchUrlNow();
+  const loadMediaBlob = useLoadMediaBlob();
   const loadUnversionedRendering = useUnversionedRenderingBlob(passageId);
   const { requestAudioAi, resumeAudioAi } = useAudioAi();
   const saveInfillingTask = useInfillingTaskSave();
@@ -272,11 +272,7 @@ export function ReplaceAudio({
       passageAudio.id,
       memory.keyMap as RecordKeyMap
     );
-    const activeAudio = await loadBlobAsync(
-      activeServerId
-        ? await fetchUrl({ id: activeServerId, cancelled: () => false })
-        : ''
-    );
+    const activeAudio = await loadMediaBlob(activeServerId);
     if (cancelled()) return;
     if (!activeAudio) {
       showMessage(ts.fileNotFound);
@@ -291,11 +287,7 @@ export function ReplaceAudio({
         renderSourceId,
         memory.keyMap as RecordKeyMap
       );
-      const renderSource = await loadBlobAsync(
-        sourceServerId
-          ? await fetchUrl({ id: sourceServerId, cancelled: () => false })
-          : ''
-      );
+      const renderSource = await loadMediaBlob(sourceServerId);
       if (!renderSource) {
         showMessage(ts.fileNotFound);
         return;
@@ -320,7 +312,7 @@ export function ReplaceAudio({
     const unversioned = await unversionedReplacements(
       memory,
       passageId,
-      fetchUrl
+      loadMediaBlob
     );
     let replacements = unversioned;
     if (unversioned.length > 0) {
@@ -343,11 +335,7 @@ export function ReplaceAudio({
         const serverId =
           media &&
           remoteId('mediafile', media.id, memory.keyMap as RecordKeyMap);
-        const audio = await loadBlobAsync(
-          serverId
-            ? await fetchUrl({ id: serverId, cancelled: () => false })
-            : ''
-        );
+        const audio = await loadMediaBlob(serverId);
         if (!audio) continue;
         const replacement: Replacement = {
           id: r.id,
