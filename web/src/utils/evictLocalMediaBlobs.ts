@@ -4,8 +4,34 @@
 
 import {
   deleteLocalMediaBlob,
+  deleteLocalMediaBlobIf,
   listLocalMediaBlobsByProject,
+  listLocalMediaBlobsByStatus,
+  type LocalMediaBlobRecord,
 } from './localMediaBlobStore';
+
+/** No mediafile id means no server row proves the take was sent (TT-7904
+ * risk #8), so the row may be the only copy. */
+const isEvictable = (row: LocalMediaBlobRecord): boolean =>
+  row.status === 'cloudBacked' && Boolean(row.mediafileId);
+
+const deleteRows = async (rows: LocalMediaBlobRecord[]): Promise<number> => {
+  let deleted = 0;
+  for (const row of rows) {
+    if (await deleteLocalMediaBlob(row.key)) deleted += 1;
+  }
+  return deleted;
+};
+
+/** Re-checked in the delete's transaction: a row that became Upload Pending
+ * since it was listed is kept. */
+const evictRows = async (rows: LocalMediaBlobRecord[]): Promise<number> => {
+  let deleted = 0;
+  for (const row of rows) {
+    if (await deleteLocalMediaBlobIf(row.key, isEvictable)) deleted += 1;
+  }
+  return deleted;
+};
 
 /** Deletes every Cloud-backed Local Media Blob for `projectId`.
  * Returns how many rows were deleted. Never deletes Upload Pending. */
@@ -14,18 +40,21 @@ export const evictCloudBackedLocalMedia = async (
 ): Promise<number> => {
   if (!projectId) return 0;
   const rows = await listLocalMediaBlobsByProject(projectId, 'cloudBacked');
-  let deleted = 0;
-  for (const row of rows) {
-    if (await deleteLocalMediaBlob(row.key)) deleted += 1;
-  }
-  return deleted;
+  return evictRows(rows.filter(isEvictable));
 };
 
-/** Frees `previousProjectId`'s Cloud-backed blobs after a switch away; same as
- * free-space, named apart for the ADR call site. */
-export const evictLocalMediaForProjectSwitch = (
-  previousProjectId: string
-): Promise<number> => evictCloudBackedLocalMedia(previousProjectId);
+/** Project-switch eviction: Cloud-backed blobs of every project but the open
+ * one, so a switch through the home screen also frees copies left by an
+ * earlier session. Never deletes Upload Pending. */
+export const evictCloudBackedLocalMediaExcept = async (
+  openProjectId: string
+): Promise<number> => {
+  if (!openProjectId) return 0;
+  const rows = await listLocalMediaBlobsByStatus('cloudBacked');
+  return evictRows(
+    rows.filter((row) => row.projectId !== openProjectId && isEvictable(row))
+  );
+};
 
 /** Sum of Cloud-backed blob sizes for `projectId` (bytes that free-space would
  * reclaim). Does not delete anything. */
@@ -34,7 +63,7 @@ export const estimateCloudBackedLocalMediaBytes = async (
 ): Promise<number> => {
   if (!projectId) return 0;
   const rows = await listLocalMediaBlobsByProject(projectId, 'cloudBacked');
-  return rows.reduce((sum, row) => sum + row.size, 0);
+  return rows.filter(isEvictable).reduce((sum, row) => sum + row.size, 0);
 };
 
 /** Discards `projectId`'s Upload Pending blobs, only after a user-confirmed
@@ -44,9 +73,5 @@ export const discardUploadPendingLocalMedia = async (
 ): Promise<number> => {
   if (!projectId) return 0;
   const rows = await listLocalMediaBlobsByProject(projectId, 'uploadPending');
-  let deleted = 0;
-  for (const row of rows) {
-    if (await deleteLocalMediaBlob(row.key)) deleted += 1;
-  }
-  return deleted;
+  return deleteRows(rows);
 };

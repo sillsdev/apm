@@ -159,7 +159,11 @@ export async function seedBacklog(a: SeedArgs): Promise<SeedResult> {
     // zip deflate each one against the one before (they fit in its 32 KB
     // window) and so understate what an ITF sends.
     const take = bytes.slice();
-    crypto.getRandomValues(take.subarray(44));
+    // getRandomValues fills at most 64 KB a call.
+    for (let at = 44; at < take.length; at += 65_536)
+      crypto.getRandomValues(
+        take.subarray(at, Math.min(at + 65_536, take.length))
+      );
     const file = new File([take], name, { type: 'audio/wav' });
     // The record useMediaUpload.buildRecord sends for a vernacular take.
     const record = {

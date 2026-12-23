@@ -187,6 +187,86 @@ export function passageIdFromUrl(page: Page): string {
   return match[1];
 }
 
+/**
+ * GET `${VITE_HOST}${path}` from the page with the signed-in user's token.
+ * Reads the server's view, independent of what the app holds in memory.
+ */
+export async function apiGetJson<T = unknown>(
+  page: Page,
+  path: string
+): Promise<T> {
+  expect(API_HOST, 'VITE_HOST must be set').not.toBe('');
+  return page.evaluate(
+    async ({ apiHost, path: p }) => {
+      const key = Object.keys(localStorage).find((k) => k.includes('auth0'));
+      let token = '';
+      if (key) {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(key) ?? '{}') as {
+            body?: { access_token?: string };
+            access_token?: string;
+          };
+          token = parsed.body?.access_token ?? parsed.access_token ?? '';
+        } catch {
+          token = '';
+        }
+      }
+      if (!token) {
+        const apiKey = Object.keys(localStorage).find((k) =>
+          /transcriber_api|access_token/i.test(k)
+        );
+        if (apiKey) {
+          try {
+            const parsed = JSON.parse(localStorage.getItem(apiKey) ?? '{}') as {
+              body?: { access_token?: string };
+            };
+            token = parsed.body?.access_token ?? '';
+          } catch {
+            token = '';
+          }
+        }
+      }
+      const res = await fetch(`${apiHost}${p}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error(`GET ${p}: ${res.status}`);
+      return res.json();
+    },
+    { apiHost: API_HOST, path }
+  ) as Promise<T>;
+}
+
+/** The server id Orbit's key map holds for a local record id, or ''. */
+export async function remoteIdOf(
+  page: Page,
+  type: string,
+  id: string
+): Promise<string> {
+  if (/^\d+$/.test(id)) return id;
+  return page.evaluate(
+    async ({ type: t, id: i }) => {
+      const schemaUrl = '/src/schema.tsx';
+      const { coordinator } = (await import(schemaUrl)) as {
+        coordinator: {
+          getSource: (name: string) => {
+            keyMap: {
+              idToKey: (
+                type: string,
+                key: string,
+                id: string
+              ) => string | undefined;
+            };
+          };
+        };
+      };
+      return (
+        coordinator.getSource('memory').keyMap.idToKey(t, 'remoteId', i) ?? ''
+      );
+    },
+    { type, id }
+  );
+}
+
 export async function listPassageMedia(
   page: Page,
   passageId: string
