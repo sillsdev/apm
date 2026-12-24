@@ -1,5 +1,13 @@
-import { jest, describe, it, expect } from '@jest/globals';
-import { renderHook, act } from '@testing-library/react';
+import {
+  jest,
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+} from '@jest/globals';
+import { createElement, type ContextType, type ReactNode } from 'react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 
 const mockGetGlobal = jest.fn<(key: string) => boolean>(() => true);
 
@@ -16,8 +24,8 @@ jest.mock('../context/TokenProvider', () => {
 jest.mock('./axios', () => ({
   axiosDelete: jest.fn(),
   axiosGet: jest.fn(),
+  axiosPost: jest.fn(),
   axiosPostFile: jest.fn(),
-  axiosSendSignedUrl: jest.fn(),
 }));
 
 jest.mock('./logErrorService', () => ({
@@ -38,9 +46,16 @@ jest.mock('./loadBlob', () => ({
   loadBlobAsync: jest.fn(),
 }));
 
-import { AudioAiFunc, useAudioAi } from './useAudioAi';
-import { AudioAiError, AudioAiErrorCode } from './audioAiError';
-import { axiosGet } from './axios';
+import { AudioAiFunc, S3_POLL_MAX_WAIT_MS, useAudioAi } from './useAudioAi';
+import {
+  AudioAiError,
+  AudioAiErrorCode,
+  AudioAiTimeoutError,
+} from './audioAiError';
+import { axiosGet, axiosPost } from './axios';
+import { loadBlobAsync } from './loadBlob';
+import { uploadFile } from '../store/upload/actions';
+import { TokenContext } from '../context/TokenProvider';
 
 describe('useAudioAi', () => {
   it('reports an error when the AI request is skipped because the app is offline', async () => {
@@ -53,6 +68,7 @@ describe('useAudioAi', () => {
         func: AudioAiFunc.noiseRemoval,
         cancelRef: { current: false },
         file: new File(['x'], 'a.wav', { type: 'audio/wav' }),
+        payload: { fileUrl: 'a.wav' },
         cb,
       });
     });
@@ -73,6 +89,7 @@ describe('useAudioAi', () => {
         func: AudioAiFunc.noiseRemoval,
         cancelRef: { current: false },
         file: new File(['x'], 'a.wav', { type: 'audio/wav' }),
+        payload: { fileUrl: 'a.wav' },
         cb,
       });
     });
@@ -82,5 +99,128 @@ describe('useAudioAi', () => {
     const error = cb.mock.calls[0][0];
     expect(error).toBeInstanceOf(AudioAiError);
     expect((error as AudioAiError).code).toBe(AudioAiErrorCode.noToken);
+  });
+
+  it('posts the caller payload to the fromfile endpoint after uploading', async () => {
+    mockGetGlobal.mockImplementation((key: string) => key === 'connected');
+    jest.mocked(axiosGet).mockResolvedValueOnce('https://signed.example/put');
+    jest
+      .mocked(uploadFile)
+      .mockResolvedValueOnce({ statusNum: 0, statusText: '' });
+    jest
+      .mocked(axiosPost)
+      .mockResolvedValueOnce({ status: 200, data: 'task1' });
+    const token = { state: { accessToken: 'tok' } } as unknown as ContextType<
+      typeof TokenContext
+    >;
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(TokenContext.Provider, { value: token }, children);
+    const { result } = renderHook(() => useAudioAi(), { wrapper });
+    const payload = { fileUrl: 'a.wav', replacements: '[]' };
+
+    await act(async () => {
+      await result.current.requestAudioAi({
+        func: AudioAiFunc.infillingReplace,
+        cancelRef: { current: false },
+        file: new File(['x'], 'a.wav', { type: 'audio/wav' }),
+        payload,
+        cb: jest.fn(),
+      });
+    });
+
+    await waitFor(() =>
+      expect(axiosPost).toHaveBeenCalledWith('aero/infilling/fromfile', payload)
+    );
+  });
+
+  it('tells the caller the job id once the server accepts the job', async () => {
+    mockGetGlobal.mockImplementation((key: string) => key === 'connected');
+    jest.mocked(axiosGet).mockResolvedValueOnce('https://signed.example/put');
+    jest
+      .mocked(uploadFile)
+      .mockResolvedValueOnce({ statusNum: 0, statusText: '' });
+    jest
+      .mocked(axiosPost)
+      .mockResolvedValueOnce({ status: 200, data: 'task1' });
+    const token = { state: { accessToken: 'tok' } } as unknown as ContextType<
+      typeof TokenContext
+    >;
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(TokenContext.Provider, { value: token }, children);
+    const { result } = renderHook(() => useAudioAi(), { wrapper });
+    const onStarted = jest.fn();
+
+    await act(async () => {
+      await result.current.requestAudioAi({
+        func: AudioAiFunc.infillingReplace,
+        cancelRef: { current: false },
+        file: new File(['x'], 'a.wav', { type: 'audio/wav' }),
+        payload: { fileUrl: 'a.wav' },
+        cb: jest.fn(),
+        onStarted,
+      });
+    });
+
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith('task1'));
+  });
+
+  describe('resumeAudioAi', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      mockGetGlobal.mockImplementation((key: string) => key === 'connected');
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('checks on a job started earlier and returns its result', async () => {
+      jest
+        .mocked(axiosGet)
+        .mockResolvedValueOnce({ message: 'https://s3.example/task1.wav' });
+      jest.mocked(loadBlobAsync).mockResolvedValueOnce(new Blob(['done']));
+      const cb = jest.fn();
+      const { result } = renderHook(() => useAudioAi());
+
+      act(() =>
+        result.current.resumeAudioAi({
+          func: AudioAiFunc.infillingReplace,
+          cancelRef: { current: false },
+          cb,
+          taskId: 'task1',
+          startedAt: Date.now(),
+        })
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      await waitFor(() => expect(cb).toHaveBeenCalled());
+      expect(axiosGet).toHaveBeenCalledWith('aero/infilling/s3/task1');
+      const file = cb.mock.calls[0][0] as File;
+      expect(file).toBeInstanceOf(File);
+      expect(file.name).toBe('task1.wav');
+    });
+
+    it('times out a job that started more than the time limit ago on its first check', async () => {
+      const cb = jest.fn();
+      const { result } = renderHook(() => useAudioAi());
+
+      act(() =>
+        result.current.resumeAudioAi({
+          func: AudioAiFunc.infillingReplace,
+          cancelRef: { current: false },
+          cb,
+          taskId: 'task1',
+          startedAt: Date.now() - S3_POLL_MAX_WAIT_MS - 1,
+        })
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      expect(cb).toHaveBeenCalledWith(expect.any(AudioAiTimeoutError));
+      expect(axiosGet).not.toHaveBeenCalled();
+    });
   });
 });

@@ -19,8 +19,8 @@ import { mediaTabSelector, sharedSelector } from '../../selector';
 import { isElectron } from '../../../api-variable';
 import { MainAPI } from '../../model/main-api';
 import {
+  dismissPendingMediaUpload,
   loadPendingMediaUploads,
-  removePendingMediaUpload,
   subscribePendingMediaUploads,
   type PendingUploadRecord,
 } from '../../store/upload/pendingMediaUploads';
@@ -217,7 +217,10 @@ export function PendingUploadsDialog(props: IProps) {
       !ipc?.exists ||
       !(await ipc.exists(entry.localAbsolutePath))
     ) {
-      removePendingMediaUpload(entry.id);
+      // The audio is gone, so the take can never be sent: drop it as a
+      // Dismiss would, deleting any cloud row a failed PUT kept (TT-7907).
+      dismissPendingMediaUpload(entry.id);
+      void flushKeptRowDeletes(accessToken);
       finishOrContinue();
       return;
     }
@@ -340,8 +343,12 @@ export function PendingUploadsDialog(props: IProps) {
   const handleDismiss = (row: DialogRow) => {
     if (busy || retryClaimedRef.current) return;
     if (row.kind === 'desktop') {
-      removePendingMediaUpload(row.id);
+      dismissPendingMediaUpload(row.id);
       refresh();
+      // Deletes the cloud row a failed PUT kept for this take (TT-7907). Not
+      // awaited; it reports its own failures, never rejects, and keeps a
+      // delete it couldn't send for the next flush.
+      void flushKeptRowDeletes(accessToken);
       return;
     }
     // Web dismiss deletes the only copy — confirm first (ADR 0017).

@@ -10,6 +10,8 @@ type Handler = (...args: any[]) => void;
 let mockListeners: Record<string, Handler[]> = {};
 const mockFire = (evt: string) =>
   (mockListeners[evt] ?? []).forEach((cb) => cb());
+// The playback position, which seeking moves and timeupdate reports.
+let mockPosition = 0;
 const mockWs = {
   on: jest.fn((evt: string, cb: Handler) => {
     (mockListeners[evt] ||= []).push(cb);
@@ -22,7 +24,9 @@ const mockWs = {
   play: jest.fn(() => mockFire('play')),
   pause: jest.fn(() => mockFire('pause')),
   stop: jest.fn(),
-  setTime: jest.fn(),
+  setTime: jest.fn((time: number) => {
+    mockPosition = time;
+  }),
   setOptions: jest.fn(),
   load: jest.fn(),
   empty: jest.fn(),
@@ -32,7 +36,7 @@ const mockWs = {
   isPlaying: jest.fn(() => false),
   getDuration: jest.fn(() => 10),
   getDecodedData: jest.fn(() => ({ numberOfChannels: 1 })),
-  getCurrentTime: jest.fn(() => 0),
+  getCurrentTime: jest.fn(() => mockPosition),
   getMediaElement: jest.fn(() => ({ load: jest.fn() })),
   getWrapper: jest.fn(() => ({
     getBoundingClientRect: () => ({ width: 100 }),
@@ -40,7 +44,8 @@ const mockWs = {
   options: { minPxPerSec: 0 },
 };
 const mockRegions = {
-  on: jest.fn(),
+  // The selection listeners unsubscribe on cleanup.
+  on: jest.fn(() => () => {}),
   getRegions: jest.fn(() => []),
   addRegion: jest.fn(),
   enableDragSelection: jest.fn(() => () => {}),
@@ -199,6 +204,12 @@ const LIMIT_MB = 2;
 const emit = (evt: string, ...args: unknown[]) =>
   act(() => (mockListeners[evt] ?? []).forEach((cb) => cb(...args)));
 
+/** Plays to `time`: wavesurfer moves its position, then reports it in timeupdate. */
+const playTo = (time: number) => {
+  mockPosition = time;
+  emit('timeupdate', time);
+};
+
 const renderPlayer = (props: AudioPlayerProps = {}) => {
   const ref = createRef<AudioPlayerHandle>();
   render(
@@ -227,6 +238,7 @@ describe('AudioPlayer', () => {
 
   beforeEach(() => {
     mockListeners = {};
+    mockPosition = 0;
     mockPassage.recording = false;
     mockStep.saveAsWav = false;
     mockFeatures = { noNoise: true, deltaVoice: true, normalize: true };
@@ -267,7 +279,7 @@ describe('AudioPlayer', () => {
       const onTimeUpdate = jest.fn();
       renderLoaded({ onTimeUpdate });
 
-      emit('timeupdate', 3);
+      playTo(3);
 
       expect(screen.getByText('0:03 / 0:10')).toBeInTheDocument();
       expect(onTimeUpdate).toHaveBeenCalledWith(3);
@@ -278,7 +290,7 @@ describe('AudioPlayer', () => {
       renderLoaded({ stickySelection: { start: 2, end: 4 } });
       await userEvent.click(button('passage play'));
 
-      emit('timeupdate', 4);
+      playTo(4);
 
       expect(mockWs.pause).toHaveBeenCalledTimes(1);
       expect(mockWs.setTime).toHaveBeenLastCalledWith(2);
@@ -316,7 +328,7 @@ describe('AudioPlayer', () => {
 
     it('leaves the cursor at the end of the take', async () => {
       const ref = renderLoaded();
-      emit('timeupdate', 3);
+      playTo(3);
 
       await act(() => ref.current!.startRecording());
       const onRecorded = mockStartRecording.mock.calls[0][3];
@@ -525,7 +537,7 @@ describe('AudioPlayer', () => {
       mockInsertSilenceAudio.mockResolvedValueOnce(withSilence);
       const onAudioChange = jest.fn();
       renderLoaded({ showSilence: true, onAudioChange });
-      emit('timeupdate', 3);
+      playTo(3);
 
       await userEvent.click(button('passage insert silence'));
 

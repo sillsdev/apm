@@ -11,6 +11,7 @@ interface AppLayoutProps {
 
 export default function AppLayout({ appHeadProps, children }: AppLayoutProps) {
   const [importexportBusy] = useGlobal('importexportBusy');
+  const [busyMessage] = useGlobal('busyMessage');
   const [downloadAlert, setDownloadAlert] = useState(false);
   const showBusy = importexportBusy && !downloadAlert;
 
@@ -42,7 +43,7 @@ export default function AppLayout({ appHeadProps, children }: AppLayoutProps) {
                 alpha(theme.palette.background.default, 0.75),
             }}
           >
-            <Busy />
+            <Busy message={busyMessage} />
           </Box>
         )}
       </Box>

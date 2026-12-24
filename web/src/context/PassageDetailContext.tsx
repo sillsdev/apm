@@ -221,8 +221,9 @@ const initState = {
   promptDockedRecordFooterVersion: 0,
   carefulSpeechSegParams: boldDefaultSegParams,
   setCarefulSpeechSegParams: (_params: IRegionParams) => {},
-  hideMobileHeader: false,
-  setHideMobileHeader: (_hide: boolean) => {},
+  // Whether or not the navigation and floating elements should be shown (other than AppHead)
+  hideOverlay: false,
+  setHideOverlay: (_hide: boolean) => {},
 };
 
 export type ICtxState = typeof initState;
@@ -452,12 +453,12 @@ const PassageDetailProvider = (props: IProps) => {
     });
   }, []);
 
-  const setHideMobileHeader = useCallback((hideMobileHeader: boolean) => {
+  const setHideOverlay = useCallback((hideOverlay: boolean) => {
     setState((state: ICtxState) => {
-      if (state.hideMobileHeader === hideMobileHeader) {
+      if (state.hideOverlay === hideOverlay) {
         return state;
       }
-      return { ...state, hideMobileHeader };
+      return { ...state, hideOverlay: hideOverlay };
     });
   }, []);
 
@@ -1153,8 +1154,8 @@ const PassageDetailProvider = (props: IProps) => {
           promptDockedRecordButton: promptDockedRecordButtonRef.current,
           promptDockedRecordFooterVersion,
           isBoldWorkflow,
-          hideMobileHeader: state.hideMobileHeader,
-          setHideMobileHeader,
+          hideOverlay: state.hideOverlay,
+          setHideOverlay: setHideOverlay,
           sectionArr: (getProjectDefault(projDefSectionMap) ??
             []) as SectionArray,
           setCarefulSpeechSegParams,

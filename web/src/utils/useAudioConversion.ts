@@ -45,7 +45,7 @@ export const useAudioConversion = () => {
     audio: Blob,
     range: { start: number; end: number },
     failMessage: string,
-    voice?: string
+    payload: (fileName: string) => Promise<Record<string, unknown>>
   ): Promise<Blob | undefined> => {
     const online = await new Promise<boolean>((resolve) =>
       checkOnline(resolve)
@@ -74,15 +74,15 @@ export const useAudioConversion = () => {
     });
 
     const convert = async () => {
-      const targetVoice = voice ? await voiceUrl(voice) : undefined;
-      if (voice && !targetVoice) throw new Error(`no voice url for ${voice}`);
+      const fileName = `${startedAt}ai.wav`;
+      const body = await payload(fileName);
       const clip = await clipAudio(audio, range.start, range.end);
       const file = await new Promise<File>((resolve, reject) =>
         requestAudioAi({
           func,
           cancelRef: run,
-          file: new File([clip], `${startedAt}ai.wav`, { type: 'audio/wav' }),
-          targetVoice,
+          file: new File([clip], fileName, { type: 'audio/wav' }),
+          payload: body,
           cb: (result) =>
             result instanceof File ? resolve(result) : reject(result),
         }).catch(reject)
@@ -109,7 +109,13 @@ export const useAudioConversion = () => {
 
   /** Resolves the audio with `range` noise-reduced, or undefined if cancelled or failed. */
   const suppressNoise = (audio: Blob, range: { start: number; end: number }) =>
-    runAi(AudioAiFunc.noiseRemoval, audio, range, t.noiseremovalFailed);
+    runAi(
+      AudioAiFunc.noiseRemoval,
+      audio,
+      range,
+      t.noiseremovalFailed,
+      async (fileUrl) => ({ fileUrl })
+    );
 
   /** Resolves the audio with `range` spoken in `voice`, or undefined if cancelled or failed. */
   const convertVoice = (
@@ -124,7 +130,11 @@ export const useAudioConversion = () => {
       t.aiFailed
         .replace('{0}', voice)
         .replace('{1}', AudioAiFunc.voiceConversion),
-      voice
+      async (sourceUrl) => {
+        const targetUrl = await voiceUrl(voice);
+        if (!targetUrl) throw new Error(`no voice url for ${voice}`);
+        return { sourceUrl, targetUrl };
+      }
     );
 
   /** Resolves the audio with `range` normalized, or undefined if failed. */

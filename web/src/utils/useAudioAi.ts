@@ -1,12 +1,7 @@
 import { useGlobal, useGetGlobal } from '../context/useGlobal';
 
 import logError, { Severity } from './logErrorService';
-import {
-  axiosDelete,
-  axiosGet,
-  axiosPostFile,
-  axiosSendSignedUrl,
-} from './axios';
+import { axiosDelete, axiosGet, axiosPost } from './axios';
 import { AxiosResponse, HttpStatusCode } from 'axios';
 import { uploadFile } from '../store/upload/actions';
 import { useContext, useRef } from 'react';
@@ -22,10 +17,10 @@ import {
 
 interface fileTask {
   taskId: string;
-  cb: (file: File | Error) => void;
+  cb: IRequestAudio['cb'];
   cancelRef: React.RefObject<boolean>;
-  emptyResultPolls?: number;
-  pollStartedAt?: number;
+  emptyResultPolls: number;
+  pollStartedAt: number;
   /** GET poll in flight — skip until it returns. */
   polling?: boolean;
   /** Poll returned a URL; hold off further ticks until loadBlobAsync finishes. */
@@ -39,21 +34,35 @@ export const S3_POLL_MAX_WAIT_MS = 10 * 60 * 1000;
 export enum AudioAiFunc {
   noiseRemoval = 'noiseremoval',
   voiceConversion = 'voiceconversion',
+  infillingReplace = 'infilling',
 }
 export interface IRequestAudio {
   func: AudioAiFunc;
   cancelRef: React.RefObject<boolean>;
   file: File;
-  targetVoice?: string;
+  /** Body posted to `aero/{func}/fromfile`; the upload is stored as `file.name`. */
+  payload: Record<string, unknown>;
   cb: (file: File | Error) => void;
+  /** Called with the job's id once the server accepts the job. */
+  onStarted?: (taskId: string) => void;
 }
+
+/** A job running on the server, and when it started. */
+export interface AiTask {
+  taskId: string;
+  startedAt: number;
+}
+
+export type IResumeAudio = Pick<IRequestAudio, 'func' | 'cancelRef' | 'cb'> &
+  AiTask;
 
 interface AudioAIResult {
   requestAudioAi: (p: IRequestAudio) => Promise<void>;
+  /** Checks on a job started earlier until its result arrives. */
+  resumeAudioAi: (p: IResumeAudio) => void;
 }
 
 export const useAudioAi = (): AudioAIResult => {
-  const [reporter] = useGlobal('errorReporter');
   const [errorReporter] = useGlobal('errorReporter');
   const returnAsS3List = useRef<fileTask[]>([]);
   const taskTimer = useRef<NodeJS.Timeout | undefined>(undefined);
@@ -63,11 +72,7 @@ export const useAudioAi = (): AudioAIResult => {
 
   const cleanupTimer = (): void => {
     if (returnAsS3List.current.length === 0 && taskTimer.current) {
-      try {
-        clearInterval(taskTimer.current);
-      } catch (error) {
-        logError(Severity.error, errorReporter, error as Error);
-      }
+      clearInterval(taskTimer.current);
       taskTimer.current = undefined;
     }
   };
@@ -78,25 +83,17 @@ export const useAudioAi = (): AudioAIResult => {
     cleanupTimer();
   };
 
-  const failEmptyS3Result = (task: fileTask): never => {
-    throw new Error('AI result file empty ' + task.taskId);
-  };
-
   const noteEmptyS3Result = (task: fileTask): void => {
-    task.emptyResultPolls = (task.emptyResultPolls ?? 0) + 1;
+    task.emptyResultPolls += 1;
     if (task.emptyResultPolls >= MAX_EMPTY_S3_RESULT_POLLS)
-      failEmptyS3Result(task);
+      throw new Error('AI result file empty ' + task.taskId);
   };
 
   const checkAsS3 = async (
     func: AudioAiFunc,
     task: fileTask
   ): Promise<File | undefined> => {
-    if (task.polling || task.validating) return undefined;
-    if (
-      task.pollStartedAt &&
-      new Date().getTime() - task.pollStartedAt > S3_POLL_MAX_WAIT_MS
-    ) {
+    if (Date.now() - task.pollStartedAt > S3_POLL_MAX_WAIT_MS) {
       throw new AudioAiTimeoutError();
     }
     task.polling = true;
@@ -110,18 +107,15 @@ export const useAudioAi = (): AudioAIResult => {
     if (response?.message) {
       task.validating = true;
       try {
-        const b = await loadBlobAsync(response?.message);
+        const b = await loadBlobAsync(response.message);
         if (!b?.size) {
           noteEmptyS3Result(task);
           return undefined;
         }
         cleanupS3(task);
-        if (token) {
-          const audioBase = response.message.split('?')[0] as string;
-          const filename = audioBase.split('/').pop() as string;
-          deleteS3File(filename);
-        }
-        return new File([b], task.taskId + '.wav');
+        const audioBase = response.message.split('?')[0] as string;
+        deleteS3File(audioBase.split('/').pop() as string);
+        return new File([b], task.taskId + '.wav', { type: 'audio/wav' });
       } finally {
         if (returnAsS3List.current.indexOf(task) >= 0) task.validating = false;
       }
@@ -129,7 +123,7 @@ export const useAudioAi = (): AudioAIResult => {
     return undefined;
   };
 
-  const checkTasks = async (func: AudioAiFunc): Promise<void> => {
+  const checkTasks = (func: AudioAiFunc): void => {
     returnAsS3List.current.forEach(async (filetask) => {
       if (filetask.polling || filetask.validating) return;
       try {
@@ -156,6 +150,23 @@ export const useAudioAi = (): AudioAIResult => {
     }, timerDelay);
   };
 
+  /** Check on `task` every tick until its result arrives. */
+  const track = (
+    func: AudioAiFunc,
+    cb: IRequestAudio['cb'],
+    cancelRef: React.RefObject<boolean>,
+    { taskId, startedAt }: AiTask
+  ): void => {
+    returnAsS3List.current.push({
+      taskId,
+      cb,
+      cancelRef,
+      emptyResultPolls: 0,
+      pollStartedAt: startedAt,
+    });
+    if (!taskTimer.current) launchTimer(func);
+  };
+
   const deleteS3File = (filename: string): void => {
     if (token)
       axiosDelete(`S3Files/AI/${filename}`, token).catch((err) =>
@@ -163,44 +174,43 @@ export const useAudioAi = (): AudioAIResult => {
       );
   };
 
-  const doCancel = (
-    func: AudioAiFunc,
-    cb: (file: File | Error) => void
-  ): void => {
-    checkTasks(func);
-    cb(cancelled);
-  };
-
-  const s3request = async (
-    func: AudioAiFunc,
-    cancelRef: React.RefObject<boolean>,
-    file: File,
-    targetVoice: string | undefined,
-    cb: (file: File | Error) => void
-  ): Promise<void> => {
-    if (getGlobal('offline') || !getGlobal('connected') || !token) {
-      cb(
-        new AudioAiError(
-          token ? AudioAiErrorCode.offline : AudioAiErrorCode.noToken
-        )
-      );
+  const requestAudioAi = async ({
+    func,
+    cancelRef,
+    file,
+    payload,
+    cb,
+    onStarted,
+  }: IRequestAudio): Promise<void> => {
+    if (getGlobal('offline') || !getGlobal('connected')) {
+      cb(new AudioAiError(AudioAiErrorCode.offline));
       return;
     }
-    const result = await axiosGet(
-      `S3Files/put/AI/${file.name}/wav`,
-      undefined,
-      token
-    );
-    const response = result as string;
+    if (!token) {
+      cb(new AudioAiError(AudioAiErrorCode.noToken));
+      return;
+    }
+    // The audio goes to S3 first: the service doesn't take it in the request.
+    let putUrl: string;
+    try {
+      putUrl = (await axiosGet(
+        `S3Files/put/AI/${file.name}/wav`,
+        undefined,
+        token
+      )) as string;
+    } catch (err) {
+      cb(err as Error);
+      return;
+    }
     runWithUploadRetries(async () => {
       const status = await uploadFile(
         {
           id: 0,
-          audioUrl: response,
+          audioUrl: putUrl,
           contentType: 'audio/wav',
         } as MediaFileAttributes & { id: number },
         file,
-        reporter
+        errorReporter
       );
       if (status.statusNum !== 0) {
         throw new Error(status.statusText || 'upload failed');
@@ -208,19 +218,13 @@ export const useAudioAi = (): AudioAIResult => {
     })
       .then(() => {
         if (!cancelRef.current)
-          axiosSendSignedUrl(`aero/${func}/fromfile`, file.name, targetVoice)
+          axiosPost(`aero/${func}/fromfile`, payload)
             .then((nrresponse) => {
               const response = nrresponse as AxiosResponse;
               if (response.status === HttpStatusCode.Ok) {
                 const taskId = response.data ?? '';
-                returnAsS3List.current.push({
-                  taskId,
-                  cb,
-                  cancelRef,
-                  emptyResultPolls: 0,
-                  pollStartedAt: Date.now(),
-                });
-                if (!taskTimer.current) launchTimer(func);
+                onStarted?.(taskId);
+                track(func, cb, cancelRef, { taskId, startedAt: Date.now() });
               } else cb(new Error(response.statusText));
             })
             .catch((err) => {
@@ -237,68 +241,21 @@ export const useAudioAi = (): AudioAIResult => {
       });
   };
 
-  const requestAudioAi = async ({
+  const resumeAudioAi = ({
     func,
     cancelRef,
-    file,
-    targetVoice,
     cb,
-  }: IRequestAudio): Promise<void> => {
+    ...task
+  }: IResumeAudio): void => {
     if (getGlobal('offline') || !getGlobal('connected')) {
       cb(new AudioAiError(AudioAiErrorCode.offline));
       return;
     }
-    const useS3 = true; // file.size > 6000000 || Boolean(targetVoice);  V2 doesn't work with data in request
-    // larger sizes give Network Error
-    if (useS3)
-      s3request(func, cancelRef, file, targetVoice, cb).catch((err) =>
-        cb(err as Error)
-      );
-    else
-      axiosPostFile(`aero/${func}`, file)
-        .then((nrresponse) => {
-          const response = nrresponse as AxiosResponse;
-          if (cancelRef.current) doCancel(func, cb);
-          else if (response.status === HttpStatusCode.Ok) {
-            const taskId = response.data ?? '';
-            returnAsS3List.current.push({
-              taskId,
-              cb,
-              cancelRef,
-              emptyResultPolls: 0,
-              pollStartedAt: Date.now(),
-            });
-            if (!taskTimer.current) launchTimer(func);
-          } else if (response.status === HttpStatusCode.PayloadTooLarge) {
-            s3request(func, cancelRef, file, targetVoice, cb).catch((err) =>
-              cb(err as Error)
-            );
-          } else cb(new Error(response.statusText));
-        })
-        .catch((err) => {
-          if (
-            err.status === HttpStatusCode.PayloadTooLarge ||
-            err.message.toString().includes('413')
-          ) {
-            const msg = `payload too large: ${file.size} ... retrying`;
-            logError(Severity.info, errorReporter, msg);
-
-            return s3request(func, cancelRef, file, targetVoice, cb).catch(
-              (err) => cb(err as Error)
-            );
-          } else if (
-            err.code === 'ERR_NETWORK' ||
-            err.message === 'Network Error'
-          ) {
-            const msg = `network error (size: ${file.size}) ... retrying `;
-            logError(Severity.info, errorReporter, msg);
-
-            return s3request(func, cancelRef, file, targetVoice, cb).catch(
-              (err) => cb(err as Error)
-            );
-          } else cb(err as Error);
-        });
+    // startedAt keeps the time limit counting from when the job began.
+    track(func, cb, cancelRef, task);
+    // Check right away: the job may have finished while the page was closed.
+    checkTasks(func);
   };
 
-  return { requestAudioAi };
+  return { requestAudioAi, resumeAudioAi };
 };

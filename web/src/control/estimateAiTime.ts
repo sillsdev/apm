@@ -1,4 +1,5 @@
 import { LocalKey } from '../utils/localUserKey';
+import type { AudioAiFunc } from '../utils/useAudioAi';
 
 /**
  * TT-6276: AI time estimates learned from how long recent requests took on
@@ -6,8 +7,7 @@ import { LocalKey } from '../utils/localUserKey';
  * job leaves the queue, so pending and fulfilling time can't be split
  * (`pendingMs` is reserved for that).
  */
-export type AiEstimateKey =
-  'noiseremoval' | 'voiceconversion' | `transcription:${string}`;
+export type AiEstimateKey = `${AudioAiFunc}` | `transcription:${string}`;
 
 export interface AiTimingSample {
   durationSec: number;

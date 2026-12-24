@@ -143,6 +143,38 @@ export interface IAudioDownloadStrings extends Localize.LocalizedStringsMethods 
     "downloadMedia": string;
 };
 
+export interface IAudioReplaceStrings extends Localize.LocalizedStringsMethods {
+    "addReplacement": string;
+    "discardAndExit": string;
+    "discardWarning": string;
+    "dragToMark": string;
+    "editReplacement": string;
+    "exitWarning": string;
+    "keepRecordings": string;
+    "name": string;
+    "note": string;
+    "notePlaceholder": string;
+    "previousReplacements": string;
+    "renderFailed": string;
+    "renderOverwrite": string;
+    "renderReplacements": string;
+    "renderWait": string;
+    "replaceAi": string;
+    "reset": string;
+    "resetToLoaded": string;
+    "resetToRendering": string;
+    "resumeReplaceAi": string;
+    "reviewRendered": string;
+    "saved": string;
+    "saveFirst": string;
+    "seeRendered": string;
+    "selectionOverlaps": string;
+    "setAsReplacement": string;
+    "tapToAdd": string;
+    "title": string;
+    "toggleToEdit": string;
+};
+
 export interface IBurritoStrings extends Localize.LocalizedStringsMethods {
     "apmData": string;
     "audio": string;
@@ -692,6 +724,12 @@ export interface IImportStrings extends Localize.LocalizedStringsMethods {
     "incrementalImport": string;
     "invalidITF": string;
     "invalidProject": string;
+    "itfReconnectCancelled": string;
+    "itfReconnectFailed": string;
+    "itfReconnectLeaveWait": string;
+    "itfReconnectRetry": string;
+    "itfReconnectSent": string;
+    "itfReconnectStopAndLeave": string;
     "locale": string;
     "newTeamChainFailed": string;
     "noFile": string;
@@ -1189,6 +1227,7 @@ export interface IPassageDetailStepCompleteStrings extends Localize.LocalizedStr
 };
 
 export interface IPassageRecordStrings extends Localize.LocalizedStringsMethods {
+    "aiRendered": string;
     "cancel": string;
     "compressed": string;
     "compressing": string;
@@ -2239,6 +2278,7 @@ export interface ILocalizedStrings {
 	assignSection: IAssignSectionStrings;
 	audacityManager: IAudacityManagerStrings;
 	audioDownload: IAudioDownloadStrings;
+	audioReplace: IAudioReplaceStrings;
 	burrito: IBurritoStrings;
 	cards: ICardsStrings;
 	category: ICategoryStrings;

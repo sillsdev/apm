@@ -1,6 +1,8 @@
 import {
   appendPendingMediaUpload,
   findPendingUploadIdForIdentity,
+  markPendingUploadAudioSent,
+  pendingUploadOfflineFields,
   type PendingUploadMediaRecord,
   type PendingUploadRecord,
   removeMatchingPendingUploads,
@@ -24,6 +26,7 @@ export const desktopTake = ({
     ? (retryId ??
       findPendingUploadIdForIdentity(snapshot() as PendingUploadMediaRecord))
     : undefined;
+  let row: PendingUploadRecord | undefined;
   const queue = (patch: TakeQueuePatch): PendingUploadRecord =>
     (rowId ? updatePendingMediaUpload(rowId, patch) : undefined) ??
     appendPendingMediaUpload(patch);
@@ -31,21 +34,28 @@ export const desktopTake = ({
   return {
     protect: async (localAbsolutePath) => {
       if (!localAbsolutePath) return undefined;
-      const row = queue({
+      row = queue({
         localAbsolutePath,
         fileSize: file.size,
         uploadType,
         record: snapshot(),
         ...(restore ? { restore } : {}),
+        ...pendingUploadOfflineFields(rowId, file.size, Boolean(retryId)),
       });
       rowId = row.id;
-      return undefined;
+      // TT-7909: the server hands back the row it made for this offline id.
+      return row.offlineId;
     },
-    audioSentTo: async () => undefined,
-    markAudioSent: async () => undefined,
+    audioSentTo: async () => row?.audioSentTo,
+    markAudioSent: async (mediafileId) => {
+      if (row && mediafileId !== undefined)
+        markPendingUploadAudioSent(row.id, mediafileId);
+    },
     succeeded: async () => {
       if (rowId) removePendingMediaUpload(rowId);
-      removeMatchingPendingUploads(identity);
+      // A Retry clears only its own row: a later take of the same name may
+      // name the passage by its server id and was never sent (TT-7904).
+      if (!retryId) removeMatchingPendingUploads(identity);
     },
     terminalFailure: async (patch) => queue(patch),
     savedOnDevice: () => undefined,
