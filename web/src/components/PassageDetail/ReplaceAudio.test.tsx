@@ -131,6 +131,7 @@ jest.mock('../../context/useGlobal', () => {
 
 jest.mock('../../hoc/SnackBar', () => ({
   useSnackBar: () => ({ showMessage: mockShowMessage }),
+  AlertSeverity: { Error: 'error' },
 }));
 
 jest.mock('../../hoc/useOrbitData', () => ({ useOrbitData: () => [] }));
