@@ -1181,7 +1181,14 @@ export function PassageDetailGuidedPhraseRecord({
       // onSegment callback, so its render closure is stale (TT-7437, ADR 0012).
       if (recordingActiveRef.current || savingRecordingRef.current) return;
       const regions = getSortedRegions(seg);
-      if (regions.length === 0) return;
+      if (regions.length === 0) {
+        // Defensive: segments never go below one; if the player ever reports
+        // none, restore the current ones (TT-7733).
+        playerControlsRef.current?.loadRegionsJson?.(
+          clauseSegStringRef.current
+        );
+        return;
+      }
       // Defense-in-depth only: if an update still changes recorded boundaries,
       // reload the previous regions. Main blocking now happens earlier in
       // useWavesurferRegions (drag, split/merge, and +/- controls; TT-7666).
@@ -1954,7 +1961,7 @@ export function PassageDetailGuidedPhraseRecord({
           onSplitClause={() => void handleSplitClause()}
           onCombineWithNext={() => void handleCombineWithNext()}
           onUndoCombine={() => void handleUndoCombine()}
-          canFewerClauses={!recordingPassStarted}
+          canFewerClauses={!recordingPassStarted && clauseRegions.length > 1}
           canSplitClause={canSplitClause(
             currentIndex,
             clauseRegions,

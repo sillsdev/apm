@@ -161,7 +161,7 @@ The second phase of guided two-phase phrase steps: after **Start Recording**, th
 _Avoid_: Listen pass; LWC Translation; More Clauses / Fewer Clauses during this pass; treating all Phrase BT boundaries as immovable during recording pass
 
 **More Clauses** / **Fewer Clauses**:
-Controls during the **listen pass** of guided two-phase phrase steps (BOLD **Careful Speech**; **Phrase Back Translation** as More/Fewer **Segments**) that re-segment the reference waveform into more or fewer units by adjusting auto-segment parameters. On Phrase BT, auto-segment continues to merge **Mark Verses** boundaries; those edits push the multi-level segment **Undo** stack. **Fewer** reverses the last **More** change first. Using either control resets listen progress. Hidden during the **recording pass**.
+Controls during the **listen pass** of guided two-phase phrase steps (BOLD **Careful Speech**; **Phrase Back Translation** as More/Fewer **Segments**) that re-segment the reference waveform into more or fewer units by adjusting auto-segment parameters. On Phrase BT, auto-segment continues to merge **Mark Verses** boundaries; those edits push the multi-level segment **Undo** stack. **Fewer** reverses the last **More** change first, and never goes below one unit covering the entire recording (it stops earlier at the marked verses when Mark Verses exist; at one unit it is disabled). Using either control resets listen progress. Hidden during the **recording pass**.
 _Avoid_: Longer / Shorter (removed from BOLD); Combine with Next (recording pass only)
 
 **Combine with Next Clause**:
