@@ -17,6 +17,11 @@ jest.mock('./findLocalMediaBlob', () => ({
 jest.mock('./localMediaBlobIds', () => ({
   localMediaBlobIds: (_memory: unknown, id: string) => [id, `alias-${id}`],
 }));
+jest.mock('react-redux', () => ({
+  shallowEqual: jest.fn(),
+  useSelector: () => ({ expiredToken: 'Login expired' }),
+}));
+jest.mock('../selector', () => ({ sharedSelector: jest.fn() }));
 jest.mock('../utils/loadBlob', () => ({
   loadBlobAsync: (url: string) => mockLoadBlobAsync(url),
 }));
@@ -80,5 +85,17 @@ describe('useLoadMediaBlob', () => {
   it('downloads a cloud take', async () => {
     mockFetchUrl.mockResolvedValue('https://s3/a.mp3');
     await expect(load()('server-1')).resolves.toBe(CLOUD);
+  });
+
+  it('resolves undefined when the login has expired', async () => {
+    mockFetchUrl.mockResolvedValue('Login expired');
+    await expect(load()('server-1')).resolves.toBeUndefined();
+    expect(mockLoadBlobAsync).not.toHaveBeenCalled();
+  });
+
+  it('resolves undefined when there is no url', async () => {
+    mockFetchUrl.mockResolvedValue('');
+    await expect(load()('server-1')).resolves.toBeUndefined();
+    expect(mockLoadBlobAsync).not.toHaveBeenCalled();
   });
 });
