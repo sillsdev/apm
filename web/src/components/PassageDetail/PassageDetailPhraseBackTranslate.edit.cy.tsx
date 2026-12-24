@@ -197,8 +197,8 @@ describe('PBT removing the only boundary (TT-7733)', () => {
     waitForPbtReady();
     cy.get(PBT.fewer).click();
     expectSegmentCount(1);
-    // Ctrl+Down skips the (disabled) remove button; at one segment it clears
-    // the waveform.
+    // Ctrl+Down bypasses the (disabled) remove button, but the only segment
+    // must stay.
     pressHotkey('CTRL+ARROWDOWN');
     expectSegmentCount(1);
     cy.get(PBT.fewer).should('be.disabled');

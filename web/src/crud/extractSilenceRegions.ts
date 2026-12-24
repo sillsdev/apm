@@ -94,18 +94,16 @@ export function extractSilenceRegions(
   // No silence found (continuous audio): the whole recording is one region, so
   // callers never get zero segments (TT-7733).
   if (sRegions.length === 0) return [{ start: 0, end: durationSec }];
-  if (sRegions.length > 0) {
-    // In the odd case we have a clip shorter than the minimum, still keep the one
-    // segment rather than cause other errors — returning nothing leaves callers
-    // (e.g. the guided phrase bootstrap) with no segments to save — TT-7583.
-    if (
-      sRegions.length > 1 &&
-      sRegions[sRegions.length - 1].end - sRegions[sRegions.length - 1].start <
-        minRegionLenSeconds
-    )
-      sRegions.splice(-1, 1);
-    sRegions[sRegions.length - 1].end = durationSec;
-  }
+  // In the odd case we have a clip shorter than the minimum, still keep the one
+  // segment rather than cause other errors — returning nothing leaves callers
+  // (e.g. the guided phrase bootstrap) with no segments to save — TT-7583.
+  if (
+    sRegions.length > 1 &&
+    sRegions[sRegions.length - 1].end - sRegions[sRegions.length - 1].start <
+      minRegionLenSeconds
+  )
+    sRegions.splice(-1, 1);
+  sRegions[sRegions.length - 1].end = durationSec;
 
   return sRegions;
 }
