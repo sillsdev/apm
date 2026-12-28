@@ -1209,7 +1209,6 @@ export function ReplaceAudio({
       {/* ─── Add / Edit Replacement Dialog ────────────────── */}
       {replacementDialogSelection && addDialogOpen && (
         <AddReplacementDialog
-          open={addDialogOpen}
           originalComposedAudio={
             editSourceRef.current?.blob ?? composedAudio ?? sourceBlob!
           }

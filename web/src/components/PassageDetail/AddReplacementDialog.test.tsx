@@ -91,7 +91,6 @@ const renderDialog = (
 ) =>
   render(
     <AddReplacementDialog
-      open
       originalComposedAudio={PASSAGE_AUDIO}
       selection={SELECTION}
       speaker={SPEAKER}
