@@ -68,7 +68,7 @@ import {
   storedInfillingTask,
   useInfillingTaskSave,
 } from '../../crud/infillingTask';
-import { blobToBase64, useMyNavigate } from '../../utils';
+import { blobToBase64, useMobile, useMyNavigate } from '../../utils';
 import { toError } from '../../utils/toError';
 import { AudioPlayer, type AudioPlayerHandle } from '../AudioPlayer';
 import AddReplacementDialog from './AddReplacementDialog';
@@ -169,6 +169,7 @@ export function ReplaceAudio({
   const tm: IMainStrings = useSelector(mainSelector, shallowEqual);
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
   const { setHideOverlay: setHideMobileHeader } = usePassageDetailContext();
+  const { isMobile } = useMobile();
   const [memory] = useGlobal('memory');
   const [globalBusy, setGlobalBusy] = useGlobal('importexportBusy');
   const [, setBusyMessage] = useGlobal('busyMessage');
@@ -827,6 +828,11 @@ export function ReplaceAudio({
     return rows.sort((a, b) => a.sortKey - b.sortKey);
   }, [replacements, selection]);
 
+  // On wider screens the bottom controls are raised and centered at a max width.
+  const bottomControlSx = isMobile
+    ? undefined
+    : { display: 'flex', mx: 'auto', maxWidth: 500, mb: 4 };
+
   return (
     <Box
       sx={{
@@ -1078,13 +1084,14 @@ export function ReplaceAudio({
               onChange={(e) => setVersionNote(e.target.value)}
               disabled={!hasUnversionedRendering}
               size="small"
-              sx={{ mb: 1 }}
+              sx={{ ...bottomControlSx, mb: 1 }}
             />
             <Button
               fullWidth
               color="primary"
               onClick={handleUseThisVersion}
               disabled={!hasUnversionedRendering}
+              sx={bottomControlSx}
             >
               {ts.useThisVersion}
             </Button>
@@ -1102,6 +1109,7 @@ export function ReplaceAudio({
               (renderedBlob !== null && !haveReplacementsChanged)
             }
             onClick={handleRenderClick}
+            sx={bottomControlSx}
           >
             {t.renderReplacements}
           </Button>
