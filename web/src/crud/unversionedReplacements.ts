@@ -29,6 +29,8 @@ export const unversionedReplacements = async (
 ): Promise<Replacement[]> => {
   const replacements = await Promise.all(
     unversionedReplacementRecords(memory, passageId).map(async (r) => {
+      const { selectionStart: start, selectionEnd: end } = r.attributes;
+      if (start == null || end == null) return undefined;
       const mediaId = related(r, 'replacementMediafile') as string;
       const media = findRecord(memory, 'mediafile', mediaId);
       // The file url comes from the server, so it needs the server id.
@@ -44,10 +46,7 @@ export const unversionedReplacements = async (
         title: media?.attributes?.topic ?? '',
         note: media?.attributes?.note ?? '',
         name: media?.attributes?.performedBy ?? '',
-        selection: {
-          start: r.attributes.selectionStart,
-          end: r.attributes.selectionEnd,
-        },
+        selection: { start, end },
         audio,
         versionId: null,
       };

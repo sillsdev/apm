@@ -3,8 +3,8 @@ import { BaseModel, Loaded } from './baseModel';
 
 export interface MediaReplacement extends BaseModel {
   attributes: {
-    selectionStart: number;
-    selectionEnd: number;
+    selectionStart: number | null;
+    selectionEnd: number | null;
     dateCreated: string;
     dateUpdated: string;
     lastModifiedBy: number;

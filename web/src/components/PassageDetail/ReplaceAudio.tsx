@@ -331,6 +331,8 @@ export function ReplaceAudio({
       const copies: Replacement[] = [];
       // One at a time: each save holds its replacement until its upload finishes.
       for (const r of versionedReps) {
+        const { selectionStart: start, selectionEnd: end } = r.attributes;
+        if (start == null || end == null) continue;
         const media = replacementMedia(memory, r.id);
         // The file url comes from the server, so it needs the server id.
         const serverId =
@@ -343,10 +345,7 @@ export function ReplaceAudio({
           title: media?.attributes?.topic ?? '',
           note: media?.attributes?.note ?? '',
           name: media?.attributes?.performedBy ?? '',
-          selection: {
-            start: r.attributes.selectionStart,
-            end: r.attributes.selectionEnd,
-          },
+          selection: { start, end },
           audio,
           versionId: passageAudio.id,
         };
