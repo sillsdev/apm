@@ -1121,6 +1121,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
               <IconButton
                 disabled={!hasLoadedAudio || recording}
                 size="small"
+                title={t.silence}
                 aria-label={`${label} insert silence`}
                 sx={{ ml: '12px !important' }}
                 onClick={handleInsertSilenceClick}
