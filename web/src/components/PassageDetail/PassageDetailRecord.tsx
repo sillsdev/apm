@@ -83,6 +83,7 @@ import {
   IPassageRecordStrings,
   ISharedStrings,
   IWsAudioPlayerStrings,
+  MediaReplacementD,
   PassageD,
 } from '../../model';
 import { TimeRange } from '../../control/formatTime';
@@ -185,10 +186,12 @@ export function PassageDetailRecord() {
     !!passage?.attributes?.unversionedRenderingUrl;
   const vernacularVersionCount = usePassageVernacularVersionCount(passageId);
 
-  const mediaReplacements = useOrbitData('mediareplacement');
+  const mediaReplacements =
+    useOrbitData<MediaReplacementD[]>('mediareplacement');
   const hasUnversionedReplacements = useMemo(
-    () => unversionedReplacementRecords(memory, passageId).length > 0,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () =>
+      unversionedReplacementRecords(memory, passageId, mediaReplacements)
+        .length > 0,
     [memory, passageId, mediaReplacements]
   );
   const deleteUnversionedReplacements = useDeleteUnversionedReplacements();

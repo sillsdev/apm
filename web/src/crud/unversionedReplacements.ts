@@ -11,9 +11,10 @@ import { findRecord, findRecords } from './tryFindRecord';
  */
 export const unversionedReplacementRecords = (
   memory: Memory,
-  passageId: string
+  passageId: string,
+  replacements = findRecords(memory, 'mediareplacement')
 ) =>
-  findRecords(memory, 'mediareplacement').filter(
+  replacements.filter(
     (r) =>
       related(r, 'passage') === passageId &&
       !related(r, 'outputMediafile') &&
