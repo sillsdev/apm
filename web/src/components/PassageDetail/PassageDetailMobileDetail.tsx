@@ -64,6 +64,7 @@ export default function PassageDetailMobileDetail({ recordContent }: Props) {
     tool === ToolSlug.PhraseBackTranslate ||
     tool === ToolSlug.WholeBackTranslate ||
     tool === ToolSlug.ConsultantCheck ||
+    tool === ToolSlug.CarefulSpeech ||
     tool === ToolSlug.Community;
   const { userIsAdmin } = useRole();
   const { canDoSectionStep, permissionsOn } = useStepPermissions();
