@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { shallowEqual, useSelector } from 'react-redux';
-import type { RecordKeyMap } from '@orbit/records';
 import {
   Accordion,
   AccordionDetails,
@@ -21,9 +20,8 @@ import {
 import { ExpandMore, PriorityHigh } from '@mui/icons-material';
 
 import { AudioPlayer, type AudioPlayerHandle } from '../AudioPlayer';
-import { useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
-import { remoteId, useLoadMediaBlob } from '../../crud';
+import { useLoadMediaBlob } from '../../crud';
 import type {
   IAudioReplaceStrings,
   IMainStrings,
@@ -42,7 +40,6 @@ import {
 } from '../../utils/audioUtils';
 
 interface AddReplacementDialogProps {
-  open: boolean;
   /** The original composed passage audio */
   originalComposedAudio: Blob;
   /** The selection range from the parent ReplaceAIPage */
@@ -74,7 +71,6 @@ interface AddReplacementDialogProps {
 }
 
 export default function AddReplacementDialog({
-  open,
   originalComposedAudio,
   selection,
   speaker = '',
@@ -91,16 +87,15 @@ export default function AddReplacementDialog({
   );
   const tm: IMainStrings = useSelector(mainSelector, shallowEqual);
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
-  const [memory] = useGlobal('memory');
   const { recording } = usePassageDetailContext();
   const loadMediaBlob = useLoadMediaBlob();
   const passagePlayerRef = useRef<AudioPlayerHandle>(null);
   const replacementPlayerRef = useRef<AudioPlayerHandle>(null);
 
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(editData?.title ?? '');
   const [titleError, setTitleError] = useState(false);
-  const [note, setNote] = useState('');
-  const [name, setName] = useState('');
+  const [note, setNote] = useState(editData?.note ?? '');
+  const [name, setName] = useState(speaker);
   const [selectedHistory, setSelectedHistory] = useState<{
     id: string;
     audio: Blob;
@@ -109,7 +104,7 @@ export default function AddReplacementDialog({
   const [hasOpenedHistory, setHasOpenedHistory] = useState(false);
   const [replacementAudio, setReplacementAudio] = useState<Blob | null>(null);
   const [appliedReplacementAudio, setAppliedReplacementAudio] =
-    useState<Blob | null>(null);
+    useState<Blob | null>(editData?.audio ?? null);
   const [previewAudio, setPreviewAudio] = useState<Blob | undefined>(
     originalComposedAudio
   );
@@ -123,61 +118,41 @@ export default function AddReplacementDialog({
   // back to original-time before calling replaceAudioSegment.
   // You only need to track the end, since the start can simply be the preview start.
   const [originalSegmentEnd, setOriginalSegmentEnd] = useState<number | null>(
-    null
+    editData ? selection.end : null
   );
 
-  // Reset form state when dialog opens
+  // The parent mounts this dialog only while it is open, so every open
+  // starts from fresh state.
   useEffect(() => {
-    if (open) {
-      setTitle(editData?.title ?? '');
-      setTitleError(false);
-      setNote(editData?.note ?? '');
-      setName(speaker);
-      setSelectedHistory(null);
-      setReplacementAudio(null);
-      setAppliedReplacementAudio(editData?.audio ?? null);
-      setStickySelection(selection);
-      setReplacing(false);
-      setOriginalSegmentEnd(editData ? selection.end : null);
-
-      if (editData) {
-        // Source audio doesn't include the edited replacement, so compose an
-        // initial preview by splicing the replacement into the source audio.
-        replaceAudioSegment(
-          originalComposedAudio,
-          selection.start,
-          selection.end,
-          editData.audio
-        )
-          .then(({ blob, replacementDuration }) => {
-            setPreviewAudio(blob);
-            setStickySelection({
-              start: selection.start,
-              end: selection.start + replacementDuration,
-            });
-          })
-          .catch(() => {
-            // Fallback: show source audio as-is
-            setPreviewAudio(originalComposedAudio);
+    if (editData) {
+      // Source audio doesn't include the edited replacement, so compose an
+      // initial preview by splicing the replacement into the source audio.
+      replaceAudioSegment(
+        originalComposedAudio,
+        selection.start,
+        selection.end,
+        editData.audio
+      )
+        .then(({ blob, replacementDuration }) => {
+          setPreviewAudio(blob);
+          setStickySelection({
+            start: selection.start,
+            end: selection.start + replacementDuration,
           });
-      } else {
-        setPreviewAudio(originalComposedAudio);
-      }
+        })
+        .catch(() => {
+          // Fallback: show source audio as-is
+          setPreviewAudio(originalComposedAudio);
+        });
+    } else {
+      setPreviewAudio(originalComposedAudio);
     }
-  }, [open]);
+  }, []);
 
   const handleHistoryClick = async (media: MediaFileD) => {
-    // The file url comes from the server, so it needs the server id.
-    const serverId = remoteId(
-      'mediafile',
-      media.id,
-      memory.keyMap as RecordKeyMap
-    );
-    if (!serverId) return;
-
     setReplacing(true);
     try {
-      const audio = await loadMediaBlob(serverId);
+      const audio = await loadMediaBlob(media.id);
       // An expired login gives an empty blob.
       if (!audio?.size) return;
       setSelectedHistory({ id: media.id, audio });
@@ -270,7 +245,7 @@ export default function AddReplacementDialog({
 
   return (
     <Dialog
-      open={open}
+      open
       onClose={(_, reason) => reason !== 'backdropClick' && onCancel()}
       disableEscapeKeyDown
       fullWidth

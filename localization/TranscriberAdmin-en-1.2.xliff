@@ -892,7 +892,7 @@
             </context-group>
          </trans-unit>
          <trans-unit id="audioReplace.renderOverwrite">
-            <source>Rendering will overwrite your existing rendered audio.</source>
+            <source>Rendering will discard your previously rendered audio.</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">ReplaceAudio.tsx</context>
@@ -1005,6 +1005,13 @@
          </trans-unit>
          <trans-unit id="audioReplace.toggleToEdit">
             <source>Toggle {0} if you need to go back to editing.</source>
+            <target/>
+            <context-group>
+               <context context-type="sourcefile">ReplaceAudio.tsx</context>
+            </context-group>
+         </trans-unit>
+         <trans-unit id="audioReplace.unsaved">
+            <source>Unsaved</source>
             <target/>
             <context-group>
                <context context-type="sourcefile">ReplaceAudio.tsx</context>

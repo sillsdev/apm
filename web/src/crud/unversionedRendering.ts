@@ -1,9 +1,7 @@
 import type Memory from '@orbit/memory';
-import { RecordKeyMap } from '@orbit/records';
 
 import { useGlobal } from '../context/useGlobal';
 import { MediaFileD, PassageD } from '../model';
-import { remoteId } from './remoteId';
 import { findRecord, findRecords } from './tryFindRecord';
 import { useLoadMediaBlob } from './useLoadMediaBlob';
 
@@ -13,14 +11,19 @@ import { useLoadMediaBlob } from './useLoadMediaBlob';
 export const audioUrlWithoutSignature = (media: MediaFileD | undefined) =>
   media?.attributes?.audioUrl?.split('?')[0] ?? null;
 
+/** The url of the passage's unversioned rendering, if it has one. */
+export const unversionedRenderingUrl = (memory: Memory, passageId: string) => {
+  const passage = findRecord(memory, 'passage', passageId) as
+    PassageD | undefined;
+  return passage?.attributes?.unversionedRenderingUrl;
+};
+
 /** The media file of the passage's unversioned rendering, if it has one. */
 export const unversionedRenderingMedia = (
   memory: Memory,
   passageId: string
 ) => {
-  const passage = findRecord(memory, 'passage', passageId) as
-    PassageD | undefined;
-  const url = passage?.attributes?.unversionedRenderingUrl;
+  const url = unversionedRenderingUrl(memory, passageId);
   if (!url) return undefined;
   return (findRecords(memory, 'mediafile') as MediaFileD[]).find(
     (m) => audioUrlWithoutSignature(m) === url
@@ -35,12 +38,5 @@ export const useUnversionedRenderingBlob = (passageId: string) => {
   const [memory] = useGlobal('memory');
   const loadMediaBlob = useLoadMediaBlob();
 
-  return async (): Promise<Blob | undefined> => {
-    const rendering = unversionedRenderingMedia(memory, passageId);
-    // The file url comes from the server, so it needs the server id.
-    const serverId =
-      rendering &&
-      remoteId('mediafile', rendering.id, memory.keyMap as RecordKeyMap);
-    return loadMediaBlob(serverId);
-  };
+  return () => loadMediaBlob(unversionedRenderingMedia(memory, passageId)?.id);
 };

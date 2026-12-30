@@ -148,7 +148,7 @@ describe('useAudioAi', () => {
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(TokenContext.Provider, { value: token }, children);
     const { result } = renderHook(() => useAudioAi(), { wrapper });
-    const onStarted = jest.fn();
+    const onStarted = jest.fn<(taskId: string) => void>();
 
     await act(async () => {
       await result.current.requestAudioAi({
@@ -202,7 +202,57 @@ describe('useAudioAi', () => {
       expect(file.name).toBe('task1.wav');
     });
 
-    it('times out a job that started more than the time limit ago on its first check', async () => {
+    it('returns a result that finished more than the time limit ago', async () => {
+      jest
+        .mocked(axiosGet)
+        .mockResolvedValueOnce({ message: 'https://s3.example/task1.wav' });
+      jest.mocked(loadBlobAsync).mockResolvedValueOnce(new Blob(['done']));
+      const cb = jest.fn();
+      const { result } = renderHook(() => useAudioAi());
+
+      await act(async () =>
+        result.current.resumeAudioAi({
+          func: AudioAiFunc.infillingReplace,
+          cancelRef: { current: false },
+          cb,
+          taskId: 'task1',
+          startedAt: Date.now() - S3_POLL_MAX_WAIT_MS - 1,
+        })
+      );
+
+      expect(cb).toHaveBeenCalledWith(expect.any(File));
+    });
+
+    it('checks again after the connection drops', async () => {
+      jest
+        .mocked(axiosGet)
+        .mockRejectedValueOnce(new Error('Network Error'))
+        .mockResolvedValueOnce({ message: 'https://s3.example/task1.wav' });
+      jest.mocked(loadBlobAsync).mockResolvedValueOnce(new Blob(['done']));
+      const cb = jest.fn();
+      const { result } = renderHook(() => useAudioAi());
+
+      await act(async () =>
+        result.current.resumeAudioAi({
+          func: AudioAiFunc.infillingReplace,
+          cancelRef: { current: false },
+          cb,
+          taskId: 'task1',
+          startedAt: Date.now(),
+        })
+      );
+      expect(cb).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+
+      expect(cb).toHaveBeenCalledTimes(1);
+      expect(cb).toHaveBeenCalledWith(expect.any(File));
+    });
+
+    it('times out a job with no result that started more than the time limit ago', async () => {
+      jest.mocked(axiosGet).mockResolvedValueOnce({ message: '' });
       const cb = jest.fn();
       const { result } = renderHook(() => useAudioAi());
 
@@ -220,7 +270,6 @@ describe('useAudioAi', () => {
       });
 
       expect(cb).toHaveBeenCalledWith(expect.any(AudioAiTimeoutError));
-      expect(axiosGet).not.toHaveBeenCalled();
     });
   });
 });

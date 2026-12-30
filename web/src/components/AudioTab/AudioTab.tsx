@@ -20,6 +20,7 @@ import { UnsavedContext } from '../../context/UnsavedContext';
 import { useGlobal } from '../../context/useGlobal';
 import {
   getMediaInPlans,
+  useClearUnversionedReplacements,
   usePlan,
   remoteIdGuid,
   VernacularTag,
@@ -80,6 +81,7 @@ export function AudioTab() {
   const inProcess = useRef<boolean>(false);
   const [speaker, setSpeaker] = useState('');
   const { attachPassage, detachPassage } = useMediaAttach();
+  const clearUnversionedReplacements = useClearUnversionedReplacements();
   const [refresh, setRefresh] = useState(0);
   const cloudSync = useRef(false);
 
@@ -124,6 +126,7 @@ export function AudioTab() {
         plan,
         mediaId
       );
+      await clearUnversionedReplacements(pdata[pRow].passageId);
     };
     const total = Object.keys(map).length;
     let n = 0;

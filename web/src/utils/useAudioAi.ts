@@ -6,7 +6,9 @@ import { AxiosResponse, HttpStatusCode } from 'axios';
 import { uploadFile } from '../store/upload/actions';
 import { useContext, useRef } from 'react';
 import { TokenContext } from '../context/TokenProvider';
+import { isRetryableError } from './httpError';
 import { loadBlobAsync } from './loadBlob';
+import { toError } from './toError';
 import { MediaFileAttributes } from '../model/mediafile';
 import { runWithUploadRetries } from '../store/upload/uploadRetry';
 import {
@@ -43,8 +45,8 @@ export interface IRequestAudio {
   /** Body posted to `aero/{func}/fromfile`; the upload is stored as `file.name`. */
   payload: Record<string, unknown>;
   cb: (file: File | Error) => void;
-  /** Called with the job's id once the server accepts the job. */
-  onStarted?: (taskId: string) => void;
+  /** Called with the job's id once the server accepts the job. If it rejects, `cb` gets the error. */
+  onStarted?: (taskId: string) => void | Promise<void>;
 }
 
 /** A job running on the server, and when it started. */
@@ -89,13 +91,13 @@ export const useAudioAi = (): AudioAIResult => {
       throw new Error('AI result file empty ' + task.taskId);
   };
 
+  const pastTimeLimit = (task: fileTask): boolean =>
+    Date.now() - task.pollStartedAt > S3_POLL_MAX_WAIT_MS;
+
   const checkAsS3 = async (
     func: AudioAiFunc,
     task: fileTask
   ): Promise<File | undefined> => {
-    if (Date.now() - task.pollStartedAt > S3_POLL_MAX_WAIT_MS) {
-      throw new AudioAiTimeoutError();
-    }
     task.polling = true;
     let result: unknown;
     try {
@@ -120,6 +122,8 @@ export const useAudioAi = (): AudioAIResult => {
         if (returnAsS3List.current.indexOf(task) >= 0) task.validating = false;
       }
     }
+    // Checked after asking: the job may have finished while the page was closed.
+    if (pastTimeLimit(task)) throw new AudioAiTimeoutError();
     return undefined;
   };
 
@@ -136,9 +140,12 @@ export const useAudioAi = (): AudioAIResult => {
           filetask.cb(cancelled);
           cleanupS3(filetask);
         }
-      } catch (error: unknown) {
-        logError(Severity.error, errorReporter, error as Error);
-        filetask.cb(error as Error);
+      } catch (err: unknown) {
+        const error = toError(err);
+        // A dropped connection doesn't stop the job, so check again next tick.
+        if (isRetryableError(error) && !pastTimeLimit(filetask)) return;
+        logError(Severity.error, errorReporter, error);
+        filetask.cb(error);
         cleanupS3(filetask);
       }
     });
@@ -219,11 +226,11 @@ export const useAudioAi = (): AudioAIResult => {
       .then(() => {
         if (!cancelRef.current)
           axiosPost(`aero/${func}/fromfile`, payload)
-            .then((nrresponse) => {
+            .then(async (nrresponse) => {
               const response = nrresponse as AxiosResponse;
               if (response.status === HttpStatusCode.Ok) {
                 const taskId = response.data ?? '';
-                onStarted?.(taskId);
+                await onStarted?.(taskId);
                 track(func, cb, cancelRef, { taskId, startedAt: Date.now() });
               } else cb(new Error(response.statusText));
             })

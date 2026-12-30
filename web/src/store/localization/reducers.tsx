@@ -171,7 +171,7 @@ const initialState = {
 			"notePlaceholder": "Add an optional note for this version...",
 			"previousReplacements": "Previous Replacements",
 			"renderFailed": "Rendering failed. Please try again.",
-			"renderOverwrite": "Rendering will overwrite your existing rendered audio.",
+			"renderOverwrite": "Rendering will discard your existing rendered audio.",
 			"renderReplacements": "Render Replacements",
 			"renderWait": "Rendering may take a couple minutes. Please stay on this page.",
 			"replaceAi": "Replace (AI)",
@@ -188,6 +188,7 @@ const initialState = {
 			"tapToAdd": "Tap + to add replacement here",
 			"title": "Title",
 			"toggleToEdit": "Toggle {0} if you need to go back to editing.",
+			"unsaved": "Unsaved",
 		}
 	}),
 	"burrito": new LocalizedStrings({

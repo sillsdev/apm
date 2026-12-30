@@ -2,12 +2,13 @@ import React, {
   forwardRef,
   useContext,
   useEffect,
+  useEffectEvent,
   useImperativeHandle,
   useRef,
   useState,
 } from 'react';
 import WaveSurfer from 'wavesurfer.js';
-import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions';
+import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions';
 import ZoomPlugin from 'wavesurfer.js/dist/plugins/zoom';
 import MinimapPlugin from 'wavesurfer.js/dist/plugins/minimap';
 import {
@@ -330,13 +331,6 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     useEffect(() => {
       stickySelectionRef.current = stickySelection;
     }, [stickySelection]);
-    const shouldStopAfterStickySelectionRef = useRef(
-      shouldStopAfterStickySelection
-    );
-    useEffect(() => {
-      shouldStopAfterStickySelectionRef.current =
-        shouldStopAfterStickySelection;
-    }, [shouldStopAfterStickySelection]);
     const highlightsRef = useRef(highlights);
     useEffect(() => {
       highlightsRef.current = highlights;
@@ -516,6 +510,30 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       },
     }));
 
+    // Stop playback at sticky/regular selection end and seek back to start.
+    const stopAtSelectionEnd = useEffectEvent(
+      (time: number, playStartTime: number) => {
+        const ws = wsRef.current;
+        if (!ws) return;
+        const sel =
+          shouldStopAfterStickySelection && stickySelection
+            ? stickySelection
+            : enableDragSelection
+              ? selection
+              : null;
+        if (
+          ws.isPlaying() &&
+          sel &&
+          time >= sel.end &&
+          playStartTime < sel.end
+        ) {
+          audioManager.pause();
+          ws.setTime(sel.start);
+          setCurrentTime(sel.start);
+        }
+      }
+    );
+
     /* ----- Init WaveSurfer ----- */
     useEffect(() => {
       if (!containerRef.current) return;
@@ -666,24 +684,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       });
       ws.on('timeupdate', (time) => {
         setCurrentTime(time);
-        // Stop playback at sticky/regular selection end and seek back to start.
-        const sel =
-          shouldStopAfterStickySelectionRef.current &&
-          stickySelectionRef.current
-            ? stickySelectionRef.current
-            : enableDragSelection
-              ? selectionRef.current
-              : null;
-        if (
-          ws.isPlaying() &&
-          sel &&
-          time >= sel.end &&
-          playStartTime < sel.end
-        ) {
-          audioManager.pause();
-          ws.setTime(sel.start);
-          setCurrentTime(sel.start);
-        }
+        stopAtSelectionEnd(time, playStartTime);
       });
 
       return () => {
@@ -696,140 +697,134 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    // --- Region events (drag-selection) ---
+    const handleRegionCreated = useEffectEvent((region: Region) => {
+      if (region.start === region.end) return; // marker, ignore
+      if (programmaticRef.current) return;
+
+      // Remove other non-marker regions (single-selection mode)
+      regionsRef.current?.getRegions().forEach((r) => {
+        if (r.id !== region.id && r.start !== r.end) r.remove();
+      });
+      const sel = { start: region.start, end: region.end };
+      setSelection(sel);
+      fireSelectionChange(sel, 'user');
+      wsRef.current?.setTime(region.start);
+    });
+    const handleRegionUpdated = useEffectEvent((region: Region) => {
+      const sel = { start: region.start, end: region.end };
+      setSelection(sel);
+      fireSelectionChange(sel, 'user');
+      wsRef.current?.setTime(region.start);
+    });
+    // --- Waveform click ---
+    const handleWaveformClick = useEffectEvent(() => {
+      if (!isSelectionSticky) {
+        // Clear selection regions (but not when initialSelection is set)
+        regionsRef.current?.getRegions().forEach((r) => {
+          if (r.start !== r.end) r.remove();
+        });
+        setSelection(null);
+        fireSelectionChange(null, 'user');
+      }
+    });
+    // --- Waveform double-click: select the entire clip ---
+    const handleWaveformDoubleClick = useEffectEvent(() => {
+      if (!selectAllOnDoubleClick) return;
+      const dur = wsRef.current?.getDuration();
+      if (!dur) return;
+      applySelection({ start: 0, end: dur });
+    });
     useEffect(() => {
       const ws = wsRef.current;
       const wsRegions = regionsRef.current;
       if (!ws || !wsRegions) return;
 
       const offs = [
-        // --- Region events (drag-selection) ---
-        wsRegions.on('region-created', (region) => {
-          if (region.start === region.end) return; // marker, ignore
-          if (programmaticRef.current) return;
-
-          // Remove other non-marker regions (single-selection mode)
-          wsRegions.getRegions().forEach((r) => {
-            if (r.id !== region.id && r.start !== r.end) r.remove();
-          });
-          const sel = { start: region.start, end: region.end };
-          setSelection(sel);
-          fireSelectionChange(sel, 'user');
-          ws.setTime(region.start);
-        }),
-        wsRegions.on('region-updated', (region) => {
-          const sel = { start: region.start, end: region.end };
-          setSelection(sel);
-          fireSelectionChange(sel, 'user');
-          ws.setTime(region.start);
-        }),
-        // --- Waveform click ---
-        ws.on('click', () => {
-          if (!isSelectionSticky) {
-            // Clear selection regions (but not when initialSelection is set)
-            wsRegions.getRegions().forEach((r) => {
-              if (r.start !== r.end) r.remove();
-            });
-            setSelection(null);
-            fireSelectionChange(null, 'user');
-          }
-        }),
+        wsRegions.on('region-created', (region) => handleRegionCreated(region)),
+        wsRegions.on('region-updated', (region) => handleRegionUpdated(region)),
+        ws.on('click', () => handleWaveformClick()),
+        ws.on('dblclick', () => handleWaveformDoubleClick()),
       ];
-      // --- Waveform double-click: select the entire clip ---
-      if (selectAllOnDoubleClick) {
-        offs.push(
-          ws.on('dblclick', () => {
-            const dur = ws.getDuration();
-            if (!dur) return;
-            applySelection({ start: 0, end: dur });
-          })
-        );
-      }
       return () => offs.forEach((off) => off());
-      // Only onSelectionChange changes what fireSelectionChange and applySelection do.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [onSelectionChange]);
-
-    /* ----- Playback position: resubscribed so it calls the current onTimeUpdate ----- */
+    }, []);
+    /* ----- Playback position ----- */
+    const reportTime = useEffectEvent((time: number) => onTimeUpdate?.(time));
     useEffect(() => {
       const ws = wsRef.current;
-      if (!ws || !onTimeUpdate) return;
+      if (!ws) return;
       // Report the player's position, not the event's: stopping at the
       // selection end may already have moved it back to the selection start.
-      return ws.on('timeupdate', () => onTimeUpdate(ws.getCurrentTime()));
-    }, [onTimeUpdate]);
-
-    /* ----- End of clip: resubscribed so it calls the current onFinish ----- */
+      return ws.on('timeupdate', () => reportTime(ws.getCurrentTime()));
+    }, []);
+    /* ----- End of clip ----- */
+    const notifyFinish = useEffectEvent(() => onFinish?.());
     useEffect(() => {
       const ws = wsRef.current;
-      if (!ws || !onFinish) return;
-      return ws.on('finish', onFinish);
-    }, [onFinish]);
+      if (!ws) return;
+      return ws.on('finish', () => notifyFinish());
+    }, []);
+    /* ----- Decode ----- */
+    const handleDecode = useEffectEvent((d: number) => {
+      const ws = wsRef.current;
+      if (!ws || d < 0.01) {
+        return;
+      }
+      setDuration(d);
+      onReady?.(d);
+      onSizeChange?.(
+        estimateSize({
+          seconds: d,
+          channels: ws.getDecodedData()?.numberOfChannels ?? 1,
+          saveAsWav,
+          recording,
+          audioBytes: internalAudio?.size,
+          limitMb,
+        })
+      );
+      if (recording) return;
+      if (stickySelectionRef.current && ws.options.minPxPerSec < 20)
+        ws.zoom(20);
+
+      if (!regionsRef.current) return;
+
+      // Clear any pre-existing regions
+      regionsRef.current.getRegions().forEach((r) => {
+        r.remove();
+      });
+
+      // Preserve previous selection
+      const prevSelection = selectionRef.current;
+      if (prevSelection) {
+        programmaticRef.current = true;
+        regionsRef.current.addRegion({
+          start: prevSelection.start,
+          end: prevSelection.end,
+          color:
+            prevSelection.start === prevSelection.end
+              ? waveformColors.pointSelection
+              : undefined,
+        });
+        programmaticRef.current = false;
+        ws.setTime(prevSelection.start);
+      }
+
+      // Re-add static markers
+      for (const m of markersRef.current) {
+        regionsRef.current.addRegion({
+          start: m.time,
+          drag: false,
+          resize: false,
+          color: m.color ?? waveformColors.marker,
+        });
+      }
+    });
 
     useEffect(() => {
       const ws = wsRef.current;
       if (!ws) return;
-      return ws.on('decode', (d) => {
-        if (d < 0.01) {
-          return;
-        }
-        setDuration(d);
-        onReady?.(d);
-        onSizeChange?.(
-          estimateSize({
-            seconds: d,
-            channels: ws.getDecodedData()?.numberOfChannels ?? 1,
-            saveAsWav,
-            recording,
-            audioBytes: internalAudio?.size,
-            limitMb,
-          })
-        );
-        if (recording) return;
-        if (stickySelectionRef.current && ws.options.minPxPerSec < 20)
-          ws.zoom(20);
-
-        if (!regionsRef.current) return;
-
-        // Clear any pre-existing regions
-        regionsRef.current.getRegions().forEach((r) => {
-          r.remove();
-        });
-
-        // Preserve previous selection
-        const prevSelection = selectionRef.current;
-        if (prevSelection) {
-          programmaticRef.current = true;
-          regionsRef.current.addRegion({
-            start: prevSelection.start,
-            end: prevSelection.end,
-            color:
-              prevSelection.start === prevSelection.end
-                ? waveformColors.pointSelection
-                : undefined,
-          });
-          programmaticRef.current = false;
-          ws.setTime(prevSelection.start);
-        }
-
-        // Re-add static markers
-        for (const m of markersRef.current) {
-          regionsRef.current.addRegion({
-            start: m.time,
-            drag: false,
-            resize: false,
-            color: m.color ?? waveformColors.marker,
-          });
-        }
-      });
-    }, [
-      recording,
-      onReady,
-      onSizeChange,
-      saveAsWav,
-      internalAudio,
-      limitMb,
-      waveformColors,
-    ]);
+      return ws.on('decode', (d) => handleDecode(d));
+    }, [internalAudio]);
 
     /* ----- Sync audio source ----- */
     useEffect(() => {
@@ -881,23 +876,25 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
     }, [markerKey]);
 
     /* ----- Fire onWaveformClick (alongside the click handler) ----- */
+    const reportWaveformClick = useEffectEvent((relX: number) => {
+      const ws = wsRef.current;
+      if (!ws || !onWaveformClick) return;
+      const duration = ws.getDuration();
+      const waveformWidth = ws.getWrapper().getBoundingClientRect().width;
+
+      const marker = nearestMarkerWithin(
+        markersRef.current ?? [],
+        relX,
+        duration,
+        waveformWidth
+      );
+      onWaveformClick(relX * duration, marker);
+    });
     useEffect(() => {
-      if (!onWaveformClick) return;
       const ws = wsRef.current;
       if (!ws) return;
-      return ws.on('click', (relX: number) => {
-        const duration = ws.getDuration();
-        const waveformWidth = ws.getWrapper().getBoundingClientRect().width;
-
-        const marker = nearestMarkerWithin(
-          markersRef.current ?? [],
-          relX,
-          duration,
-          waveformWidth
-        );
-        onWaveformClick(relX * duration, marker);
-      });
-    }, [onWaveformClick]);
+      return ws.on('click', (relX: number) => reportWaveformClick(relX));
+    }, []);
 
     const hasLoadedAudio = duration > 0;
 
@@ -1121,6 +1118,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
               <IconButton
                 disabled={!hasLoadedAudio || recording}
                 size="small"
+                title={t.silence}
                 aria-label={`${label} insert silence`}
                 sx={{ ml: '12px !important' }}
                 onClick={handleInsertSilenceClick}

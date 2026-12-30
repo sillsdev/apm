@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { shallowEqual, useSelector } from 'react-redux';
 import type Memory from '@orbit/memory';
-import { RecordKeyMap } from '@orbit/records';
 import {
   Box,
   Button,
@@ -31,6 +30,7 @@ import UndoIcon from '@mui/icons-material/Undo';
 import {
   IAudioReplaceStrings,
   IMainStrings,
+  IMediaTitleStrings,
   ISharedStrings,
   Replacement,
 } from '../../model';
@@ -39,47 +39,48 @@ import { MediaReplacementD } from '../../model/mediareplacement';
 import {
   audioReplaceSelector,
   mainSelector,
+  mediaTitleSelector,
   sharedSelector,
 } from '../../selector';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
-import { useGlobal } from '../../context/useGlobal';
+import { useGetGlobal, useGlobal } from '../../context/useGlobal';
 import { AlertSeverity, useSnackBar } from '../../hoc/SnackBar';
 import { useOrbitData } from '../../hoc/useOrbitData';
 import {
   getVernacularMediaRec,
-  mediaReplacementsForPlans,
   originalReplacementIds,
   related,
-  remoteId,
+  unversionedRenderingUrl,
   unversionedReplacements,
   useAssociateReplacementsWithVersion,
   useAttachRendering,
+  useClearUnversionedReplacements,
   useDeleteReplacement,
   useDeleteUnversionedReplacements,
   useDiscardUnversionedRendering,
   useLoadMediaBlob,
   useSaveRendering,
   useSaveReplacement,
+  useSaveUnversionedReplacements,
   useUnversionedRenderingBlob,
   useUpdateReplacement,
+  versionReplacements,
 } from '../../crud';
 import { findRecord } from '../../crud/tryFindRecord';
-import {
-  storedInfillingTask,
-  useInfillingTaskSave,
-} from '../../crud/infillingTask';
-import { blobToBase64, useMyNavigate } from '../../utils';
+import { useRenderReplacements } from '../../crud/useRenderReplacements';
+import { useMobile, useMyNavigate } from '../../utils';
+import { infoMsg } from '../../utils/infoMsg';
+import { logError, Severity } from '../../utils/logErrorService';
 import { toError } from '../../utils/toError';
 import { AudioPlayer, type AudioPlayerHandle } from '../AudioPlayer';
 import AddReplacementDialog from './AddReplacementDialog';
 import { formatTime } from '../../control/formatTime';
-import { extensionFromAudioContentType } from '../../utils/mimeTypes';
-import { composeReplacements, toWav } from '../../utils/audioUtils';
+import { composeReplacements } from '../../utils/audioUtils';
 import {
-  AudioAiFunc,
-  type IRequestAudio,
-  useAudioAi,
-} from '../../utils/useAudioAi';
+  composedToOriginalTime,
+  type OffsetEntry,
+  originalToComposedTime,
+} from '../../utils/composedTime';
 import { AudioAiError, AudioAiErrorCode } from '../../utils/audioAiError';
 
 interface IProps {
@@ -92,10 +93,15 @@ interface IProps {
 
 type UndoEntry = { type: 'edit' | 'delete'; before: Replacement };
 
-interface OffsetEntry {
-  composedStart: number;
-  composedEnd: number;
-  offset: number;
+/** The rendered audio: the unversioned rendering or an AI-rendered active version. */
+interface Rendering {
+  audio: Blob;
+  isUnversioned: boolean;
+}
+
+interface RenderedAudio {
+  rendering: Rendering | null;
+  replacements: Replacement[];
 }
 
 const sameReplacementContent = (a: Replacement, b: Replacement) =>
@@ -117,43 +123,6 @@ const replacementMedia = (memory: Memory, replacementId: string) =>
     ) ?? ''
   ) as MediaFileD | undefined;
 
-/** Map a time in composed-audio space back to original-passage time. */
-function composedToOriginalTime(t: number, offsetMap: OffsetEntry[]): number {
-  let prevOffset = 0;
-  for (const entry of offsetMap) {
-    if (t < entry.composedStart) return t - prevOffset;
-    if (t < entry.composedEnd) return entry.composedStart - prevOffset;
-    prevOffset = entry.offset;
-  }
-  return t - prevOffset;
-}
-
-/** Map a time in original-passage space to composed-audio time. */
-function originalToComposedTime(t: number, offsetMap: OffsetEntry[]): number {
-  let prevOffset = 0;
-  for (const entry of offsetMap) {
-    const originalStart = entry.composedStart - prevOffset;
-    if (t <= originalStart) return t + prevOffset;
-    prevOffset = entry.offset;
-  }
-  return t + prevOffset;
-}
-
-/** The replacements as the rendering job takes them. */
-const buildReplacementPayloads = (reps: Replacement[]) =>
-  Promise.all(
-    reps.map(async (r) => {
-      const format = extensionFromAudioContentType(r.audio.type) ?? 'wav';
-      const dataUrl = (await blobToBase64(r.audio)) as string;
-      return {
-        start: r.selection.start,
-        end: r.selection.end,
-        audio_format: format,
-        audio_base64: dataUrl.split(',')[1],
-      };
-    })
-  );
-
 export function ReplaceAudio({
   passageId,
   speaker,
@@ -168,9 +137,13 @@ export function ReplaceAudio({
   );
   const tm: IMainStrings = useSelector(mainSelector, shallowEqual);
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
+  const tt: IMediaTitleStrings = useSelector(mediaTitleSelector, shallowEqual);
   const { setHideOverlay: setHideMobileHeader } = usePassageDetailContext();
+  const { isMobile } = useMobile();
   const [memory] = useGlobal('memory');
-  const [globalBusy, setGlobalBusy] = useGlobal('importexportBusy');
+  const [errorReporter] = useGlobal('errorReporter');
+  const getGlobal = useGetGlobal();
+  const [, setGlobalBusy] = useGlobal('importexportBusy');
   const [, setBusyMessage] = useGlobal('busyMessage');
   const passageAudio = getVernacularMediaRec(passageId, memory) as MediaFileD;
   const renderSourceId = related(passageAudio, 'renderSourceMedia') as
@@ -179,22 +152,25 @@ export function ReplaceAudio({
   const deleteReplacement = useDeleteReplacement();
   const deleteUnversionedReplacements = useDeleteUnversionedReplacements();
   const discardUnversionedRendering = useDiscardUnversionedRendering();
+  const clearUnversionedReplacements = useClearUnversionedReplacements();
   const associateReplacementsWithVersion =
     useAssociateReplacementsWithVersion();
   const mediaReplacements =
     useOrbitData<MediaReplacementD[]>('mediareplacement');
+  const { uploadRecordings, saveUnversionedReplacements } =
+    useSaveUnversionedReplacements(passageId);
   const saveReplacement = useSaveReplacement(passageId);
   const saveRendering = useSaveRendering(passageId);
   const attachRendering = useAttachRendering(passageId);
   const loadMediaBlob = useLoadMediaBlob();
   const loadUnversionedRendering = useUnversionedRenderingBlob(passageId);
-  const { requestAudioAi, resumeAudioAi } = useAudioAi();
-  const saveInfillingTask = useInfillingTaskSave();
 
   const { showMessage } = useSnackBar();
   const playerRef = useRef<AudioPlayerHandle>(null);
   // Set when the page closes, so a running rendering stops being polled; the job keeps running on the server.
   const pageClosedRef = useRef(false);
+  const { savedJob, clearJob, requestRendering, resumeRendering } =
+    useRenderReplacements(passageAudio?.id, pageClosedRef);
   // This is the renderSource version, if present; otherwise, the passage version
   const [sourceBlob, setSourceBlob] = useState<Blob | null>(null);
   const [menuAnchorEl, setMenuAnchorEl] = useState<null | HTMLElement>(null);
@@ -207,11 +183,10 @@ export function ReplaceAudio({
   const [saving, setSaving] = useState(false);
   const [editingReplacement, setEditingReplacement] =
     useState<Replacement | null>(null);
-  const [renderedBlob, setRenderedBlob] = useState<Blob | null>(null);
+  const [renderedBlob, setRenderedBlob] = useState<Rendering | null>(null);
   const [showRendered, setShowRendered] = useState(false);
-  const [hasUnversionedRendering, setHasUnversionedRendering] = useState(false);
-  // The active replacements are not necessarily what's saved in the DB, though they often are. They are the Reset target.
-  // If you have unversioned replacements and an unversioned rendering, where DB changes happen immediately, if you edit the replacements, how do you Reset?
+  // The Reset target: the replacements the rendering was made from or, without
+  // rendered audio, those that the page loaded with.
   const [activeReplacements, setActiveReplacements] = useState<Replacement[]>(
     []
   );
@@ -256,23 +231,53 @@ export function ReplaceAudio({
     );
   }, [replacements, activeReplacements]);
 
-  // If they have rendered but unversioned audio, but the replacements have changed since that rendering, it would be very strange to
-  // exit and return to a rendered audio that doesn't match the set of replacements, especially if the rendering is unversioned.
-  // If you have unversioned replacements and an unversioned rendering, where DB changes happen immediately, if you edit the replacements, you can't Reset
-  const shouldGuardNavigation =
-    !!renderedBlob && haveReplacementsChanged && !globalBusy;
+  const hasUnsavedChanges = !!renderedBlob && haveReplacementsChanged;
+
+  /** Loads an AI-rendered version and the replacements it was made from. */
+  const loadRenderedVersion = async (audio: Blob): Promise<RenderedAudio> => {
+    const sourceReplacements = await versionReplacements(
+      memory,
+      passageId,
+      passageAudio.id,
+      loadMediaBlob
+    );
+    // Unversioned replacements from mid-session cannot be preserved after
+    // a rendering is already present.
+    await clearUnversionedReplacements(passageId);
+    return {
+      rendering: { audio, isUnversioned: false },
+      replacements: sourceReplacements,
+    };
+  };
+
+  const loadSaved = async (
+    activeAudio: Blob,
+    jobIsRunning: boolean
+  ): Promise<RenderedAudio> => {
+    const loadUnversioned = () =>
+      unversionedReplacements(memory, passageId, loadMediaBlob);
+
+    if (jobIsRunning)
+      return { rendering: null, replacements: await loadUnversioned() };
+
+    if (unversionedRenderingUrl(memory, passageId)) {
+      const audio = await loadUnversionedRendering();
+      return {
+        rendering: audio ? { audio, isUnversioned: true } : null,
+        replacements: await loadUnversioned(),
+      };
+    }
+
+    if (renderSourceId) return loadRenderedVersion(activeAudio);
+
+    return { rendering: null, replacements: await loadUnversioned() };
+  };
 
   // Load passage audio, rendered audio, and existing replacements
   const loadInitial = async (cancelled: () => boolean) => {
     setBusy('');
 
-    // The file url comes from the server, so it needs the server id.
-    const activeServerId = remoteId(
-      'mediafile',
-      passageAudio.id,
-      memory.keyMap as RecordKeyMap
-    );
-    const activeAudio = await loadMediaBlob(activeServerId);
+    const activeAudio = await loadMediaBlob(passageAudio.id);
     if (cancelled()) return;
     if (!activeAudio) {
       showMessage(ts.fileNotFound);
@@ -282,12 +287,7 @@ export function ReplaceAudio({
     // If the active version is AI-rendered, the source is its source version; otherwise, use the raw passage audio
     let source = activeAudio;
     if (renderSourceId) {
-      const sourceServerId = remoteId(
-        'mediafile',
-        renderSourceId,
-        memory.keyMap as RecordKeyMap
-      );
-      const renderSource = await loadMediaBlob(sourceServerId);
+      const renderSource = await loadMediaBlob(renderSourceId);
       if (!renderSource) {
         showMessage(ts.fileNotFound);
         return;
@@ -297,86 +297,27 @@ export function ReplaceAudio({
 
     setVersionNote(passageAudio?.attributes?.note ?? '');
 
-    // If there's an unversioned blob, that's the latest; otherwise, if the active version is AI-rendered, use that
-    const unversionedBlob = await loadUnversionedRendering();
-    const renderedBlob =
-      unversionedBlob ?? (renderSourceId ? activeAudio : null);
-    setRenderedBlob(renderedBlob);
-    setHasUnversionedRendering(!!unversionedBlob);
+    const currentJob = savedJob();
+    const rendering = await loadSaved(activeAudio, !!currentJob);
+    setRenderedBlob(rendering.rendering);
+    setActiveReplacements(rendering.replacements);
+    setReplacements(rendering.replacements);
 
     // If there is an AI rendering, and the user has no selection being imported, show the rendering
-    if (!!renderedBlob && !initialSelection) {
-      setShowRendered(true);
-    }
+    if (rendering.rendering && !initialSelection) setShowRendered(true);
 
-    const unversioned = await unversionedReplacements(
-      memory,
-      passageId,
-      loadMediaBlob
-    );
-    let replacements = unversioned;
-    if (unversioned.length > 0) {
-      setReplacements(unversioned);
-      setActiveReplacements(unversioned);
-    } else {
-      // No unversioned replacements — make unversioned copies of active replacements
-      // Copy each replacement as unversioned (no versionId)
-      const versionedReps = mediaReplacementsForPlans(memory).filter(
-        (r) =>
-          related(r, 'passage') === passageId &&
-          related(r, 'outputMediafile') === passageAudio?.id
-      );
-      const active: Replacement[] = [];
-      const copies: Replacement[] = [];
-      // One at a time: each save holds its replacement until its upload finishes.
-      for (const r of versionedReps) {
-        const media = replacementMedia(memory, r.id);
-        // The file url comes from the server, so it needs the server id.
-        const serverId =
-          media &&
-          remoteId('mediafile', media.id, memory.keyMap as RecordKeyMap);
-        const audio = await loadMediaBlob(serverId);
-        if (!audio) continue;
-        const replacement: Replacement = {
-          id: r.id,
-          title: media?.attributes?.topic ?? '',
-          note: media?.attributes?.note ?? '',
-          name: media?.attributes?.performedBy ?? '',
-          selection: {
-            start: r.attributes.selectionStart,
-            end: r.attributes.selectionEnd,
-          },
-          audio,
-          versionId: passageAudio.id,
-        };
-        active.push(replacement);
-        const copy = { ...replacement, versionId: null };
-        const id = await saveReplacement(copy);
-        if (id) copies.push({ ...copy, id });
-      }
-
-      replacements = copies;
-      setReplacements(copies);
-      setActiveReplacements(active);
-    }
-
-    const composed = await composeReplacements(source, replacements);
+    const composed = await composeReplacements(source, rendering.replacements);
     setComposedAudio(composed.blob);
     setHighlights(composed.highlights);
     offsetMapRef.current = composed.offsetMap;
     // Set last: the page counts as loading until sourceBlob is set.
     setSourceBlob(source);
 
-    const currentJobExists = storedInfillingTask(passageAudio);
-    if (currentJobExists) {
-      waitForRendering(replacements, async (cb) =>
-        resumeAudioAi({
-          func: AudioAiFunc.infillingReplace,
-          cancelRef: pageClosedRef,
-          cb,
-          ...currentJobExists,
-        })
-      );
+    if (currentJob) {
+      waitForRendering(async () => ({
+        audio: await resumeRendering(currentJob),
+        madeFrom: rendering.replacements,
+      }));
     } else setBusy(null);
   };
 
@@ -416,15 +357,8 @@ export function ReplaceAudio({
     };
   }, [replacements]);
 
-  const confirmExit = async () => {
+  const confirmExit = () => {
     setConfirmExitOpen(false);
-    // If you have an unversioned rendering, reset to those replacements;
-    // otherwise, you can delete your working copy
-    if (hasUnversionedRendering) {
-      await handleReset();
-    } else {
-      deleteUnversionedReplacements(passageId);
-    }
     leave();
   };
 
@@ -435,17 +369,17 @@ export function ReplaceAudio({
 
   // Guard browser refresh / tab close
   useEffect(() => {
-    if (!shouldGuardNavigation) return;
+    if (!hasUnsavedChanges) return;
     const handler = (e: BeforeUnloadEvent) => {
       e.preventDefault();
     };
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
-  }, [shouldGuardNavigation]);
+  }, [hasUnsavedChanges]);
 
   // Exit, header Back and browser Back all go back in the browser history
   const handleBack = useEffectEvent(() => {
-    if (shouldGuardNavigation) setConfirmExitOpen(true);
+    if (hasUnsavedChanges) setConfirmExitOpen(true);
     else leave();
   });
 
@@ -519,14 +453,15 @@ export function ReplaceAudio({
           ...prev,
           { type: 'edit', before: editingReplacement! },
         ]);
-        await updateReplacement(editingReplacement.id, {
-          title: data.title,
-          note: data.note,
-          name: data.name,
-          selectionStart: newSelection.start,
-          selectionEnd: newSelection.end,
-          audio: newAudio,
-        });
+        if (!renderedBlob)
+          await updateReplacement(editingReplacement.id, {
+            title: data.title,
+            note: data.note,
+            name: data.name,
+            selectionStart: newSelection.start,
+            selectionEnd: newSelection.end,
+            audio: newAudio,
+          });
         setReplacements((prev) =>
           prev.map((r) =>
             r.id === editingReplacement.id
@@ -550,7 +485,9 @@ export function ReplaceAudio({
           audio: data.audio,
           versionId: null,
         };
-        const id = await saveReplacement(replacement);
+        const id = renderedBlob
+          ? crypto.randomUUID()
+          : await saveReplacement(replacement);
         // The save failed and has already said so; the dialog stays open.
         if (!id) return;
         setReplacements((prev) => [...prev, { ...replacement, id }]);
@@ -575,7 +512,7 @@ export function ReplaceAudio({
     if (!target) return;
     setSaving(true);
     try {
-      await deleteReplacement(id);
+      if (!renderedBlob) await deleteReplacement(id);
       setUndoStack((prev) => [...prev, { type: 'delete', before: target }]);
       setReplacements((prev) => prev.filter((r) => r.id !== id));
     } finally {
@@ -591,17 +528,21 @@ export function ReplaceAudio({
       if (entry.type === 'edit') {
         const current = replacements.find((r) => r.id === entry.before.id);
         const audioChanged = current?.audio !== entry.before.audio;
-        await updateReplacement(entry.before.id, {
-          title: entry.before.title,
-          note: entry.before.note,
-          name: entry.before.name,
-          selectionStart: entry.before.selection.start,
-          selectionEnd: entry.before.selection.end,
-          audio: audioChanged ? entry.before.audio : undefined,
-        });
+        if (!renderedBlob)
+          await updateReplacement(entry.before.id, {
+            title: entry.before.title,
+            note: entry.before.note,
+            name: entry.before.name,
+            selectionStart: entry.before.selection.start,
+            selectionEnd: entry.before.selection.end,
+            audio: audioChanged ? entry.before.audio : undefined,
+          });
         setReplacements((prev) =>
           prev.map((r) => (r.id === entry.before.id ? entry.before : r))
         );
+        setUndoStack((prev) => prev.slice(0, -1));
+      } else if (renderedBlob) {
+        setReplacements((prev) => [...prev, entry.before]);
         setUndoStack((prev) => prev.slice(0, -1));
       } else {
         const newId = await saveReplacement(entry.before);
@@ -635,33 +576,49 @@ export function ReplaceAudio({
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
   const handleRenderClick = () => {
-    if (hasUnversionedRendering) {
+    if (renderedBlob?.isUnversioned) {
       setConfirmRenderOpen(true);
     } else {
       renderReplacements();
     }
   };
 
+  const isActive = (r: Replacement) =>
+    activeReplacements.some(
+      (a) => a.id === r.id && sameReplacementContent(a, r)
+    );
+
+  /** Goes back to the AI-rendered version, keeping the changes on screen. */
+  const returnToRenderedVersion = async () => {
+    try {
+      const activeAudio = await loadMediaBlob(passageAudio.id);
+      if (!activeAudio) return;
+      const loaded = await loadRenderedVersion(activeAudio);
+      setRenderedBlob(loaded.rendering);
+      setActiveReplacements(loaded.replacements);
+      setVersionNote(passageAudio.attributes?.note ?? '');
+    } catch (err) {
+      logError(
+        Severity.error,
+        errorReporter,
+        infoMsg(toError(err), 'show AI-rendered version failed')
+      );
+    }
+  };
+
   /**
-   * Waits for the rendering of `replacements`, shows it, and clears the job
-   * saved on the passage audio. If the page closed first, the job is kept, so
-   * the page waits for it again when it opens.
+   * Waits for a rendering, shows it, and clears its saved job. If the page
+   * closed first, the job is kept, so the page waits for it again when it opens.
    */
   const waitForRendering = async (
-    replacements: Replacement[],
-    start: (cb: IRequestAudio['cb']) => Promise<void>
+    render: () => Promise<{ audio: Blob; madeFrom: Replacement[] }>
   ) => {
     setBusy(t.renderWait);
     try {
-      const renderedBlob = await new Promise<File>((resolve, reject) =>
-        start((result) =>
-          result instanceof File ? resolve(result) : reject(result)
-        ).catch(reject)
-      );
-      await saveRendering(renderedBlob);
-      setActiveReplacements([...replacements]);
-      setRenderedBlob(renderedBlob);
-      setHasUnversionedRendering(true);
+      const { audio, madeFrom } = await render();
+      await saveRendering(audio);
+      setActiveReplacements(madeFrom);
+      setRenderedBlob({ audio, isUnversioned: true });
       setUndoStack([]);
       setShowRendered(true);
       setVersionNote('');
@@ -669,38 +626,40 @@ export function ReplaceAudio({
       if (err instanceof AudioAiError && err.code === AudioAiErrorCode.canceled)
         return; // The page closed.
       showMessage(t.renderFailed, AlertSeverity.Error);
+      // The job is saved only once the server has accepted it.
+      if (savedJob() && renderSourceId) await returnToRenderedVersion();
     }
     setBusy(null);
-    await saveInfillingTask(passageAudio.id, undefined);
+    await clearJob();
   };
 
   const renderReplacements = async () => {
     setConfirmRenderOpen(false);
-    await waitForRendering(replacements, async (cb) => {
-      // The Aero tool doesn't seem to support Opus-encoded OGG, so it always gets WAV.
-      const wav = await toWav(sourceBlob!);
-      // Uploads share one S3 folder, so a fixed name would collide across users.
-      const file = new File([wav], `${crypto.randomUUID()}.wav`, {
-        type: 'audio/wav',
-      });
-      return requestAudioAi({
-        func: AudioAiFunc.infillingReplace,
-        cancelRef: pageClosedRef,
-        file,
-        payload: {
-          fileUrl: file.name,
-          replacements: JSON.stringify(
-            await buildReplacementPayloads(replacements)
-          ),
+    // The request checks too, but only after the recordings have uploaded.
+    if (getGlobal('offline') || !getGlobal('connected')) {
+      showMessage(ts.mustBeOnline);
+      return;
+    }
+    await waitForRendering(async () => {
+      // Without rendered audio, the replacements are already saved.
+      const uploads = renderedBlob
+        ? await uploadRecordings(
+            replacements.filter((r) => r.versionId || !isActive(r))
+          )
+        : undefined;
+      let madeFrom = replacements;
+      const audio = await requestRendering({
+        source: sourceBlob!,
+        replacements,
+        onAccepted: async () => {
+          if (!uploads) return;
+          madeFrom = await saveUnversionedReplacements(replacements, uploads);
+          setReplacements(madeFrom);
+          setRenderedBlob(null);
+          setUndoStack([]);
         },
-        cb,
-        // Saved so the page can wait for this job again if it closes first.
-        onStarted: (taskId) =>
-          void saveInfillingTask(passageAudio.id, {
-            taskId,
-            startedAt: Date.now(),
-          }),
       });
+      return { audio, madeFrom };
     });
   };
 
@@ -728,11 +687,21 @@ export function ReplaceAudio({
 
   const discardAndExit = async () => {
     setConfirmDiscardExitOpen(false);
-    setRenderedBlob(null);
     setBusy('');
     try {
-      await deleteUnversionedReplacements(passageId, keepReplacements);
+      if (hasUnsavedChanges && keepReplacements) {
+        const uploads = await uploadRecordings(
+          replacements.filter((r) => !isActive(r))
+        ).catch(() => undefined); // uploadRecordings has logged it.
+        if (!uploads) {
+          showMessage(tt.uploadFailed, AlertSeverity.Error);
+          return;
+        }
+        await saveUnversionedReplacements(replacements, uploads);
+      }
+      setRenderedBlob(null); // Turns off the leave warning.
       await discardUnversionedRendering(passageId);
+      await deleteUnversionedReplacements(passageId, keepReplacements);
       navigate(-1);
     } finally {
       setBusy(null);
@@ -768,17 +737,20 @@ export function ReplaceAudio({
   const handleReset = async () => {
     setBusy('');
     try {
-      await deleteUnversionedReplacements(passageId);
-      const resaved: Replacement[] = [];
-      // One at a time: each save holds its replacement until its upload finishes.
-      for (const r of activeReplacements) {
-        const copy = { ...r, versionId: null };
-        const id = await saveReplacement(copy);
-        if (!id) return; // The save failed and has already said so.
-        resaved.push({ ...copy, id });
+      if (renderedBlob) setReplacements(activeReplacements);
+      else {
+        await deleteUnversionedReplacements(passageId);
+        const resaved: Replacement[] = [];
+        // One at a time: each save holds its replacement until its upload finishes.
+        for (const r of activeReplacements) {
+          const copy = { ...r, versionId: null };
+          const id = await saveReplacement(copy);
+          if (!id) return; // The save failed and has already said so.
+          resaved.push({ ...copy, id });
+        }
+        setReplacements(resaved);
+        setActiveReplacements(resaved);
       }
-      setReplacements(resaved);
-      setActiveReplacements(resaved);
       setUndoStack([]);
 
       playerRef.current?.setTime(0);
@@ -827,6 +799,13 @@ export function ReplaceAudio({
     return rows.sort((a, b) => a.sortKey - b.sortKey);
   }, [replacements, selection]);
 
+  // On wider screens the bottom controls are raised and centered at a max width.
+  const bottomControlSx = isMobile
+    ? undefined
+    : { display: 'flex', mx: 'auto', maxWidth: 500, mb: 4 };
+
+  const savedStatus = hasUnsavedChanges ? t.unsaved : t.saved;
+
   return (
     <Box
       sx={{
@@ -855,10 +834,10 @@ export function ReplaceAudio({
           {saving ? (
             <CircularProgress size={16} />
           ) : (
-            <CloudDoneOutlinedIcon fontSize="small" />
+            !hasUnsavedChanges && <CloudDoneOutlinedIcon fontSize="small" />
           )}
           <Typography variant="body2">
-            {saving ? ts.saving : t.saved}
+            {saving ? ts.saving : savedStatus}
           </Typography>
         </Box>
 
@@ -906,7 +885,7 @@ export function ReplaceAudio({
           ref={playerRef}
           audioSource={
             showRendered
-              ? renderedBlob!
+              ? renderedBlob?.audio
               : (composedAudio ?? sourceBlob ?? undefined)
           }
           height={80}
@@ -1076,15 +1055,16 @@ export function ReplaceAudio({
               placeholder={t.notePlaceholder}
               value={versionNote}
               onChange={(e) => setVersionNote(e.target.value)}
-              disabled={!hasUnversionedRendering}
+              disabled={!renderedBlob?.isUnversioned}
               size="small"
-              sx={{ mb: 1 }}
+              sx={{ ...bottomControlSx, mb: 1 }}
             />
             <Button
               fullWidth
               color="primary"
               onClick={handleUseThisVersion}
-              disabled={!hasUnversionedRendering}
+              disabled={!renderedBlob?.isUnversioned}
+              sx={bottomControlSx}
             >
               {ts.useThisVersion}
             </Button>
@@ -1102,6 +1082,7 @@ export function ReplaceAudio({
               (renderedBlob !== null && !haveReplacementsChanged)
             }
             onClick={handleRenderClick}
+            sx={bottomControlSx}
           >
             {t.renderReplacements}
           </Button>
@@ -1202,7 +1183,6 @@ export function ReplaceAudio({
       {/* ─── Add / Edit Replacement Dialog ────────────────── */}
       {replacementDialogSelection && addDialogOpen && (
         <AddReplacementDialog
-          open={addDialogOpen}
           originalComposedAudio={
             editSourceRef.current?.blob ?? composedAudio ?? sourceBlob!
           }

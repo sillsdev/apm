@@ -27,8 +27,7 @@ import {
   related,
   remoteIdGuid,
   unversionedReplacementRecords,
-  useDeleteUnversionedReplacements,
-  useDiscardUnversionedRendering,
+  useClearUnversionedReplacements,
   useFetchMediaUrl,
 } from '../../crud';
 import { isAutosaveMedia, isAutosavePending } from '../../crud/autosaveMedia';
@@ -83,6 +82,7 @@ import {
   IPassageRecordStrings,
   ISharedStrings,
   IWsAudioPlayerStrings,
+  MediaReplacementD,
   PassageD,
 } from '../../model';
 import { TimeRange } from '../../control/formatTime';
@@ -185,14 +185,15 @@ export function PassageDetailRecord() {
     !!passage?.attributes?.unversionedRenderingUrl;
   const vernacularVersionCount = usePassageVernacularVersionCount(passageId);
 
-  const mediaReplacements = useOrbitData('mediareplacement');
+  const mediaReplacements =
+    useOrbitData<MediaReplacementD[]>('mediareplacement');
   const hasUnversionedReplacements = useMemo(
-    () => unversionedReplacementRecords(memory, passageId).length > 0,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () =>
+      unversionedReplacementRecords(memory, passageId, mediaReplacements)
+        .length > 0,
     [memory, passageId, mediaReplacements]
   );
-  const deleteUnversionedReplacements = useDeleteUnversionedReplacements();
-  const discardUnversionedRendering = useDiscardUnversionedRendering();
+  const clearUnversionedReplacements = useClearUnversionedReplacements();
   const { outputsOfSurvivingTake, transcriptionTypeOf } =
     useSurvivingTakeOutputs();
 
@@ -220,6 +221,7 @@ export function PassageDetailRecord() {
         replacePendingFor.current = undefined;
         clearPassagePending(undefined, [mediaId]);
       }
+      void clearUnversionedReplacements(passageId);
     },
     clearPending: (filter, keep) => clearPassagePending(filter, keep),
   });
@@ -385,20 +387,15 @@ export function PassageDetailRecord() {
       // A file imported offline is a local-only mediafile whose id is its
       // Upload Pending blob key: drop the takes it replaces, not its audio.
       clearPassagePending(undefined, mediaRemoteIds);
+      void clearUnversionedReplacements(passageId);
       loadLatest();
       markCompleteForBold();
     }
     playerRef.current?.setTime(0);
   };
 
-  const clearUnversionedReplacements = async () => {
-    await deleteUnversionedReplacements(passageId, true);
-    await discardUnversionedRendering(passageId);
-  };
-
   const handleVersionApplied = () => {
     clearPassagePending(isAutosavePending);
-    void clearUnversionedReplacements();
     playerRef.current?.clearUndo();
     loadLatest();
   };
@@ -422,10 +419,7 @@ export function PassageDetailRecord() {
       }
       if (await passageHasPendingUpload()) setConfirmAction('record');
       else await startRecording();
-    } else {
-      playerRef.current?.stopRecording();
-      void clearUnversionedReplacements();
-    }
+    } else playerRef.current?.stopRecording();
   }
 
   useEffect(() => {
@@ -637,18 +631,20 @@ export function PassageDetailRecord() {
       )}
 
       {/* Replace (AI) shortcut */}
-      {(hasUnversionedReplacements || selection) && (
-        <Box sx={{ display: 'flex', justifyContent: 'center', pt: 6 }}>
-          <Button
-            startIcon={<GraphicEqIcon />}
-            color={hasUnversionedRendering ? 'primary' : undefined}
-            disabled={!currentBlob || recording || busy}
-            onClick={handleReplace}
-          >
-            {hasUnversionedReplacements ? tr.resumeReplaceAi : tr.replaceAi}
-          </Button>
-        </Box>
-      )}
+      {canRecord &&
+        !isBoldWorkflow &&
+        (hasUnversionedReplacements || selection) && (
+          <Box sx={{ display: 'flex', justifyContent: 'center', pt: 6 }}>
+            <Button
+              startIcon={<GraphicEqIcon />}
+              color={hasUnversionedRendering ? 'primary' : undefined}
+              disabled={!currentBlob || recording || busy}
+              onClick={handleReplace}
+            >
+              {hasUnversionedReplacements ? tr.resumeReplaceAi : tr.replaceAi}
+            </Button>
+          </Box>
+        )}
 
       {/* Record */}
       {canRecord && (
@@ -726,6 +722,7 @@ export function PassageDetailRecord() {
         title={ts.versionHistory}
         isOpen={versionVisible}
         onOpen={setVersionVisible}
+        dialogContentSx={{ display: 'contents' }}
       >
         <VersionDlg
           passId={passageId}

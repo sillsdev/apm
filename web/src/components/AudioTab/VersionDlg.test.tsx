@@ -11,6 +11,7 @@ interface TableProps {
 let table: TableProps | undefined;
 const mockSync = jest.fn();
 const mockHandleRefresh = jest.fn();
+const mockClearUnversioned = jest.fn();
 
 const mockRows = [
   { id: 'v1', version: '1' },
@@ -44,6 +45,7 @@ jest.mock('../../utils/logErrorService', () => ({
 jest.mock('../../crud', () => ({
   findRecord: jest.fn(),
   getVernacularMediaRec: jest.fn(),
+  useClearUnversionedReplacements: () => mockClearUnversioned,
 }));
 jest.mock('../StepEditor', () => ({ ActionRow: () => null }));
 jest.mock('../../control', () => ({ Button: () => null }));
@@ -111,6 +113,7 @@ describe('VersionDlg table change', () => {
     act(() => table?.setRefresh());
 
     expect(onVersionApplied).toHaveBeenCalledTimes(1);
+    expect(mockClearUnversioned).toHaveBeenCalledWith('p1');
     expect(table?.selectedId).toBe('v2');
   });
 
@@ -122,6 +125,7 @@ describe('VersionDlg table change', () => {
     act(() => table?.setRefresh());
 
     expect(onVersionApplied).not.toHaveBeenCalled();
+    expect(mockClearUnversioned).not.toHaveBeenCalled();
     expect(table?.selectedId).toBe('v3');
   });
 });

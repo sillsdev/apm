@@ -173,6 +173,7 @@ export interface IAudioReplaceStrings extends Localize.LocalizedStringsMethods {
     "tapToAdd": string;
     "title": string;
     "toggleToEdit": string;
+    "unsaved": string;
 };
 
 export interface IBurritoStrings extends Localize.LocalizedStringsMethods {
