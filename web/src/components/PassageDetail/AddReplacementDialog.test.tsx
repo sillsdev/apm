@@ -61,15 +61,9 @@ jest.mock('../../context/usePassageDetailContext', () => () => ({
   recording: mockRecording,
 }));
 
-jest.mock('../../context/useGlobal', () => {
-  const memory = { keyMap: {} };
-  return { useGlobal: () => [memory] };
-});
-
 jest.mock('../../crud', () => ({
-  remoteId: (_table: string, id: string) => `server-${id}`,
-  useLoadMediaBlob: () => async (serverId: string) =>
-    (await mockFetchUrl({ id: serverId })) === 'url-server-m1'
+  useLoadMediaBlob: () => async (mediaId: string) =>
+    (await mockFetchUrl({ id: mediaId })) === 'url-m1'
       ? HISTORY_AUDIO
       : undefined,
 }));

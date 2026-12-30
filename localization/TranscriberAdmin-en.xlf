@@ -768,7 +768,7 @@
       </unit>
       <unit id="audioReplace.renderOverwrite">
          <segment>
-            <source>Rendering will overwrite your existing rendered audio.</source>
+            <source>Rendering will discard your previously rendered audio.</source>
             <target/>
          </segment>
       </unit>
@@ -865,6 +865,12 @@
       <unit id="audioReplace.toggleToEdit">
          <segment>
             <source>Toggle {0} if you need to go back to editing.</source>
+            <target/>
+         </segment>
+      </unit>
+      <unit id="audioReplace.unsaved">
+         <segment>
+            <source>Unsaved</source>
             <target/>
          </segment>
       </unit>

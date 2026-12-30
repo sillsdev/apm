@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { shallowEqual, useSelector } from 'react-redux';
-import type { RecordKeyMap } from '@orbit/records';
 import {
   Accordion,
   AccordionDetails,
@@ -21,9 +20,8 @@ import {
 import { ExpandMore, PriorityHigh } from '@mui/icons-material';
 
 import { AudioPlayer, type AudioPlayerHandle } from '../AudioPlayer';
-import { useGlobal } from '../../context/useGlobal';
 import usePassageDetailContext from '../../context/usePassageDetailContext';
-import { remoteId, useLoadMediaBlob } from '../../crud';
+import { useLoadMediaBlob } from '../../crud';
 import type {
   IAudioReplaceStrings,
   IMainStrings,
@@ -89,7 +87,6 @@ export default function AddReplacementDialog({
   );
   const tm: IMainStrings = useSelector(mainSelector, shallowEqual);
   const ts: ISharedStrings = useSelector(sharedSelector, shallowEqual);
-  const [memory] = useGlobal('memory');
   const { recording } = usePassageDetailContext();
   const loadMediaBlob = useLoadMediaBlob();
   const passagePlayerRef = useRef<AudioPlayerHandle>(null);
@@ -153,17 +150,9 @@ export default function AddReplacementDialog({
   }, []);
 
   const handleHistoryClick = async (media: MediaFileD) => {
-    // The file url comes from the server, so it needs the server id.
-    const serverId = remoteId(
-      'mediafile',
-      media.id,
-      memory.keyMap as RecordKeyMap
-    );
-    if (!serverId) return;
-
     setReplacing(true);
     try {
-      const audio = await loadMediaBlob(serverId);
+      const audio = await loadMediaBlob(media.id);
       // An expired login gives an empty blob.
       if (!audio?.size) return;
       setSelectedHistory({ id: media.id, audio });

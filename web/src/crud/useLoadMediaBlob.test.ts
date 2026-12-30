@@ -1,6 +1,11 @@
 import { renderHook } from '@testing-library/react';
 
-const mockMemory = { keyMap: {} };
+const mockMemory = {
+  keyMap: {
+    idToKey: (_table: string, _key: string, id: string) =>
+      id === 'mf-1' ? 'server-1' : undefined,
+  },
+};
 const mockFetchUrl = jest.fn();
 const mockFindLocalMediaBlob = jest.fn();
 const mockLoadBlobAsync = jest.fn();
@@ -64,14 +69,15 @@ describe('loadMediaUrlBlob', () => {
 describe('useLoadMediaBlob', () => {
   const load = () => renderHook(() => useLoadMediaBlob()).result.current;
 
-  it('resolves undefined without a server id', async () => {
+  it('resolves undefined without an id, or for a take not on the server', async () => {
     await expect(load()(undefined)).resolves.toBeUndefined();
+    await expect(load()('mf-local-only')).resolves.toBeUndefined();
     expect(mockFetchUrl).not.toHaveBeenCalled();
   });
 
   it('plays a take stored on this device', async () => {
     mockFetchUrl.mockResolvedValue('local-media:mf-1');
-    await expect(load()('server-1')).resolves.toBe(LOCAL);
+    await expect(load()('mf-1')).resolves.toBe(LOCAL);
     expect(mockFetchUrl).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'server-1' })
     );
@@ -79,6 +85,6 @@ describe('useLoadMediaBlob', () => {
 
   it('downloads a cloud take', async () => {
     mockFetchUrl.mockResolvedValue('https://s3/a.mp3');
-    await expect(load()('server-1')).resolves.toBe(CLOUD);
+    await expect(load()('mf-1')).resolves.toBe(CLOUD);
   });
 });

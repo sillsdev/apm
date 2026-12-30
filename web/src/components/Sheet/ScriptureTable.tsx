@@ -68,6 +68,7 @@ import {
   usePublishDestination,
   useNotes,
   useShowAssignment,
+  useClearUnversionedReplacements,
 } from '../../crud';
 import { useGraphicCreate } from '../../crud/useGraphicCreate';
 import { useMediaAttach } from '../../crud/useMediaAttach';
@@ -280,6 +281,7 @@ export function ScriptureTable(props: Readonly<IProps>) {
   const [isNote, setIsNote] = useState(false);
   const [defaultFilename, setDefaultFilename] = useState('');
   const [warningVisible, setWarningVisible] = useState<boolean>(false);
+  const clearUnversionedReplacements = useClearUnversionedReplacements();
   const graphicCreate = useGraphicCreate();
   const graphicUpdate = useGraphicUpdate();
   const graphicPicker = useGraphicPicker(async (images, rights) => {
@@ -1362,7 +1364,14 @@ export function ScriptureTable(props: Readonly<IProps>) {
 
   if (view !== '') return <StickyRedirect to={view} />;
 
-  const afterUpload = async () => {
+  const uploadPassageId = (): string | undefined =>
+    related(uploadItem.current?.sharedResource, 'passage') ??
+    uploadItem.current?.passage?.id;
+
+  const afterUpload = async (mediaRemoteIds?: string[]) => {
+    const passageId = uploadPassageId();
+    if (passageId && mediaRemoteIds?.length)
+      void clearUnversionedReplacements(passageId);
     uploadItem.current = undefined;
     if (!cancelled.current) setUploadVisible(false);
     cancelled.current = false;
@@ -1500,10 +1509,7 @@ export function ScriptureTable(props: Readonly<IProps>) {
         multiple={false}
         finish={afterUpload}
         cancelled={cancelled}
-        passageId={
-          related(uploadItem.current?.sharedResource, 'passage') ??
-          uploadItem.current?.passage?.id
-        }
+        passageId={uploadPassageId()}
         speaker={speaker}
         onSpeaker={handleNameChange}
       />

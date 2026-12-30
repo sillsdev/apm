@@ -10,6 +10,7 @@ const mockMemoryUpdate = jest.fn().mockResolvedValue(undefined);
 const mockStartRecording = jest.fn().mockResolvedValue(undefined);
 const mockIsAutosavePending = jest.fn();
 const mockClearPendingUploads = jest.fn();
+const mockClearUnversioned = jest.fn();
 const mockSetSaveOnLeave = jest.fn();
 const mockNavigate = jest.fn();
 // Output artifact slugs linked to the take that survives a reset; null = none survives.
@@ -276,9 +277,7 @@ jest.mock('../../crud', () => ({
   ),
   remoteIdGuid: jest.fn((_t: string, id: string) => id),
   unversionedReplacementRecords: jest.fn(() => []),
-  useDeleteUnversionedReplacements: () =>
-    jest.fn().mockResolvedValue(undefined),
-  useDiscardUnversionedRendering: () => jest.fn().mockResolvedValue(undefined),
+  useClearUnversionedReplacements: () => mockClearUnversioned,
   MediaSt: { FETCHED: 'FETCHED', ERROR: 'ERROR' },
   useFetchMediaUrl: () => ({
     fetchMediaUrl: jest.fn(),
@@ -572,6 +571,33 @@ describe('PassageDetailRecord BOLD step completion', () => {
     });
 
     expect(mockSetStepComplete).not.toHaveBeenCalled();
+  });
+});
+
+describe('PassageDetailRecord unversioned replacements', () => {
+  beforeEach(resetState);
+
+  it('clears them once a recording is stored', () => {
+    renderRecord();
+    expect(mockClearUnversioned).not.toHaveBeenCalled();
+
+    storeTake('555');
+
+    expect(mockClearUnversioned).toHaveBeenCalledWith('p1');
+  });
+
+  it('clears them after Load File uploads a file, but not when it uploads nothing', async () => {
+    renderRecord();
+
+    await act(async () => {
+      await capturedUploaderProps!.finish!([]);
+    });
+    expect(mockClearUnversioned).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await capturedUploaderProps!.finish!(['new-media-id']);
+    });
+    expect(mockClearUnversioned).toHaveBeenCalledWith('p1');
   });
 });
 

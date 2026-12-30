@@ -1,13 +1,10 @@
-import {
-  useState,
-  useMemo,
-  useCallback,
-  useLayoutEffect,
-  useEffect,
-  useRef,
-} from 'react';
+import { useState, useMemo, useLayoutEffect, useEffect, useRef } from 'react';
 import { useGlobal } from '../../context/useGlobal';
-import { findRecord, getVernacularMediaRec } from '../../crud';
+import {
+  findRecord,
+  getVernacularMediaRec,
+  useClearUnversionedReplacements,
+} from '../../crud';
 import { MediaFileD, ISharedStrings } from '../../model';
 import AudioTable from './AudioTable';
 import { ActionRow } from '../StepEditor';
@@ -44,6 +41,7 @@ export const VersionDlg = (props: IProps) => {
   const [offline] = useGlobal('offline');
   const [reporter] = useGlobal('errorReporter');
   const forceDataChanges = useDataChanges();
+  const clearUnversionedReplacements = useClearUnversionedReplacements();
   const [syncing, setSyncing] = useState(!offline);
   const [playItem, setPlayItem] = useState('');
   const [selectedId, setSelectedId] = useState('');
@@ -105,23 +103,26 @@ export const VersionDlg = (props: IProps) => {
     });
   }, [latestRowId, data]);
 
-  const promoteVersionToLatest = useCallback(
-    (version: number) => {
-      const id = data.find((d) => parseInt(d.version, 10) === version)?.id;
-      const nextVersion = Math.max(...versions, 0) + 1;
-      if (!id) return Promise.resolve();
-      const pi = mediaFiles.find((m) => m.id === id) as MediaFileD | undefined;
-      if (!pi) return Promise.resolve();
-      pi.attributes.versionNumber = nextVersion;
-      return memory
-        .update((t) => UpdateRecord(t, pi, user))
-        .then(() => {
-          handleRefresh();
-          onVersionApplied?.();
-        });
-    },
-    [data, versions, mediaFiles, memory, user, handleRefresh, onVersionApplied]
-  );
+  const handleVersionApplied = () => {
+    // They were made from the audio of the version that was current.
+    void clearUnversionedReplacements(passId);
+    onVersionApplied?.();
+  };
+
+  const promoteVersionToLatest = (version: number) => {
+    const id = data.find((d) => parseInt(d.version, 10) === version)?.id;
+    const nextVersion = Math.max(...versions, 0) + 1;
+    if (!id) return Promise.resolve();
+    const pi = mediaFiles.find((m) => m.id === id) as MediaFileD | undefined;
+    if (!pi) return Promise.resolve();
+    pi.attributes.versionNumber = nextVersion;
+    return memory
+      .update((t) => UpdateRecord(t, pi, user))
+      .then(() => {
+        handleRefresh();
+        handleVersionApplied();
+      });
+  };
 
   const refreshRows = () => {
     handleRefresh();
@@ -133,7 +134,7 @@ export const VersionDlg = (props: IProps) => {
     if (activeVersionStillExists) return;
 
     setSelectedId(getVernacularMediaRec(passId, memory)?.id ?? '');
-    onVersionApplied?.();
+    handleVersionApplied();
   };
 
   if (syncing)
