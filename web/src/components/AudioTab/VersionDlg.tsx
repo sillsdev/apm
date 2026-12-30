@@ -7,13 +7,17 @@ import {
 } from '../../crud';
 import { MediaFileD, ISharedStrings } from '../../model';
 import AudioTable from './AudioTable';
-import { ActionRow } from '../StepEditor';
 import { UpdateRecord } from '../../model/baseModel';
 import { useOrbitData } from '../../hoc/useOrbitData';
 import { shallowEqual, useSelector } from 'react-redux';
 import { doSort } from '../../utils/index';
 import type { GridSortModel } from '@mui/x-data-grid';
-import { Box, CircularProgress } from '@mui/material';
+import {
+  Box,
+  CircularProgress,
+  DialogActions,
+  DialogContent,
+} from '@mui/material';
 import { sharedSelector } from '../../selector/selectors';
 import { Button } from '../../control';
 import { usePassageVersionAudioRows } from './usePassageVersionAudioRows';
@@ -146,46 +150,39 @@ export const VersionDlg = (props: IProps) => {
 
   return (
     <>
-      <AudioTable
-        data={data}
-        setRefresh={refreshRows}
-        playItem={playItem}
-        setPlayItem={setPlayItem}
-        selectedId={selectedId}
-        setSelectedId={setSelectedId}
-        readonly={readonly}
-        sectionArr={sectionArr}
-        shared={shared}
-        canSetDestination={canSetDestination}
-        hasPublishing={hasPublishing}
-        showVersionRadio={true}
-      />
+      <DialogContent sx={{ pt: 0 }}>
+        <AudioTable
+          data={data}
+          setRefresh={refreshRows}
+          playItem={playItem}
+          setPlayItem={setPlayItem}
+          selectedId={selectedId}
+          setSelectedId={setSelectedId}
+          readonly={readonly}
+          sectionArr={sectionArr}
+          shared={shared}
+          canSetDestination={canSetDestination}
+          hasPublishing={hasPublishing}
+          showVersionRadio={true}
+        />
+      </DialogContent>
       {data.length > 0 && (
-        <ActionRow>
-          <Box
-            sx={{
-              pt: 2,
-              width: '100%',
-              display: 'flex',
-              justifyContent: 'flex-end',
+        <DialogActions>
+          <Button
+            onClick={() => {
+              if (!selectedId || selectedId === latestRowId) return;
+              const version = parseInt(
+                data.find((d) => d.id === selectedId)?.version || '0',
+                10
+              );
+              void promoteVersionToLatest(version).then(() => close?.());
             }}
+            color="primary"
+            disabled={!selectedId || selectedId === latestRowId}
           >
-            <Button
-              onClick={() => {
-                if (!selectedId || selectedId === latestRowId) return;
-                const version = parseInt(
-                  data.find((d) => d.id === selectedId)?.version || '0',
-                  10
-                );
-                void promoteVersionToLatest(version).then(() => close?.());
-              }}
-              color="primary"
-              disabled={!selectedId || selectedId === latestRowId}
-            >
-              {ts.useThisVersion}
-            </Button>
-          </Box>
-        </ActionRow>
+            {ts.useThisVersion}
+          </Button>
+        </DialogActions>
       )}
     </>
   );

@@ -722,6 +722,7 @@ export function PassageDetailRecord() {
         title={ts.versionHistory}
         isOpen={versionVisible}
         onOpen={setVersionVisible}
+        dialogContentSx={{ display: 'contents' }}
       >
         <VersionDlg
           passId={passageId}

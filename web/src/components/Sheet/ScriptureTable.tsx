@@ -1532,6 +1532,7 @@ export function ScriptureTable(props: Readonly<IProps>) {
         title={ts.versionHistory}
         isOpen={versionRow !== undefined}
         onOpen={handleVerHistClose}
+        dialogContentSx={{ display: 'contents' }}
       >
         <VersionDlg
           passId={versionRow?.passage?.id || ''}
